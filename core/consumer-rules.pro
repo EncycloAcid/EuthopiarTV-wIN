@@ -1,0 +1,13 @@
+# Consumer proguard rules for :core module
+-keep class kotlin.coroutines.jvm.internal.SpillingKt { *; }
+-keep class com.dokar.quickjs.** { *; }
+-keep class com.euthopiar.core.sync.supabase.** { *; }
+-keepclassmembers class com.euthopiar.core.sync.supabase.** { *; }
+-keep class com.euthopiar.core.sync.trakt.** { *; }
+-keepclassmembers class com.euthopiar.core.sync.trakt.** { *; }
+-keep class com.euthopiar.core.sync.simkl.** { *; }
+-keepclassmembers class com.euthopiar.core.sync.simkl.** { *; }
+-keep class com.euthopiar.core.debrid.** { *; }
+-keepclassmembers class com.euthopiar.core.debrid.** { *; }
+-keep class com.euthopiar.core.p2p.** { *; }
+-keepclassmembers class com.euthopiar.core.p2p.** { *; }

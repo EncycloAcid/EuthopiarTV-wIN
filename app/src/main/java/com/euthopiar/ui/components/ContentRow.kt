@@ -1,0 +1,155 @@
+package com.euthopiar.ui.components
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.euthopiar.core.model.CatalogRow
+import com.euthopiar.core.model.MediaItem
+import com.euthopiar.ui.theme.Background
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.LocalAmoledMode
+import com.euthopiar.ui.theme.rememberWindowDimensions
+
+/**
+ * Modern Apple TV / Netflix-style Content Row with scale-aware poster gaps and rail rhythm.
+ */
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
+@Composable
+fun ContentRow(
+    row: CatalogRow,
+    onItemClick: (MediaItem) -> Unit,
+    modifier: Modifier = Modifier,
+    sectionLabelStyle: com.euthopiar.data.preferences.SectionLabelStyle = com.euthopiar.data.preferences.SectionLabelStyle.AccentBar,
+    onItemLongClick: ((MediaItem) -> Unit)? = null,
+    onSeeAllClick: (() -> Unit)? = null,
+    rowFocusKey: String = "row:${row.title}",
+    lazyItemKey: String? = null
+) {
+    if (row.items.isEmpty()) return
+
+    val windowDimensions = rememberWindowDimensions()
+    val isTv = windowDimensions.isTV
+    val scaleMode = LocalCardScaleMode.current
+    val horizontalGap = if (isTv) {
+        CardDimensions.tvShowcaseGap(scaleMode)
+    } else {
+        CardDimensions.posterGap(scaleMode)
+    }
+    val bottomPadding = CardDimensions.railBottomSpacing(scaleMode)
+    val contentPadding = if (isTv) {
+        PaddingValues(
+            start = Dimens.tvRailShowcaseStartInset,
+            end = windowDimensions.horizontalMargin,
+            top = 18.dp,
+            bottom = 18.dp
+        )
+    } else {
+        PaddingValues(
+            start = windowDimensions.startContentMargin,
+            end = windowDimensions.horizontalMargin
+        )
+    }
+
+    val rowListState = androidx.compose.runtime.saveable.rememberSaveable(
+        row.title,
+        saver = androidx.compose.foundation.lazy.LazyListState.Saver
+    ) {
+        androidx.compose.foundation.lazy.LazyListState()
+    }
+
+    val focusMemory = LocalTvContentFocusMemory.current
+    val focusRoute = LocalTvContentFocusRoute.current ?: focusMemory?.activeRoute
+    val pendingRestoreVersion = if (isTv && focusMemory != null && focusRoute != null) {
+        focusMemory.pendingRestoreVersion(focusRoute)
+    } else {
+        0
+    }
+    androidx.compose.runtime.LaunchedEffect(isTv, focusMemory, focusRoute, pendingRestoreVersion, rowFocusKey, row.items) {
+        val mem = focusMemory ?: return@LaunchedEffect
+        val route = focusRoute ?: return@LaunchedEffect
+        if (!isTv || !mem.isPendingRestore(route)) return@LaunchedEffect
+        val savedKey = mem.savedKeyForRoute(route) ?: return@LaunchedEffect
+        val prefix = "$rowFocusKey:"
+        if (!savedKey.startsWith(prefix)) return@LaunchedEffect
+        val suffix = savedKey.removePrefix(prefix)
+        val targetIndex = row.items.indexOfFirst { "${it.id}_${it.provider ?: ""}" == suffix }
+        if (targetIndex >= 0 && rowListState.layoutInfo.visibleItemsInfo.none { it.index == targetIndex }) {
+            rowListState.scrollToItem(targetIndex)
+        }
+    }
+
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalTvFocusRowScope provides TvFocusRowScope(
+            rowKey = rowFocusKey,
+            lazyItemKey = lazyItemKey
+        )
+    ) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = bottomPadding)
+    ) {
+        SectionHeader(
+            title = row.title,
+            style = sectionLabelStyle,
+            subtitle = row.subtitle,
+            eyebrow = row.eyebrow,
+            onSeeAll = onSeeAllClick,
+            startPaddingOverride = if (isTv) Dimens.tvRailShowcaseStartInset else null
+        )
+
+        val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
+        val tvBringIntoViewSpec = rememberTvHorizontalBringIntoViewSpec(
+            leadingClearance = Dimens.tvRailShowcaseStartInset
+        )
+        CompositionLocalProvider(
+            LocalBringIntoViewSpec provides if (isTv) tvBringIntoViewSpec else defaultBringIntoViewSpec
+        ) {
+        LazyRow(
+            state = rowListState,
+            contentPadding = contentPadding,
+            horizontalArrangement = Arrangement.spacedBy(horizontalGap),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRestorer()
+                .focusGroup()
+                .tvHorizontalLeftFeatherFade(enabled = isTv, fadeColor = null)
+        ) {
+            itemsIndexed(
+                items = row.items,
+                key = { _, item -> "${item.id}_${item.provider ?: ""}" },
+                contentType = { _, _ -> if (isTv) "tv_horizontal_media_card" else "media_card" }
+            ) { _, item ->
+                if (isTv) {
+                    TvHorizontalMediaCard(
+                        item = item,
+                        onClick = { onItemClick(item) },
+                        onLongClick = onItemLongClick?.let { { it(item) } }
+                    )
+                } else {
+                    MediaCard(
+                        item = item,
+                        onClick = { onItemClick(item) },
+                        onLongClick = onItemLongClick?.let { { it(item) } }
+                    )
+                }
+            }
+        }
+        }
+    }
+    }
+}

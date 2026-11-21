@@ -1,0 +1,220 @@
+package com.euthopiar.ui.settings.tv
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.euthopiar.data.preferences.PreferencesRepository
+import com.euthopiar.data.update.ApkDownloadState
+import com.euthopiar.data.update.AppUpdateConfig
+import com.euthopiar.data.update.AppUpdateManager
+import com.euthopiar.data.update.ReleaseInfo
+import com.euthopiar.data.update.UpdateCheckState
+import com.euthopiar.tv.companion.TvDialogPillButton
+import com.euthopiar.tv.companion.TvStandaloneQrDialog
+import com.euthopiar.ui.theme.AppFontFamily
+import kotlinx.coroutines.launch
+
+@Composable
+fun TvUpdatesSettingsPane() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember(context) { PreferencesRepository.getInstance(context) }
+    val updateManager = remember(context) { AppUpdateManager.getInstance(context) }
+
+    val updateState by updateManager.updateState.collectAsState()
+    val downloadState by updateManager.downloadState.collectAsState()
+    val autoCheck by prefs.autoCheckUpdates.collectAsState(initial = true)
+    val includePrereleases by prefs.includePrereleases.collectAsState(initial = true)
+    val currentVersion = remember(updateManager) { updateManager.getCurrentVersionName() }
+
+    var changelogRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+    var releasesQrUrl by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(enabled = changelogRelease != null) { changelogRelease = null }
+
+    val activeRelease = when (val st = updateState) {
+        is UpdateCheckState.UpdateAvailable -> st.release
+        is UpdateCheckState.UpToDate -> st.latestRelease
+        else -> null
+    }
+
+    val viewingChangelog = changelogRelease
+    if (viewingChangelog != null) {
+        TvChangelogInlineView(release = viewingChangelog, onBack = { changelogRelease = null })
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            TvUpdateStatusHeroCard(
+                currentVersion = currentVersion,
+                includePrereleases = includePrereleases,
+                updateState = updateState,
+                downloadState = downloadState,
+                onCheckNow = { scope.launch { updateManager.checkForUpdates(forceManual = true) } },
+                onDownloadInstall = { rel -> updateManager.downloadAndInstallUpdate(rel) },
+                onInstallReady = { file, url -> updateManager.triggerInstallApk(file, url) },
+                onViewChangelog = { rel -> changelogRelease = rel }
+            )
+
+            TvSettingsSectionHeader("Update preferences")
+            TvSettingsToggleRow(
+                title = "Automatic update checks",
+                subtitle = "Quietly check EuthopiarTV releases on GitHub when the app launches",
+                checked = autoCheck,
+                onCheckedChange = { en -> scope.launch { prefs.setAutoCheckUpdates(en) } }
+            )
+            TvSettingsToggleRow(
+                title = "Include pre-release builds",
+                subtitle = "Opt in to beta and release-candidate builds before stable rollout",
+                checked = includePrereleases,
+                onCheckedChange = { en -> scope.launch { prefs.setIncludePrereleases(en) } }
+            )
+            if (activeRelease != null) {
+                TvSettingsActionRow(
+                    title = "View release notes",
+                    subtitle = "Read changelog for ${activeRelease.tagName}",
+                    valueText = activeRelease.publishedAt.ifBlank { "Notes" },
+                    onClick = { changelogRelease = activeRelease }
+                )
+            }
+            TvSettingsActionRow(
+                title = "GitHub releases (${AppUpdateConfig.GITHUB_OWNER}/${AppUpdateConfig.GITHUB_REPO})",
+                subtitle = "Scan QR to browse all Euthopiar TV releases and changelogs on GitHub",
+                valueText = "QR Code",
+                showDivider = false,
+                onClick = { releasesQrUrl = activeRelease?.htmlUrl ?: AppUpdateConfig.GITHUB_RELEASES_URL }
+            )
+        }
+    }
+
+    releasesQrUrl?.let { url ->
+        TvStandaloneQrDialog(
+            title = "Euthopiar TV Releases",
+            subtitle = "Scan this QR code on your phone to open $url",
+            qrUrl = url,
+            onDismiss = { releasesQrUrl = null }
+        )
+    }
+}
+
+@Composable
+private fun TvUpdateStatusHeroCard(
+    currentVersion: String,
+    includePrereleases: Boolean,
+    updateState: UpdateCheckState,
+    downloadState: ApkDownloadState,
+    onCheckNow: () -> Unit,
+    onDownloadInstall: (ReleaseInfo) -> Unit,
+    onInstallReady: (java.io.File, String) -> Unit,
+    onViewChangelog: (ReleaseInfo) -> Unit
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val isChecking = updateState is UpdateCheckState.Checking
+    val statusLine = when (updateState) {
+        UpdateCheckState.Idle -> "Select Check for Updates to query the latest Euthopiar TV release"
+        UpdateCheckState.Checking -> "Checking Euthopiar TV releases..."
+        is UpdateCheckState.UpdateAvailable -> "New release ${updateState.release.tagName} is available to download and install"
+        is UpdateCheckState.UpToDate -> "You are running the latest version (v$currentVersion)"
+        is UpdateCheckState.Error -> updateState.message
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.05f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.10f), shape)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Euthopiar TV v$currentVersion",
+                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 19.sp, fontFeatureSettings = "tnum", color = Color.White)
+            )
+            Box(
+                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = if (includePrereleases) "Pre-release channel" else "Stable channel",
+                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, color = Color.White.copy(alpha = 0.72f))
+                )
+            }
+        }
+        Text(text = statusLine, style = TextStyle(fontFamily = AppFontFamily, fontSize = 14.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.64f)))
+
+        if (downloadState is ApkDownloadState.Downloading) {
+            LinearProgressIndicator(
+                progress = { downloadState.progressFraction.coerceIn(0f, 1f) },
+                color = Color.White,
+                trackColor = Color.White.copy(alpha = 0.14f),
+                modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape)
+            )
+        } else if (downloadState is ApkDownloadState.Error) {
+            Text(text = downloadState.message, style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.sp, color = Color(0xFFFCA5A5)))
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            when {
+                downloadState is ApkDownloadState.ReadyToInstall && updateState is UpdateCheckState.UpdateAvailable -> {
+                    TvDialogPillButton(text = "Install APK Now", isPrimary = true, onClick = { onInstallReady(downloadState.apkFile, updateState.release.htmlUrl) })
+                }
+                updateState is UpdateCheckState.UpdateAvailable -> {
+                    val downloading = downloadState is ApkDownloadState.Downloading
+                    TvDialogPillButton(
+                        text = if (downloading) "Downloading ${(downloadState.progressFraction * 100).toInt()}%" else "Download & Install",
+                        isPrimary = true,
+                        enabled = !downloading,
+                        onClick = { onDownloadInstall(updateState.release) }
+                    )
+                    TvDialogPillButton(text = "Changelog", isPrimary = false, onClick = { onViewChangelog(updateState.release) })
+                }
+                else -> {
+                    TvDialogPillButton(text = if (isChecking) "Checking..." else "Check for Updates", isPrimary = true, enabled = !isChecking, onClick = onCheckNow)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvChangelogInlineView(release: ReleaseInfo, onBack: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        TvSettingsInlineBackHeader(
+            parentLabel = "Updates",
+            title = release.releaseTitle.ifBlank { release.tagName },
+            subtitle = release.publishedAt.takeIf { it.isNotBlank() },
+            onBack = onBack
+        )
+        Text(
+            text = release.changelog.ifBlank { "No release notes provided for this build." },
+            style = TextStyle(fontFamily = AppFontFamily, fontSize = 14.5.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.78f)),
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+    }
+}

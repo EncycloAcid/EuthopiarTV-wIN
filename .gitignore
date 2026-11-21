@@ -1,0 +1,32 @@
+*.iml
+.gradle
+/local.properties
+local.properties
+keystore.properties
+*.jks
+*.keystore
+*/build
+/build
+.kotlin/
+scratch/
+tools/
+scripts/
+docs/
+.agent-context/
+.agents/
+.cursorrules
+AI_RULES.md
+GEMINI.md
+CLAUDE.md
+TV_MIGRATION_BLUEPRINT.md
+dist_apk/
+release_dist/
+backups/
+*.apk
+*.aab
+*.zip
+*.log
+__pycache__/
+*.py[cod]
+Refrence Nuviou/
+Refrence Nuviou/**
