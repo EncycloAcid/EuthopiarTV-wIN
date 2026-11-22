@@ -217,6 +217,7 @@ import com.euthopiar.ui.theme.TextTertiary
 import com.euthopiar.ui.theme.euthopiarAmbientTvCanvas
 import com.euthopiar.ui.theme.heroMoodGlassSurface
 import com.euthopiar.ui.theme.rememberHeroMoodGlassColor
+import com.euthopiar.ui.theme.rememberHeroMoodGlassColorState
 import com.euthopiar.ui.theme.rememberWindowDimensions
 import com.euthopiar.ui.theme.tvUnevenHeroFeather
 import com.euthopiar.ui.util.TrimTransparentTransformation
@@ -524,6 +525,7 @@ internal fun TvMediaDetailsLoadingView(
                         AsyncImage(
                             model = ImageRequest.Builder(context)
                                 .data(logoUrl)
+                                .size(640, 180)
                                 .bitmapConfig(Bitmap.Config.ARGB_8888)
                                 .crossfade(200)
                                 .transformations(trimTransformation)
@@ -887,11 +889,7 @@ internal fun TvMediaDetailsView(
         imageUrl = artworkUrl,
         fallbackColor = Color(0xFF1E222E)
     )
-    val heroMoodColor by animateColorAsState(
-        targetValue = backdropTint,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 600, easing = LinearOutSlowInEasing),
-        label = "tvDetailsBackdropMood"
-    )
+    val heroMoodColor = backdropTint
     val baseBg = tvDetailsBaseBackground(isAmoled, heroMoodColor)
     val heroMoodState = LocalHeroMoodState.current
     LaunchedEffect(backdropTint) {
@@ -1130,14 +1128,15 @@ internal fun TvMediaDetailsView(
                 .fillMaxSize()
                 .testTag("tv_media_details_screen")
         ) {
-            // Full-screen Backdrop-Mood Ambient Canvas behind LazyColumn (samples cleanly for rails & About Haze)
+            // Full-screen Backdrop-Mood Ambient Canvas behind LazyColumn
+            val tvAmbientMoodState = rememberHeroMoodGlassColorState(label = "tvDetailsCanvasMood")
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .hazeSource(state = ambientHazeState)
                     .euthopiarAmbientTvCanvas(
                         isAmoled = isAmoled,
-                        accentTint = heroMoodColor
+                        accentTintProvider = { tvAmbientMoodState.value }
                     )
             )
 
@@ -1276,6 +1275,7 @@ internal fun TvMediaDetailsView(
                                 AsyncImage(
                                     model = ImageRequest.Builder(context)
                                         .data(logoUrl)
+                                        .size(640, 180)
                                         .bitmapConfig(Bitmap.Config.ARGB_8888)
                                         .crossfade(200)
                                         .transformations(trimTransformation)
@@ -3264,7 +3264,7 @@ private fun TvSeasonBannerStrip(
     bannerState: TvSeasonBannerSnapshot,
     moodColor: Color,
     isAmoled: Boolean,
-    hazeState: HazeState,
+    hazeState: HazeState?,
     reduceMotion: Boolean,
     modifier: Modifier = Modifier
 ) {

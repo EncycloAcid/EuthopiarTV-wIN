@@ -723,6 +723,7 @@ private fun BoxScope.HeroHudContent(
                 val logoRequest = remember(context, item.logoUrl) {
                     ImageRequest.Builder(context)
                         .data(item.logoUrl)
+                        .size(640, 180)
                         .bitmapConfig(Bitmap.Config.ARGB_8888)
                         .crossfade(true)
                         .transformations(TrimTransparentTransformation())
@@ -979,25 +980,27 @@ private fun BoxScope.HeroHudContent(
  */
 @Composable
 internal fun rememberHeroFrostedGlassModifier(
-    heroHazeState: HazeState,
+    heroHazeState: HazeState?,
     shape: androidx.compose.ui.graphics.Shape,
     heroMoodColor: Color,
     isPrimaryGlass: Boolean = false
 ): Modifier {
     val isAmoled = LocalAmoledMode.current
-    return Modifier.heroMoodGlassSurface(
-        shape = shape,
-        moodColor = heroMoodColor,
-        isAmoled = isAmoled,
-        hazeState = heroHazeState,
-        blurRadius = 24.dp,
-        borderWidth = if (isPrimaryGlass) 0.9.dp else 0.85.dp,
-        topLightAlpha = if (isPrimaryGlass) 0.19f else 0.14f,
-        catchlightAlpha = if (isPrimaryGlass) 0.54f else 0.44f,
-        anchorAlpha = if (isPrimaryGlass) 0.24f else 0.30f,
-        liftAlpha = if (isPrimaryGlass) 0.14f else 0.09f,
-        inputScale = HazeInputScale.Fixed(0.75f)
-    )
+    return remember(heroHazeState, shape, heroMoodColor, isPrimaryGlass, isAmoled) {
+        Modifier.heroMoodGlassSurface(
+            shape = shape,
+            moodColor = heroMoodColor,
+            isAmoled = isAmoled,
+            hazeState = heroHazeState,
+            blurRadius = 24.dp,
+            borderWidth = if (isPrimaryGlass) 0.9.dp else 0.85.dp,
+            topLightAlpha = if (isPrimaryGlass) 0.19f else 0.14f,
+            catchlightAlpha = if (isPrimaryGlass) 0.54f else 0.44f,
+            anchorAlpha = if (isPrimaryGlass) 0.24f else 0.30f,
+            liftAlpha = if (isPrimaryGlass) 0.14f else 0.09f,
+            inputScale = HazeInputScale.Fixed(0.35f)
+        )
+    }
 }
 
 /**
@@ -1011,7 +1014,7 @@ private fun BoxScope.TvHeroSlideMetadataOverlay(
     item: MediaItem,
     isCurrentItem: Boolean,
     playbackHistory: PlaybackHistoryEntity?,
-    heroHazeState: HazeState,
+    heroHazeState: HazeState?,
     heroWidthPx: Float,
     scrollOffsetPx: () -> Float,
     contentBottomPadding: androidx.compose.ui.unit.Dp,
@@ -1077,6 +1080,7 @@ private fun BoxScope.TvHeroSlideMetadataOverlay(
                 val logoRequest = remember(context, item.logoUrl) {
                     ImageRequest.Builder(context)
                         .data(item.logoUrl)
+                        .size(640, 180)
                         .bitmapConfig(Bitmap.Config.ARGB_8888)
                         .crossfade(true)
                         .transformations(TrimTransparentTransformation())
@@ -1221,7 +1225,7 @@ private fun BoxScope.TvHeroBottomControlBar(
     progressProvider: () -> Float,
     currentPageOffsetFractionProvider: () -> Float,
     reduceMotion: Boolean,
-    heroHazeState: HazeState,
+    heroHazeState: HazeState?,
     scrollOffsetPx: () -> Float,
     contentBottomPadding: androidx.compose.ui.unit.Dp,
     startMargin: androidx.compose.ui.unit.Dp,
@@ -1890,10 +1894,10 @@ private fun HeroBackdropLayer(
         }
     }
 
-    // Ken Burns subtle cinematic zoom in: starts at 1.0f and gently drifts forward
+    // Ken Burns subtle cinematic zoom in: active on phones/tablets; settled after entrance on TV to avoid idle 60fps GPU work
     val kenBurnsScale = remember(layer.page) { Animatable(1.0f) }
-    LaunchedEffect(layer.page, isCurrentItem, reduceMotion) {
-        if (isCurrentItem && !reduceMotion) {
+    LaunchedEffect(layer.page, isCurrentItem, reduceMotion, isTV) {
+        if (isCurrentItem && !reduceMotion && !isTV) {
             kenBurnsScale.animateTo(
                 targetValue = 1.055f,
                 animationSpec = tween(

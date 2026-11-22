@@ -10,6 +10,10 @@ import coil3.transform.Transformation
  * and scale properly to their visual content.
  */
 class TrimTransparentTransformation : Transformation() {
+    companion object {
+        val Default = TrimTransparentTransformation()
+    }
+
     override val cacheKey: String = "TrimTransparentTransformation"
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {

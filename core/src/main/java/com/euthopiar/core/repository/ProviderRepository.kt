@@ -31,17 +31,38 @@ open class ProviderRepository(
      * then merges enabled Stremio addon catalog rails while keeping Global default capped at 15 rails.
      */
     suspend fun getHomeCatalog(): List<CatalogRow> = withContext(Dispatchers.IO) {
-        val tmdbRows = try {
-            TmdbBridge.fetchHomeCatalog(DohDns.metadataClient)
-        } catch (_: Exception) {
-            emptyList<CatalogRow>()
-        }
-
+        val startMs = System.currentTimeMillis()
         val isGlobal = TmdbBridge.activeRegionPreset == com.euthopiar.core.model.ContentRegionPreset.GLOBAL
-        val stremioRows = if (isGlobal) {
-            fetchStremioCatalogRails(offset = 0, limit = 4)
-        } else {
-            emptyList()
+        val (tmdbResult, stremioResult) = coroutineScope {
+            val tmdbDeferred = async {
+                val t0 = System.currentTimeMillis()
+                val rows = try {
+                    TmdbBridge.fetchHomeCatalog(DohDns.metadataClient)
+                } catch (_: Exception) {
+                    emptyList<CatalogRow>()
+                }
+                rows to (System.currentTimeMillis() - t0)
+            }
+            val stremioDeferred = async {
+                val s0 = System.currentTimeMillis()
+                val rows = if (isGlobal) {
+                    withTimeoutOrNull(1500L) {
+                        fetchStremioCatalogRails(offset = 0, limit = 4)
+                    } ?: emptyList()
+                } else {
+                    emptyList()
+                }
+                rows to (System.currentTimeMillis() - s0)
+            }
+            tmdbDeferred.await() to stremioDeferred.await()
+        }
+        val (tmdbRows, tmdbMs) = tmdbResult
+        val (stremioRows, stremioMs) = stremioResult
+        runCatching {
+            android.util.Log.i(
+                "ProviderRepository",
+                "getHomeCatalog tmdb=${tmdbMs}ms (${tmdbRows.size}), stremio=${stremioMs}ms (${stremioRows.size}), total=${System.currentTimeMillis() - startMs}ms"
+            )
         }
 
         val combined = if (isGlobal) {
@@ -83,18 +104,8 @@ open class ProviderRepository(
         val enabledAddons = addonRepo.uiState.value.addons.filter { it.enabled }
         if (enabledAddons.isEmpty()) return@withContext emptyList()
 
-        val readyAddons = enabledAddons.map { addon ->
-            if (addon.manifest == null) {
-                try {
-                    addonRepo.refreshAddon(addon.manifestUrl)
-                    addonRepo.uiState.value.addons.firstOrNull { it.manifestUrl == addon.manifestUrl } ?: addon
-                } catch (_: Exception) {
-                    addon
-                }
-            } else {
-                addon
-            }
-        }.filter { it.manifest != null }
+        // Use already-loaded addon manifests on the Home startup path (AddonRepository refreshes asynchronously)
+        val readyAddons = enabledAddons.filter { it.manifest != null }
 
         if (readyAddons.isEmpty()) return@withContext emptyList()
 
@@ -106,9 +117,16 @@ open class ProviderRepository(
             val deferred = targetDefs.map { def ->
                 async(Dispatchers.IO) {
                     try {
-                        withTimeoutOrNull(15_000L) {
+                        withTimeoutOrNull(1_500L) {
                             val url = def.buildCatalogUrl()
-                            val response = com.euthopiar.core.js.network.httpRequestRaw("GET", url, emptyMap(), "", followRedirects = true)
+                            val response = com.euthopiar.core.js.network.httpRequestRaw(
+                                method = "GET",
+                                url = url,
+                                headers = emptyMap(),
+                                body = "",
+                                followRedirects = true,
+                                timeoutMs = 1_500L
+                            )
                             if (response.status in 200..299 && response.body.isNotBlank()) {
                                 val parsed = com.euthopiar.core.addons.HomeCatalogParser.parseCatalog(
                                     payload = response.body,
@@ -303,8 +321,12 @@ open class ProviderRepository(
             mediaItem.provider?.contains("stremio", ignoreCase = true) == true ||
             mediaItem.provider?.contains("nuvio", ignoreCase = true) == true
 
-        // Step 1: Direct Addon meta First
-        if (metaSupportingAddons.isNotEmpty()) {
+        val isExplicitTmdb = targetName.equals("tmdb", ignoreCase = true) ||
+            mediaItem.provider.equals("tmdb", ignoreCase = true) ||
+            (baseId.all { it.isDigit() } && baseId.isNotEmpty() && !matchesInstalledAddon)
+
+        // Step 1: Direct Addon meta First (skip for canonical TMDB items to avoid addon latency)
+        if (!isExplicitTmdb && metaSupportingAddons.isNotEmpty()) {
             for ((addon, metaType) in metaSupportingAddons) {
                 val metaUrl = com.euthopiar.core.addons.buildAddonResourceUrl(
                     manifestUrl = addon.manifestUrl,
@@ -313,7 +335,16 @@ open class ProviderRepository(
                     id = mediaItem.id
                 )
                 val response = runCatching {
-                    com.euthopiar.core.js.network.httpRequestRaw("GET", metaUrl, emptyMap(), "", followRedirects = true)
+                    withTimeoutOrNull(3500L) {
+                        com.euthopiar.core.js.network.httpRequestRaw(
+                            method = "GET",
+                            url = metaUrl,
+                            headers = emptyMap(),
+                            body = "",
+                            followRedirects = true,
+                            timeoutMs = 3500L
+                        )
+                    }
                 }.getOrNull()
 
                 if (response != null && response.status in 200..299 && response.body.isNotBlank()) {
@@ -973,6 +1004,14 @@ open class ProviderRepository(
      * including studio clear logo, IMDb rating, Rotten Tomatoes rating, content rating, and release year.
      */
     suspend fun resolveHeroItem(mediaItem: MediaItem, providerName: String? = null): MediaItem = withContext(Dispatchers.IO) {
+        if (!mediaItem.logoUrl.isNullOrBlank() &&
+            !mediaItem.backdropUrl.isNullOrBlank() &&
+            !mediaItem.description.isNullOrBlank() &&
+            !mediaItem.rating.isNullOrBlank() &&
+            mediaItem.year != null
+        ) {
+            return@withContext mediaItem
+        }
         val targetName = providerName ?: mediaItem.provider
         val targetPlugin = targetName?.let { registry.getPlugin(it) } ?: registry.activePlugin.value
         var currentItem = mediaItem
@@ -998,6 +1037,16 @@ open class ProviderRepository(
             } catch (_: Throwable) {}
         }
 
+        // Fast-path: TMDB catalog items already include backdrop, description, rating, and year.
+        // Skip heavy append_to_response credits/videos/recommendations fetch for Hero carousel startup.
+        if (!currentItem.backdropUrl.isNullOrBlank() &&
+            !currentItem.description.isNullOrBlank() &&
+            !currentItem.rating.isNullOrBlank() &&
+            currentItem.year != null
+        ) {
+            return@withContext currentItem
+        }
+
         // 2. Fallback to plugin resolveLogo if needed
         if (currentItem.logoUrl.isNullOrBlank()) {
             try {
@@ -1009,10 +1058,16 @@ open class ProviderRepository(
             } catch (_: Throwable) {}
         }
 
-        // 3. Enrich additional metadata (rating, year) if missing
+        // 3. Enrich additional metadata (rating, year) if missing (skip slow external ratings for hero)
         if (!tmdbId.isNullOrBlank()) {
             try {
-                val enriched = TmdbBridge.fetchEnrichedDetails(DohDns.metadataClient, tmdbId, isTv, targetPlugin.name)
+                val enriched = TmdbBridge.fetchEnrichedDetails(
+                    DohDns.metadataClient,
+                    tmdbId,
+                    isTv,
+                    targetPlugin.name,
+                    includeExternalRatings = false
+                )
                 if (enriched != null) {
                     val currentPoster = currentItem.posterUrl
                     val upgradedPoster = if (!currentPoster.isNullOrBlank()) {

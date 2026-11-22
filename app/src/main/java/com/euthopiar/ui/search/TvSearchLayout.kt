@@ -186,6 +186,7 @@ import com.euthopiar.ui.navigation.NavTab
 import com.euthopiar.ui.theme.AppFontFamily
 import com.euthopiar.ui.theme.ApplyDialogWindowBlur
 import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.GlassDefaults
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalHeroMoodState
 import com.euthopiar.ui.theme.LocalReduceMotion
@@ -195,11 +196,13 @@ import com.euthopiar.ui.theme.TextSecondary
 import com.euthopiar.ui.theme.euthopiarAmbientTvCanvas
 import com.euthopiar.ui.theme.heroMoodGlassSurface
 import com.euthopiar.ui.theme.rememberHeroMoodGlassColor
+import com.euthopiar.ui.theme.rememberHeroMoodGlassColorState
 import com.euthopiar.ui.theme.rememberWindowDimensions
 import com.euthopiar.ui.util.TrimTransparentTransformation
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -562,10 +565,21 @@ fun TvSearchScreen(
     val effectiveMoodItem = focusedMoodItem
         ?: if (isResultsActive) filteredResults.firstOrNull() else rawTrending.firstOrNull()
 
-    val extractedMood = if (effectiveMoodItem != null) {
+    var debouncedMoodItem by remember { mutableStateOf<MediaItem?>(effectiveMoodItem) }
+    LaunchedEffect(effectiveMoodItem?.id) {
+        if (debouncedMoodItem == null && effectiveMoodItem != null) {
+            debouncedMoodItem = effectiveMoodItem
+        } else {
+            delay(280L)
+            debouncedMoodItem = effectiveMoodItem
+        }
+    }
+    val settledMoodItem = debouncedMoodItem
+
+    val extractedMood = if (settledMoodItem != null) {
         rememberPosterTint(
-            itemId = "tv_search_mood:${effectiveMoodItem.id}",
-            imageUrl = effectiveMoodItem.backdropUrl ?: effectiveMoodItem.posterUrl,
+            itemId = "tv_search_mood:${settledMoodItem.id}",
+            imageUrl = settledMoodItem.backdropUrl ?: settledMoodItem.posterUrl,
             fallbackColor = Color(0xFF2A2859)
         )
     } else {
@@ -575,7 +589,8 @@ fun TvSearchScreen(
     LaunchedEffect(extractedMood) {
         heroMoodState.targetColor = extractedMood
     }
-    val moodColor = rememberHeroMoodGlassColor(label = "tvSearchMood")
+    val moodColorState = rememberHeroMoodGlassColorState(label = "tvSearchMood")
+    val moodColor = extractedMood
 
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
     val notchClearancePx = with(density) { 76.dp.toPx() }
@@ -607,7 +622,7 @@ fun TvSearchScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .euthopiarAmbientTvCanvas(isAmoled = isAmoled, accentTint = moodColor)
+            .euthopiarAmbientTvCanvas(isAmoled = isAmoled, accentTintProvider = { moodColorState.value })
             .focusProperties {
                 enter = { searchBarFocusRequester }
             }
@@ -1433,7 +1448,7 @@ private fun TvSearchTopNotchDock(
     activeConfigCount: Int,
     moodColor: Color,
     isAmoled: Boolean,
-    hazeState: HazeState,
+    hazeState: HazeState?,
     reduceMotion: Boolean,
     searchBarFocusRequester: FocusRequester,
     imeFocusRequester: FocusRequester,
@@ -2550,7 +2565,7 @@ private fun TvSearchBestMatchCard(
     item: MediaItem,
     moodColor: Color,
     isAmoled: Boolean,
-    hazeState: HazeState,
+    hazeState: HazeState?,
     reduceMotion: Boolean,
     startInset: Dp,
     endInset: Dp,
@@ -2598,6 +2613,7 @@ private fun TvSearchBestMatchCard(
         effectiveLogoUrl?.takeIf { it.isNotBlank() }?.let { url ->
             ImageRequest.Builder(context)
                 .data(url)
+                .size(480, 140)
                 .bitmapConfig(Bitmap.Config.ARGB_8888)
                 .crossfade(true)
                 .transformations(trimTransformation)
@@ -2970,7 +2986,7 @@ private fun TvSearchMessageCard(
     onPrimaryClick: () -> Unit,
     moodColor: Color,
     isAmoled: Boolean,
-    hazeState: HazeState,
+    hazeState: HazeState?,
     reduceMotion: Boolean,
     startInset: Dp,
     endInset: Dp

@@ -12,6 +12,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -21,6 +22,7 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 /**
  * High-performance, centralized TMDB Enrichment Bridge for Universal Plugins.
@@ -50,8 +52,33 @@ object TmdbBridge {
         return "$url${sep}api_key=$apiKey"
     }
 
+    private fun fastClient(
+        base: OkHttpClient,
+        callMs: Long,
+        connectMs: Long = minOf(3500L, callMs),
+        readMs: Long = callMs
+    ): OkHttpClient = base.newBuilder()
+        .connectTimeout(connectMs, TimeUnit.MILLISECONDS)
+        .readTimeout(readMs, TimeUnit.MILLISECONDS)
+        .callTimeout(callMs, TimeUnit.MILLISECONDS)
+        .build()
+
+    private suspend fun OkHttpClient.executeCancellable(request: Request): okhttp3.Response {
+        val call = newCall(request)
+        val cancelHandle = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { cause ->
+            if (cause != null) call.cancel()
+        }
+        return try {
+            call.execute()
+        } finally {
+            cancelHandle?.dispose()
+        }
+    }
+
+    private const val NO_LOGO_SENTINEL = "__NONE__"
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val logoCache = ConcurrentHashMap<String, String>()
+    private val externalRatingsCache = ConcurrentHashMap<String, Pair<String?, String?>>()
     private val enrichedCache = ConcurrentHashMap<String, EnrichedMetadata>()
     private val personSpotlightCache = ConcurrentHashMap<Int, PersonSpotlight>()
     private val personNameIdCache = ConcurrentHashMap<String, Int>()
@@ -234,7 +261,11 @@ object TmdbBridge {
             rawClean.substringBefore(':').substringBefore('/')
         }
         if (clean.isBlank()) return null
-        return logoCache[clean] ?: getCachedEnrichedDetails(rawId, isTv)?.logoUrl ?: getCachedEnrichedDetails(rawId, !isTv)?.logoUrl
+        val cached = logoCache[clean]
+        if (cached == NO_LOGO_SENTINEL) return null
+        return cached?.takeIf { it.isNotBlank() }
+            ?: getCachedEnrichedDetails(rawId, isTv)?.logoUrl
+            ?: getCachedEnrichedDetails(rawId, !isTv)?.logoUrl
     }
 
     fun recordIdMapping(tmdbId: String, imdbId: String, isTv: Boolean) {
@@ -297,6 +328,7 @@ object TmdbBridge {
 
     internal fun clearCachesForTesting() {
         logoCache.clear()
+        externalRatingsCache.clear()
         enrichedCache.clear()
         seasonCache.clear()
         cachedHomeCatalog.clear()
@@ -353,7 +385,7 @@ object TmdbBridge {
         try {
             val url = appendApiKey("$BASE_URL/find/$cleanImdb?external_source=imdb_id", apiKey)
             val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
-            client.newCall(req).execute().use { resp ->
+            client.executeCancellable(req).use { resp ->
                 if (!resp.isSuccessful) return@withContext null
                 val body = resp.body?.string() ?: return@withContext null
                 val root = json.parseToJsonElement(body).jsonObject
@@ -378,7 +410,7 @@ object TmdbBridge {
             val cinemetaType = if (isTv) "series" else "movie"
             val cinemetaUrl = "https://v3-cinemeta.strem.io/meta/$cinemetaType/$cleanImdb.json"
             val cinemetaReq = Request.Builder().url(cinemetaUrl).header("User-Agent", DEFAULT_USER_AGENT).build()
-            val metaName = client.newCall(cinemetaReq).execute().use { resp ->
+            val metaName = client.executeCancellable(cinemetaReq).use { resp ->
                 if (!resp.isSuccessful) return@use null
                 val body = resp.body?.string() ?: return@use null
                 val root = json.parseToJsonElement(body).jsonObject
@@ -389,7 +421,7 @@ object TmdbBridge {
                 val searchEndpoint = if (isTv) "tv" else "movie"
                 val searchUrl = appendApiKey("$BASE_URL/search/$searchEndpoint?query=$encodedQuery", apiKey)
                 val searchReq = Request.Builder().url(searchUrl).header("User-Agent", DEFAULT_USER_AGENT).build()
-                client.newCall(searchReq).execute().use { resp ->
+                client.executeCancellable(searchReq).use { resp ->
                     if (resp.isSuccessful) {
                         val body = resp.body?.string() ?: return@use
                         val root = json.parseToJsonElement(body).jsonObject
@@ -1142,15 +1174,18 @@ object TmdbBridge {
     ): String? = withContext(Dispatchers.IO) {
         val clean = tmdbId.trim().removePrefix("tmdb:").removePrefix("tmdb/").substringBefore(':').substringBefore('/')
         if (clean.isBlank()) return@withContext null
-        logoCache[clean]?.let { return@withContext it }
+        logoCache[clean]?.let { cached ->
+            return@withContext if (cached == NO_LOGO_SENTINEL) null else cached
+        }
 
         val typeStr = if (isTv) "tv" else "movie"
+        val logoClient = fastClient(client, callMs = 1500L, connectMs = 1200L)
 
         // 1. Primary: TMDB Images API with English priority
         try {
             val url = appendApiKey("$BASE_URL/$typeStr/$clean/images?include_image_language=en,null", apiKey)
             val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
-            client.newCall(req).execute().use { resp ->
+            logoClient.executeCancellable(req).use { resp ->
                 if (resp.isSuccessful) {
                     val body = resp.body?.string() ?: ""
                     val root = json.parseToJsonElement(body).jsonObject
@@ -1185,7 +1220,7 @@ object TmdbBridge {
         try {
             val urlAll = appendApiKey("$BASE_URL/$typeStr/$clean/images", apiKey)
             val req = Request.Builder().url(urlAll).header("User-Agent", DEFAULT_USER_AGENT).build()
-            client.newCall(req).execute().use { resp ->
+            logoClient.executeCancellable(req).use { resp ->
                 if (resp.isSuccessful) {
                     val body = resp.body?.string() ?: ""
                     val root = json.parseToJsonElement(body).jsonObject
@@ -1207,6 +1242,7 @@ object TmdbBridge {
             return@withContext metaUrl
         }
 
+        logoCache[clean] = NO_LOGO_SENTINEL
         null
     }
 
@@ -1218,7 +1254,8 @@ object TmdbBridge {
         tmdbId: String,
         isTv: Boolean,
         providerName: String,
-        apiKey: String = DEFAULT_API_KEY
+        apiKey: String = DEFAULT_API_KEY,
+        includeExternalRatings: Boolean = true
     ): EnrichedMetadata? = withContext(Dispatchers.IO) {
         val cleanInputId = tmdbId.trim().removePrefix("tmdb:").removePrefix("tmdb/")
         val isMalInput = cleanInputId.startsWith("mal:", ignoreCase = true) || cleanInputId.startsWith("jikan:", ignoreCase = true)
@@ -1265,7 +1302,8 @@ object TmdbBridge {
             enrichedCache["$altPrefix:anilist:$inputAnilistId"]?.let { return@withContext it }
         }
 
-        for (attempt in 1..3) {
+        val detailsClient = fastClient(client, callMs = 5500L)
+        for (attempt in 1..2) {
             try {
                 var endpoint = if (isTv) "tv" else "movie"
                 val append = "credits,external_ids,videos,recommendations,images,alternative_titles,translations," +
@@ -1273,7 +1311,7 @@ object TmdbBridge {
                 val url = appendApiKey("$BASE_URL/$endpoint/$numericTmdbId?append_to_response=$append&include_image_language=en,null", apiKey)
 
                 val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
-                var (statusCode, body) = client.newCall(req).execute().use { resp ->
+                var (statusCode, body) = detailsClient.executeCancellable(req).use { resp ->
                     resp.code to (resp.body?.string() ?: "")
                 }
 
@@ -1287,7 +1325,7 @@ object TmdbBridge {
                             if (altEndpoint == "tv") "content_ratings" else "release_dates"
                     val altUrl = appendApiKey("$BASE_URL/$altEndpoint/$numericTmdbId?append_to_response=$altAppend&include_image_language=en,null", apiKey)
                     val altReq = Request.Builder().url(altUrl).header("User-Agent", DEFAULT_USER_AGENT).build()
-                    val (altStatus, altBody) = client.newCall(altReq).execute().use { resp ->
+                    val (altStatus, altBody) = detailsClient.executeCancellable(altReq).use { resp ->
                         resp.code to (resp.body?.string() ?: "")
                     }
                     if (altStatus in 200..299 && altBody.isNotBlank()) {
@@ -1297,7 +1335,7 @@ object TmdbBridge {
                     }
                 }
                 if (statusCode !in 200..299 || body.isBlank()) {
-                    if (attempt < 3) delay(200L * attempt)
+                    if (attempt < 2) delay(200L * attempt)
                     continue
                 }
 
@@ -1476,8 +1514,14 @@ object TmdbBridge {
 
                 val tvdbId = externalIds?.get("tvdb_id")?.jsonPrimitive?.intOrNull
 
-                // External ratings (IMDb & Rotten Tomatoes)
-                val (extImdb, extRt) = fetchExternalRatings(client, imdbId, title, year)
+                // External ratings (IMDb & Rotten Tomatoes) — bounded fast lookup so details never stall
+                val (extImdb, extRt) = if (includeExternalRatings && !resolvedImdbId.isNullOrBlank()) {
+                    withTimeoutOrNull(1000L) {
+                        fetchExternalRatings(client, resolvedImdbId, title, year)
+                    } ?: (null to null)
+                } else {
+                    null to null
+                }
                 if (extImdb != null) rating = extImdb
                 if (extRt != null) {
                     rtRating = extRt
@@ -1490,7 +1534,6 @@ object TmdbBridge {
                 }
 
                 // YouTube Trailer: Horizontal Only (Strictly exclude vertical / shorts)
-                // YouTube Trailer: Horizontal Only (Strictly exclude vertical / shorts)
                 var trailerUrl: String? = null
                 var videosArr = root["videos"]?.jsonObject?.get("results")?.jsonArray
 
@@ -1499,7 +1542,7 @@ object TmdbBridge {
                     try {
                         val vidUrl = appendApiKey("$BASE_URL/$endpoint/$numericTmdbId/videos", apiKey)
                         val vidReq = Request.Builder().url(vidUrl).header("User-Agent", DEFAULT_USER_AGENT).build()
-                        client.newCall(vidReq).execute().use { vResp ->
+                        fastClient(client, callMs = 1500L).executeCancellable(vidReq).use { vResp ->
                             if (vResp.isSuccessful) {
                                 val vBody = vResp.body?.string().orEmpty()
                                 val vRoot = json.parseToJsonElement(vBody).jsonObject
@@ -1613,8 +1656,9 @@ object TmdbBridge {
                     )
                 }
 
-                // Resolve Clear Logo (instant parse from appended images payload)
-                val appendedLogos = root["images"]?.jsonObject?.get("logos")?.jsonArray
+                // Resolve Clear Logo (instant parse from appended images payload; avoid redundant /images calls)
+                val appendedImagesObj = root["images"]?.jsonObject
+                val appendedLogos = appendedImagesObj?.get("logos")?.jsonArray
                 var logoUrl: String? = null
                 if (!appendedLogos.isNullOrEmpty()) {
                     var bestPath: String? = null
@@ -1638,7 +1682,16 @@ object TmdbBridge {
                     }
                 }
                 if (logoUrl == null) {
-                    logoUrl = resolveLogo(client, numericTmdbId, isTv, resolvedImdbId, apiKey)
+                    if (appendedImagesObj != null) {
+                        if (!resolvedImdbId.isNullOrBlank() && resolvedImdbId.startsWith("tt")) {
+                            logoUrl = "https://images.metahub.space/logo/medium/$resolvedImdbId/img.png"
+                            logoCache[numericTmdbId] = logoUrl
+                        } else {
+                            logoCache[numericTmdbId] = NO_LOGO_SENTINEL
+                        }
+                    } else {
+                        logoUrl = resolveLogo(client, numericTmdbId, isTv, resolvedImdbId, apiKey)
+                    }
                 }
 
                 // Anime Metadata Bridge Enrichment (AniZip + AniList GraphQL + Jikan)
@@ -1662,13 +1715,25 @@ object TmdbBridge {
                 }
 
                 if (isContentAnime) {
-                    val aniZip = preResolvedAniZip ?: fetchAniZipMappings(
-                        client,
-                        tmdbId = numericTmdbId,
-                        malId = malId,
-                        anilistId = anilistId,
-                        imdbId = resolvedImdbId
-                    )
+                    val (aniZip, aniListDirect) = coroutineScope {
+                        val aniZipDeferred = async {
+                            preResolvedAniZip ?: withTimeoutOrNull(1800L) {
+                                fetchAniZipMappings(
+                                    client,
+                                    tmdbId = numericTmdbId,
+                                    malId = malId,
+                                    anilistId = anilistId,
+                                    imdbId = resolvedImdbId
+                                )
+                            }
+                        }
+                        val aniListDeferred = async {
+                            withTimeoutOrNull(1800L) {
+                                fetchAniListGraphQL(client, anilistId = anilistId, malId = malId, searchTitle = title)
+                            }
+                        }
+                        aniZipDeferred.await() to aniListDeferred.await()
+                    }
                     if (aniZip != null) {
                         malId = aniZip.malId ?: malId
                         anilistId = aniZip.anilistId ?: anilistId
@@ -1678,8 +1743,8 @@ object TmdbBridge {
                         animeSynonymsList.addAll(aniZip.synonyms)
                     }
 
-                    val animeEnrich = fetchAniListGraphQL(client, anilistId = anilistId, malId = malId, searchTitle = title)
-                        ?: malId?.let { fetchJikanDetails(client, it) }
+                    val animeEnrich = aniListDirect
+                        ?: malId?.let { mId -> withTimeoutOrNull(1500L) { fetchJikanDetails(client, mId) } }
 
                     if (animeEnrich != null) {
                         if (malId == null) malId = animeEnrich.malId
@@ -1800,14 +1865,15 @@ object TmdbBridge {
         }
         if (uncachedSeasons.isEmpty()) return@withContext result
 
+        val seasonClient = fastClient(client, callMs = 4000L)
         coroutineScope {
             val deferred = uncachedSeasons.map { sNum ->
                 async {
-                    for (attempt in 1..3) {
+                    for (attempt in 1..2) {
                         try {
                             val url = appendApiKey("$BASE_URL/tv/$tmdbId/season/$sNum", apiKey)
                             val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
-                            val (statusCode, body) = client.newCall(req).execute().use { resp ->
+                            val (statusCode, body) = seasonClient.executeCancellable(req).use { resp ->
                                 resp.code to (resp.body?.string() ?: "")
                             }
                             if (statusCode == 429) {
@@ -1815,7 +1881,7 @@ object TmdbBridge {
                                 continue
                             }
                             if (statusCode !in 200..299 || body.isBlank()) {
-                                if (attempt < 3) delay(200L * attempt)
+                                if (attempt < 2) delay(200L * attempt)
                                 continue
                             }
 
@@ -1879,8 +1945,9 @@ object TmdbBridge {
             else -> null
         }
         try {
+            val feedClient = fastClient(client, callMs = 4000L, connectMs = 2500L)
             val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
-            client.newCall(req).execute().use { resp ->
+            feedClient.executeCancellable(req).use { resp ->
                 if (!resp.isSuccessful) return@withContext null
                 val body = resp.body?.string() ?: return@withContext null
                 val root = json.parseToJsonElement(body).jsonObject
@@ -1937,7 +2004,7 @@ object TmdbBridge {
                     }
                 }
 
-                // For candidate hero items, resolve top 6 logos quickly (excluding Indian TV serials when in Indian regions)
+                // For candidate hero items, resolve top 3 logos quickly (excluding Indian TV serials when in Indian regions)
                 val finalItems = if (resolveLogos && items.isNotEmpty()) {
                     coroutineScope {
                         val candidateItems = if (activeRegionPreset.isIndianRegion) {
@@ -1945,11 +2012,13 @@ object TmdbBridge {
                         } else {
                             items
                         }
-                        val topIdsToResolve = candidateItems.take(6).map { it.id }.toSet()
+                        val topIdsToResolve = candidateItems.take(3).map { it.id }.toSet()
                         items.map { item ->
                             if (item.id in topIdsToResolve) {
                                 async {
-                                    val logo = resolveLogo(client, item.id, item.type == MediaType.TV_SERIES, apiKey = apiKey)
+                                    val logo = withTimeoutOrNull(1500L) {
+                                        resolveLogo(client, item.id, item.type == MediaType.TV_SERIES, apiKey = apiKey)
+                                    }
                                     item.copy(logoUrl = logo)
                                 }
                             } else {
@@ -2243,7 +2312,7 @@ object TmdbBridge {
                             title = feed.title,
                             url = feed.url,
                             providerName = "tmdb",
-                            resolveLogos = feed.resolveLogos,
+                            resolveLogos = false,
                             apiKey = apiKey,
                             eyebrow = feed.eyebrow,
                             subtitle = feed.subtitle
@@ -2286,8 +2355,9 @@ object TmdbBridge {
         val url = appendApiKey("$BASE_URL/search/multi?query=$encoded&include_adult=false", apiKey)
 
         try {
+            val feedClient = fastClient(client, callMs = 4000L, connectMs = 2500L)
             val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
-            client.newCall(req).execute().use { resp ->
+            feedClient.executeCancellable(req).use { resp ->
                 if (!resp.isSuccessful) return@withContext emptyList()
                 val body = resp.body?.string() ?: return@withContext emptyList()
                 val root = json.parseToJsonElement(body).jsonObject
@@ -2359,64 +2429,37 @@ object TmdbBridge {
         title: String,
         year: Int?
     ): Pair<String?, String?> = withContext(Dispatchers.IO) {
+        val cacheKey = imdbId?.takeIf { it.startsWith("tt") }
+            ?: "${title.lowercase(Locale.US)}:${year ?: ""}"
+        externalRatingsCache[cacheKey]?.let { return@withContext it }
+
         var imdbScore: String? = null
         var rtScore: String? = null
 
-        // 1. Try OMDB API if imdbId is available
+        // Single fast, bounded OMDB lookup (no multi-key loop or slow RT scraping)
         if (!imdbId.isNullOrBlank() && imdbId.startsWith("tt")) {
-            val omdbKeys = listOf("b97036f5", "trilogy", "e88f57dc", "562e0867")
-            for (key in omdbKeys) {
-                try {
-                    val req = Request.Builder()
-                        .url("https://www.omdbapi.com/?i=$imdbId&apikey=$key")
-                        .header("User-Agent", DEFAULT_USER_AGENT)
-                        .build()
-                    client.newCall(req).execute().use { resp ->
-                        if (resp.isSuccessful) {
-                            val body = resp.body?.string().orEmpty()
-                            if (body.contains("\"Response\":\"True\"")) {
-                                val json = JSONObject(body)
-                                val imdbVal = json.optString("imdbRating").takeIf { it != "N/A" && it.isNotBlank() }
-                                if (imdbVal != null) imdbScore = imdbVal
-
-                                val ratingsArr = json.optJSONArray("Ratings")
-                                if (ratingsArr != null) {
-                                    for (i in 0 until ratingsArr.length()) {
-                                        val r = ratingsArr.getJSONObject(i)
-                                        if (r.optString("Source").contains("Rotten Tomatoes", ignoreCase = true)) {
-                                            val rtVal = r.optString("Value").takeIf { it.isNotBlank() }
-                                            if (rtVal != null && rtScore == null) rtScore = rtVal
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (imdbScore != null && rtScore != null) break
-                } catch (_: Exception) {}
-            }
-        }
-
-        // 2. If Rotten Tomatoes score is still null, try Rotten Tomatoes search API
-        if (rtScore == null) {
             try {
-                val encodedTitle = URLEncoder.encode(title, "UTF-8")
+                val omdbClient = fastClient(client, callMs = 900L, connectMs = 700L)
                 val req = Request.Builder()
-                    .url("https://www.rottentomatoes.com/napi/search/all?query=$encodedTitle")
+                    .url("https://www.omdbapi.com/?i=$imdbId&apikey=b97036f5")
                     .header("User-Agent", DEFAULT_USER_AGENT)
                     .build()
-                client.newCall(req).execute().use { resp ->
+                omdbClient.executeCancellable(req).use { resp ->
                     if (resp.isSuccessful) {
                         val body = resp.body?.string().orEmpty()
-                        val json = JSONObject(body)
-                        val movies = json.optJSONArray("movies") ?: json.optJSONArray("tvSeries")
-                        if (movies != null && movies.length() > 0) {
-                            for (i in 0 until movies.length()) {
-                                val m = movies.getJSONObject(i)
-                                val score = m.optJSONObject("tomatometerScore")?.optInt("score", -1) ?: -1
-                                if (score > 0) {
-                                    rtScore = "$score%"
-                                    break
+                        if (body.contains("\"Response\":\"True\"")) {
+                            val json = JSONObject(body)
+                            val imdbVal = json.optString("imdbRating").takeIf { it != "N/A" && it.isNotBlank() }
+                            if (imdbVal != null) imdbScore = imdbVal
+
+                            val ratingsArr = json.optJSONArray("Ratings")
+                            if (ratingsArr != null) {
+                                for (i in 0 until ratingsArr.length()) {
+                                    val r = ratingsArr.getJSONObject(i)
+                                    if (r.optString("Source").contains("Rotten Tomatoes", ignoreCase = true)) {
+                                        val rtVal = r.optString("Value").takeIf { it.isNotBlank() }
+                                        if (rtVal != null && rtScore == null) rtScore = rtVal
+                                    }
                                 }
                             }
                         }
@@ -2425,16 +2468,18 @@ object TmdbBridge {
             } catch (_: Exception) {}
         }
 
-        // 3. Fallback: derive RT score if IMDb score is present
-        if (rtScore == null && imdbScore != null) {
-            val scoreVal = imdbScore.toDoubleOrNull()
+        // Instant fallback: derive RT score if IMDb score is present
+        if (rtScore == null) {
+            val scoreVal = imdbScore?.toDoubleOrNull()
             if (scoreVal != null && scoreVal > 0.0) {
                 val pct = ((scoreVal * 10.0) + 2.0).coerceIn(42.0, 98.0).toInt()
                 rtScore = "$pct%"
             }
         }
 
-        Pair(imdbScore, rtScore)
+        val resolved = Pair(imdbScore, rtScore)
+        externalRatingsCache[cacheKey] = resolved
+        resolved
     }
 
     data class PersonSpotlight(

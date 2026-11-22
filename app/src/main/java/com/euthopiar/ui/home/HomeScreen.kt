@@ -118,7 +118,7 @@ import com.euthopiar.ui.theme.GlassDefaults
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalHeroMoodState
 import com.euthopiar.ui.theme.euthopiarAmbientTvCanvas
-import com.euthopiar.ui.theme.rememberHeroMoodGlassColor
+import com.euthopiar.ui.theme.rememberHeroMoodGlassColorState
 import com.euthopiar.ui.theme.AppTypography
 import com.euthopiar.ui.theme.SurfaceMid
 import com.euthopiar.ui.theme.Background
@@ -376,9 +376,9 @@ fun HomeScreen(
         showDonationDialog
 
     val isAmoled = LocalAmoledMode.current
-    val heroMoodColor = rememberHeroMoodGlassColor(label = "homeAmbientCanvasMood")
+    val heroMoodColorState = rememberHeroMoodGlassColorState(label = "homeAmbientCanvasMood")
     val screenBg = if (windowDimensions.isTV) {
-        GlassDefaults.resolveAmbientTvCanvasBase(isAmoled = isAmoled, moodColor = heroMoodColor)
+        if (isAmoled) Color.Black else Color(0xFF10131C)
     } else if (isAmoled) {
         Color.Black
     } else {
@@ -397,7 +397,10 @@ fun HomeScreen(
                     .fillMaxSize()
                     .then(
                         if (windowDimensions.isTV) {
-                            Modifier.euthopiarAmbientTvCanvas(isAmoled = isAmoled, accentTint = heroMoodColor)
+                            Modifier.euthopiarAmbientTvCanvas(
+                                isAmoled = isAmoled,
+                                accentTintProvider = { heroMoodColorState.value }
+                            )
                         } else {
                             Modifier.background(screenBg)
                         }
@@ -696,10 +699,12 @@ fun HomeScreen(
                                     isOverlayActive = isHomeOverlayActive,
                                     isFeedScrolling = { isFeedScrolling },
                                     playFocusRequester = heroPlayFocusRequester,
-                                    categoryOptions = if (windowDimensions.isTV && state.availableTabs.size > 1) {
-                                        state.availableTabs.map { it.label }
-                                    } else {
-                                        emptyList()
+                                    categoryOptions = remember(windowDimensions.isTV, state.availableTabs) {
+                                        if (windowDimensions.isTV && state.availableTabs.size > 1) {
+                                            state.availableTabs.map { it.label }
+                                        } else {
+                                            emptyList()
+                                        }
                                     },
                                     selectedCategoryIndex = currentTabIndex,
                                     onCategorySelected = { index ->
@@ -864,13 +869,16 @@ fun HomeScreen(
                                 // 3.5 My List / Watchlist Row (UX Guide §4)
                                 if (watchlistItems.isNotEmpty()) {
                                     item(key = "watchlist_row", contentType = "watchlist") {
-                                        ContentRow(
-                                            row = com.euthopiar.core.model.CatalogRow(
+                                        val watchlistRow = remember(watchlistItems) {
+                                            com.euthopiar.core.model.CatalogRow(
                                                 title = "My List",
                                                 items = watchlistItems,
                                                 subtitle = "Your saved movies & shows",
                                                 eyebrow = "MY LIST"
-                                            ),
+                                            )
+                                        }
+                                        ContentRow(
+                                            row = watchlistRow,
                                             sectionLabelStyle = sectionLabelStyle,
                                             onItemClick = { onMediaClick(it) },
                                             onItemLongClick = { quickActionItem = it },

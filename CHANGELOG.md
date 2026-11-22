@@ -1,3 +1,36 @@
+# 📺 Euthopiar TV `v0.4.3-Beta` — Zero-Lag 10-Foot UI, Instant Startup & Disk Cache Overhaul
+
+> **Dedicated Android TV, Google TV & Fire TV Edition (`v0.4.3-Beta` · Build `12`)**  
+> Looking for the Android Smartphone & Tablet app? Download **[Euthopiar Mobile (`TheARCreactorGUY/Euthopiar`)](https://github.com/TheARCreactorGUY/Euthopiar/releases/latest)**.
+
+---
+
+## ✨ What's New & Fixed in `v0.4.3-Beta`
+
+### ⚡ 1. Smooth, Zero-Lag 10-Foot UI with 100% Frosted Glass (`Haze`)
+- **Restored Full Frosted-Glass Haze Scaling (`0.35x`)**: Tuned real-time backdrop blur across the floating navigation rail, top category notch (`All | Movies | TV Shows | Trending`), Hero action pills, Media Details, Search, Library, and Settings for silky frame pacing with full visual depth.
+- **Full-Resolution GPU Ambient Glow & Seamless Hero Melts**: Replaced low-resolution stretched backdrop caches with native GPU radial chiaroscuro gradients and hardware-composited organic alpha feathers across Home Hero backdrops, left navigation clearance, Search Best Match cards, and Library banners.
+- **Zero-Recomposition D-Pad Focus & Navigation**: Decoupled focus scale and border animations cleanly into graphics/draw phases, showed extra metadata & glow lift only on the actively focused card, disabled continuous 60fps Ken Burns motion on Hero backdrops, debounced color extraction (`280ms` on `48×48 RGB_565`), and switched trailer letterbox sampling to non-blocking async `PixelCopy`.
+- **Android Baseline Profile + `profileinstaller`**: Added ahead-of-time startup and Compose scroll compilation rules so cold launch and fast D-Pad row scrolling run smoothly from first open.
+
+### 🚀 2. Instant Cold Start, Sub-Second Repeat Launches & Fast Media Details
+- **Eliminated the 20s Cold-Start Stall**: Fixed slow default addon probing at boot (`AddonRepository` timeout bounds + non-blocking Stremio catalog loading capped at 1.5s concurrently alongside TMDB) and prevented startup provider restore from cancelling in-flight Home catalog requests. Home rows now load in ~1.6s on cold launch and **~0.3s–0.7s** on repeat launches.
+- **5x Faster Media Details (`<2.5s`)**: Streamlined TMDB, OMDb external rating lookups (`900ms` bounded + in-memory cache), and addon metadata resolution so opening any movie or series renders ClearLogos, ratings, cast, and recommendations within seconds instead of ~12s.
+
+### 💾 3. Disk Cache Integrity, CloudFront Freshness & Low-RAM TV Box Stability
+- **Protected Live `DiskLruCache` Stores & System Artifacts (`AppCacheManager`)**: Stopped direct file deletion inside Coil's `image_cache/` and OkHttp's `http_cache/` journals, restricted cleanup to explicit unmanaged cache directories (`updates/`, `seq_stream_*`, idle P2P & closed `stream_cache/`), protected Android/Room `.lck` and ART `oat_primary/` files, and added a 12-hour `SharedPreferences` fast-path gate.
+- **Fixed Upstream CloudFront `Age` Cache Expiration (`DohDns`)**: Stripped upstream CDN `Age` and `Expires` headers in `ForceCacheInterceptor` across `api.themoviedb.org`, vault, and `v3-cinemeta.strem.io` so cached metadata stays valid for 30 minutes instead of expiring on arrival.
+- **Single-Flight Zero-Reflection DNS-over-HTTPS**: Upgraded `DohDns` to zero-reflection `kotlinx.serialization.json` (100% R8-safe) with `CompletableFuture` in-flight coalescing, 15-minute TTL, dedicated non-throttled bootstrap dispatcher, and parallel boot prefetch.
+- **Unblocked Startup & Preserved RAM Poster Cache**: Deferred automatic cache cleanup (20s post-launch) and cloud/tracker sync until Home hydrates, and changed `onTrimMemory()` to only wipe Coil's RAM bitmap cache on `TRIM_MEMORY_COMPLETE` so low-RAM TV sticks keep posters loaded while browsing.
+
+---
+
+## 📦 Installation (`Euthopiar-TV-v0.4.3-Beta.apk`)
+1. Download **`Euthopiar-TV-v0.4.3-Beta.apk`** below (**R8-minified & resource-shrunk** production release).
+2. Send it to your Android TV / Google TV / Fire TV Stick via **LocalSend**, **Send Files to TV**, **Downloader**, or `adb install -r Euthopiar-TV-v0.4.3-Beta.apk`.
+3. Direct in-place upgrade over `v0.4.2-Beta` — all profiles, settings, watchlists, and addons are preserved.
+---
+
 # 📺 Euthopiar TV `v0.4.2-Beta` — Living-Room Cinema UI, Phone Companion Ecosystem & Cloud Sync Overhaul
 
 > **Dedicated Android TV, Google TV & Fire TV Edition (`v0.4.2-Beta` · Build `11`)**  

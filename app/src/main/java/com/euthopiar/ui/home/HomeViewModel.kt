@@ -6,9 +6,11 @@ import kotlin.coroutines.coroutineContext
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil3.imageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.bitmapConfig
 import coil3.request.transformations
+import coil3.size.Precision
 import com.euthopiar.core.model.CatalogRow
 import com.euthopiar.core.model.MediaItem
 import com.euthopiar.core.repository.ProviderRepository
@@ -337,6 +339,7 @@ class HomeViewModel(
 
     init {
         var lastPluginName: String? = null
+        var lastLoadedPreset: com.euthopiar.core.model.ContentRegionPreset? = null
         viewModelScope.launch {
             combine(
                 repository.activePlugin,
@@ -344,12 +347,18 @@ class HomeViewModel(
             ) { plugin, preset ->
                 plugin.name to preset
             }.collect { (pluginName, preset) ->
+                val isFirstEmission = lastLoadedPreset == null
+                val presetChanged = preset != lastLoadedPreset
                 if (lastPluginName != pluginName) {
                     lastPluginName = pluginName
                     _selectedTab.value = HomeFilterTab.ALL
                 }
                 com.euthopiar.core.util.TmdbBridge.activeRegionPreset = preset
-                loadCatalog()
+                // Only load on startup or region preset change; plugin restore doesn't alter TMDB home feed
+                if (isFirstEmission || presetChanged || (rawCatalogRows.isEmpty() && loadCatalogJob?.isActive != true)) {
+                    lastLoadedPreset = preset
+                    loadCatalog()
+                }
             }
         }
     }
@@ -428,6 +437,7 @@ class HomeViewModel(
             _uiState.value = HomeUiState.Loading
         }
 
+        val fetchStartMs = android.os.SystemClock.elapsedRealtime()
         try {
             // 1. Fetch entire home catalog rows with graceful polling for startup plugin readiness
             var rows = repository.getHomeCatalog()
@@ -438,6 +448,8 @@ class HomeViewModel(
                 attempts++
                 rows = repository.getHomeCatalog()
             }
+            val catalogMs = android.os.SystemClock.elapsedRealtime() - fetchStartMs
+            android.util.Log.i("HomeViewModel", "getHomeCatalog finished in ${catalogMs}ms (${rows.size} rows, attempts=$attempts)")
             if (!coroutineContext.isActive) return
 
             if (rows.isEmpty()) {
@@ -479,17 +491,21 @@ class HomeViewModel(
 
                 val candidatesWithLogos = candidates.filter { !it.logoUrl.isNullOrBlank() }.shuffled(providerRandom)
                 val otherCandidates = candidates.filter { it.logoUrl.isNullOrBlank() }.shuffled(providerRandom)
-                val heroCandidatesToResolve = (candidatesWithLogos + otherCandidates).take(8)
+                val heroCandidatesToResolve = (candidatesWithLogos + otherCandidates).take(6)
 
                 // 4. Concurrently resolve logos for hero candidates
                 val resolvedHeroes = coroutineScope {
                     heroCandidatesToResolve.map { item ->
                         async(Dispatchers.IO) {
-                            if (!item.logoUrl.isNullOrBlank() && !item.description.isNullOrBlank()) {
+                            if (!item.logoUrl.isNullOrBlank() &&
+                                !item.backdropUrl.isNullOrBlank() &&
+                                !item.description.isNullOrBlank() &&
+                                !item.rating.isNullOrBlank()
+                            ) {
                                 item
                             } else {
                                 try {
-                                    withTimeoutOrNull(2500L) {
+                                    withTimeoutOrNull(1200L) {
                                         repository.resolveHeroItem(item)
                                     } ?: item
                                 } catch (_: Throwable) {
@@ -570,12 +586,16 @@ class HomeViewModel(
                 }
 
                 if (!coroutineContext.isActive) return
+                val totalMs = android.os.SystemClock.elapsedRealtime() - fetchStartMs
+                android.util.Log.i("HomeViewModel", "fetchCatalog total=${totalMs}ms (${rawCatalogRows.size} rows, ${rawHeroItems.size} heroes)")
                 // 6. Emit Success IMMEDIATELY so the home feed appears instantaneously
                 updateSuccessState()
 
                 // 7. Pre-warm TMDB metadata/ClearLogos and visible widescreen artwork in background
                 val visibleRowsToWarm = rawCatalogRows.take(3)
                 viewModelScope.launch(Dispatchers.IO) {
+                    // Yield briefly so initial Home layout, focus, and first frames settle smoothly
+                    delay(450L)
                     val app = getApplication<Application>()
                     val imageLoader = app.imageLoader
 
@@ -588,7 +608,7 @@ class HomeViewModel(
                         }
                     }.awaitAll().filterNotNull()
 
-                    val trimTransformation = TrimTransparentTransformation()
+                    val trimTransformation = TrimTransparentTransformation.Default
                     val logoUrls = (heroItems.mapNotNull { it.logoUrl } + warmedEnrichments.mapNotNull { it.logoUrl })
                         .filter { it.isNotBlank() }
                         .distinct()
@@ -597,6 +617,9 @@ class HomeViewModel(
                             imageLoader.enqueue(
                                 ImageRequest.Builder(app)
                                     .data(logoUrl)
+                                    .size(360, 120)
+                                    .precision(Precision.INEXACT)
+                                    .memoryCachePolicy(CachePolicy.DISABLED)
                                     .bitmapConfig(Bitmap.Config.ARGB_8888)
                                     .transformations(trimTransformation)
                                     .build()
@@ -615,6 +638,8 @@ class HomeViewModel(
                             imageLoader.enqueue(
                                 ImageRequest.Builder(app)
                                     .data(url)
+                                    .precision(Precision.INEXACT)
+                                    .memoryCachePolicy(CachePolicy.DISABLED)
                                     .build()
                             )
                         } catch (_: Exception) {}

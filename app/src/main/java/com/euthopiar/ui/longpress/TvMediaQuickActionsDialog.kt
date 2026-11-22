@@ -330,9 +330,10 @@ fun TvMediaQuickActionsDialog(
                             AsyncImage(
                                 model = ImageRequest.Builder(context)
                                     .data(logoUrl)
+                                    .size(480, 140)
                                     .bitmapConfig(Bitmap.Config.ARGB_8888)
                                     .crossfade(true)
-                                    .transformations(TrimTransparentTransformation())
+                                    .transformations(TrimTransparentTransformation.Default)
                                     .build(),
                                 contentDescription = cleanTitle,
                                 contentScale = ContentScale.Fit,

@@ -68,8 +68,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalDensity
 import coil3.imageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.request.bitmapConfig
 import coil3.toBitmap
 import com.euthopiar.core.model.MediaItem
 import com.euthopiar.data.preferences.SectionLabelStyle
@@ -120,7 +123,10 @@ fun rememberPosterTint(
             try {
                 val request = ImageRequest.Builder(context)
                     .data(imageUrl)
-                    .size(100, 150)
+                    .size(48, 48)
+                    .allowHardware(false)
+                    .bitmapConfig(Bitmap.Config.RGB_565)
+                    .memoryCachePolicy(CachePolicy.DISABLED)
                     .build()
                 val result = context.imageLoader.execute(request)
                 if (result is SuccessResult) {
@@ -130,7 +136,9 @@ fun rememberPosterTint(
                     } else {
                         rawBitmap
                     }
-                    val palette = androidx.palette.graphics.Palette.from(bitmap).generate()
+                    val palette = androidx.palette.graphics.Palette.from(bitmap)
+                        .maximumColorCount(8)
+                        .generate()
                     val swatch = palette.vibrantSwatch
                         ?: palette.lightVibrantSwatch
                         ?: palette.darkVibrantSwatch

@@ -87,6 +87,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -1279,7 +1280,10 @@ private fun TvPrePlayScreenShell(
                 modifier = Modifier
                     .width(304.dp)
                     .fillMaxHeight()
-                    .alpha(leftPaneAlpha)
+                    .graphicsLayer {
+                        alpha = leftPaneAlpha
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    }
             )
             TvPrePlayRightColumn(
                 uiState = uiState,
@@ -1412,7 +1416,7 @@ private fun TvPrePlayRightGlassStage(
     val reduceMotion = LocalReduceMotion.current
     val moodColor = rememberHeroMoodGlassColor(label = "tvPrePlaySourcesMood")
     val stageShape = remember { RoundedCornerShape(22.dp) }
-    val stageAlpha by animateFloatAsState(
+    val stageAlphaState = animateFloatAsState(
         targetValue = if (isPaneActive) 1f else 0.84f,
         animationSpec = if (reduceMotion) snap() else tween(180),
         label = "tvPrePlayRightAlpha"
@@ -1431,7 +1435,13 @@ private fun TvPrePlayRightGlassStage(
                 solidAlpha = if (isPaneActive) 0.88f else 0.78f
             )
             .border(if (isPaneActive) 1.dp else 0.5.dp, Color.White.copy(alpha = borderAlpha), stageShape)
-            .alpha(stageAlpha)
+            .drawWithContent {
+                drawContent()
+                val dimAlpha = ((1f - stageAlphaState.value) * 0.65f).coerceIn(0f, 0.55f)
+                if (dimAlpha > 0.005f) {
+                    drawRect(Color.Black.copy(alpha = dimAlpha))
+                }
+            }
             .onFocusChanged { if (it.hasFocus) onPaneFocused() }
             .padding(horizontal = 24.dp, vertical = 20.dp),
         content = content
@@ -1690,7 +1700,7 @@ private fun TvPrePlayPosterIdentityRow(
             if (!logoUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = ImageRequest.Builder(LocalContext.current)
-                        .data(logoUrl).transformations(TrimTransparentTransformation()).crossfade(240).build(),
+                        .data(logoUrl).size(480, 140).transformations(TrimTransparentTransformation()).crossfade(240).build(),
                     contentDescription = mediaTitle,
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.CenterStart,
@@ -1946,20 +1956,28 @@ private fun TvPrePlayRepositoryBar(
                 .fillMaxWidth()
                 .height(34.dp)
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                .drawWithContent {
-                    drawContent()
+                .drawWithCache {
                     val fadePx = 20.dp.toPx()
-                    if (listState.canScrollBackward && size.width > fadePx * 2) {
-                        drawRect(
-                            brush = Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.Black, startX = 0f, endX = fadePx),
-                            blendMode = BlendMode.DstIn
-                        )
-                    }
-                    if (listState.canScrollForward && size.width > fadePx * 2) {
-                        drawRect(
-                            brush = Brush.horizontalGradient(0f to Color.Black, 1f to Color.Transparent, startX = size.width - fadePx, endX = size.width),
-                            blendMode = BlendMode.DstIn
-                        )
+                    val leftMask = Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        1f to Color.Black,
+                        startX = 0f,
+                        endX = fadePx
+                    )
+                    val rightMask = Brush.horizontalGradient(
+                        0f to Color.Black,
+                        1f to Color.Transparent,
+                        startX = (size.width - fadePx).coerceAtLeast(0f),
+                        endX = size.width
+                    )
+                    onDrawWithContent {
+                        drawContent()
+                        if (listState.canScrollBackward && size.width > fadePx * 2) {
+                            drawRect(brush = leftMask, blendMode = BlendMode.DstIn)
+                        }
+                        if (listState.canScrollForward && size.width > fadePx * 2) {
+                            drawRect(brush = rightMask, blendMode = BlendMode.DstIn)
+                        }
                     }
                 }
                 .focusRequester(barFocusRequester)
@@ -2313,20 +2331,28 @@ private fun TvPrePlaySourceList(
             contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
             modifier = modifier
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                .drawWithContent {
-                    drawContent()
+                .drawWithCache {
                     val fadePx = 16.dp.toPx()
-                    if (listState.canScrollBackward && size.height > fadePx * 2) {
-                        drawRect(
-                            brush = Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = 0f, endY = fadePx),
-                            blendMode = BlendMode.DstIn
-                        )
-                    }
-                    if (listState.canScrollForward && size.height > fadePx * 2) {
-                        drawRect(
-                            brush = Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = size.height - fadePx, endY = size.height),
-                            blendMode = BlendMode.DstIn
-                        )
+                    val topMask = Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        1f to Color.Black,
+                        startY = 0f,
+                        endY = fadePx
+                    )
+                    val bottomMask = Brush.verticalGradient(
+                        0f to Color.Black,
+                        1f to Color.Transparent,
+                        startY = (size.height - fadePx).coerceAtLeast(0f),
+                        endY = size.height
+                    )
+                    onDrawWithContent {
+                        drawContent()
+                        if (listState.canScrollBackward && size.height > fadePx * 2) {
+                            drawRect(brush = topMask, blendMode = BlendMode.DstIn)
+                        }
+                        if (listState.canScrollForward && size.height > fadePx * 2) {
+                            drawRect(brush = bottomMask, blendMode = BlendMode.DstIn)
+                        }
                     }
                 }
                 .focusRequester(listFocusRequester)
@@ -2865,7 +2891,7 @@ private fun TvBufferingTitleOrLogo(logoUrl: String?, mediaTitle: String) {
     if (!logoUrl.isNullOrBlank()) {
         AsyncImage(
             model = ImageRequest.Builder(LocalContext.current)
-                .data(logoUrl).transformations(TrimTransparentTransformation()).crossfade(250).build(),
+                .data(logoUrl).size(480, 140).transformations(TrimTransparentTransformation()).crossfade(250).build(),
             contentDescription = mediaTitle,
             contentScale = ContentScale.Fit,
             alignment = Alignment.CenterStart,
@@ -3261,7 +3287,7 @@ private fun TvPlayerLogoTimecodeHeaderRow(
         if (!logoUrl.isNullOrBlank()) {
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
-                    .data(logoUrl).transformations(TrimTransparentTransformation()).crossfade(200).build(),
+                    .data(logoUrl).size(320, 96).transformations(TrimTransparentTransformation()).crossfade(200).build(),
                 contentDescription = mediaTitle,
                 contentScale = ContentScale.Fit,
                 alignment = Alignment.CenterStart,
@@ -4640,20 +4666,28 @@ private fun Modifier.tvVerticalScrollFeather(
     fadeHeight: Dp = 14.dp
 ): Modifier = this
     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-    .drawWithContent {
-        drawContent()
+    .drawWithCache {
         val fadePx = fadeHeight.toPx()
-        if (listState.canScrollBackward && size.height > fadePx * 2) {
-            drawRect(
-                brush = Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = 0f, endY = fadePx),
-                blendMode = BlendMode.DstIn
-            )
-        }
-        if (listState.canScrollForward && size.height > fadePx * 2) {
-            drawRect(
-                brush = Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = size.height - fadePx, endY = size.height),
-                blendMode = BlendMode.DstIn
-            )
+        val topMask = Brush.verticalGradient(
+            0f to Color.Transparent,
+            1f to Color.Black,
+            startY = 0f,
+            endY = fadePx
+        )
+        val bottomMask = Brush.verticalGradient(
+            0f to Color.Black,
+            1f to Color.Transparent,
+            startY = (size.height - fadePx).coerceAtLeast(0f),
+            endY = size.height
+        )
+        onDrawWithContent {
+            drawContent()
+            if (listState.canScrollBackward && size.height > fadePx * 2) {
+                drawRect(brush = topMask, blendMode = BlendMode.DstIn)
+            }
+            if (listState.canScrollForward && size.height > fadePx * 2) {
+                drawRect(brush = bottomMask, blendMode = BlendMode.DstIn)
+            }
         }
     }
 

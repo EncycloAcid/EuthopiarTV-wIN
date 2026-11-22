@@ -5003,3 +5003,27 @@ HSPLkotlinx/coroutines/sync/MutexKt;->access$getUNLOCKED$p()Lkotlinx/coroutines/
 
 Landroidx/startup/AppInitializer;
 HSPLandroidx/startup/AppInitializer;->**(**)**
+
+# Euthopiar TV Startup & UI Baseline Profile Rules
+HSPLcom/euthopiar/EuthopiarApp;->**(**)**
+HSPLcom/euthopiar/MainActivity;->**(**)**
+HSPLcom/euthopiar/ui/navigation/**;->**(**)**
+HSPLcom/euthopiar/ui/theme/**;->**(**)**
+HSPLcom/euthopiar/ui/home/**;->**(**)**
+HSPLcom/euthopiar/ui/components/**;->**(**)**
+HSPLcom/euthopiar/ui/details/**;->**(**)**
+HSPLcom/euthopiar/ui/search/**;->**(**)**
+HSPLcom/euthopiar/ui/library/**;->**(**)**
+HSPLcom/euthopiar/ui/player/**;->**(**)**
+HSPLcom/euthopiar/ui/settings/tv/**;->**(**)**
+Lcom/euthopiar/EuthopiarApp;
+Lcom/euthopiar/MainActivity;
+Lcom/euthopiar/ui/navigation/**;
+Lcom/euthopiar/ui/theme/**;
+Lcom/euthopiar/ui/home/**;
+Lcom/euthopiar/ui/components/**;
+Lcom/euthopiar/ui/details/**;
+Lcom/euthopiar/ui/search/**;
+Lcom/euthopiar/ui/library/**;
+Lcom/euthopiar/ui/player/**;
+Lcom/euthopiar/ui/settings/tv/**;

@@ -129,6 +129,10 @@ private fun Modifier.applyTvFocusVisuals(
     focusedElevation: Dp,
 ): Modifier {
     val reduceMotion = LocalReduceMotion.current
+    var hasEverFocused by remember { mutableStateOf(false) }
+    if (isFocused) {
+        hasEverFocused = true
+    }
 
     val targetScale = when {
         !enabled || reduceMotion -> 1f
@@ -138,7 +142,7 @@ private fun Modifier.applyTvFocusVisuals(
         else -> 1f
     }
 
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = targetScale,
         animationSpec = when {
             reduceMotion -> snap()
@@ -151,7 +155,7 @@ private fun Modifier.applyTvFocusVisuals(
 
     // Clear the outer halo immediately when losing focus so adjacent TV controls
     // never display two competing focus outlines at the same time during D-pad moves.
-    val focusProgress by animateFloatAsState(
+    val focusProgressState = animateFloatAsState(
         targetValue = if (isFocused && enabled) 1f else 0f,
         animationSpec = if (reduceMotion || !isFocused) snap() else tween(95, easing = LinearOutSlowInEasing),
         label = "tvFocusHaloProgress"
@@ -159,29 +163,27 @@ private fun Modifier.applyTvFocusVisuals(
 
     return this
         .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
+            val s = scaleState.value
+            scaleX = s
+            scaleY = s
         }
         // NOTE: Do NOT apply Modifier.shadow(clip = true) here: Android's elevation shadow
         // bleeds dark/grey cutout boxes through translucent glass pills and its default
         // clip=true slices off the expanded outer focus halo drawn below.
-        .then(
-            if (unfocusedBorderWidth > 0.dp && unfocusedBorderColor.alpha > 0f && focusProgress < 0.99f) {
-                Modifier.border(
-                    width = unfocusedBorderWidth,
-                    color = unfocusedBorderColor.copy(alpha = unfocusedBorderColor.alpha * (1f - focusProgress)),
-                    shape = shape
-                )
-            } else {
-                Modifier
-            }
-        )
         .drawWithCache {
-            val canDrawFocusRing = focusedBorderWidth > 0.dp && focusedBorderColor.alpha > 0f
-            val ringWidthPx = focusedBorderWidth.coerceIn(1.25.dp, 2.25.dp).toPx()
-            val outerGlow1Px = 3.5.dp.toPx()
-            val outerGlow2Px = 7.dp.toPx()
-            val innerSepPx = 0.75.dp.toPx()
+            val hasUnfocusedBorder = unfocusedBorderWidth > 0.dp && unfocusedBorderColor.alpha > 0f
+            val unfocusedOutline = if (hasUnfocusedBorder) {
+                shape.createOutline(size, layoutDirection, this)
+            } else null
+            val unfocusedStroke = if (hasUnfocusedBorder) {
+                Stroke(width = unfocusedBorderWidth.toPx())
+            } else null
+
+            val canDrawFocusRing = hasEverFocused && focusedBorderWidth > 0.dp && focusedBorderColor.alpha > 0f
+            val ringWidthPx = if (canDrawFocusRing) focusedBorderWidth.coerceIn(1.25.dp, 2.25.dp).toPx() else 0f
+            val outerGlow1Px = if (canDrawFocusRing) 3.5.dp.toPx() else 0f
+            val outerGlow2Px = if (canDrawFocusRing) 7.dp.toPx() else 0f
+            val innerSepPx = if (canDrawFocusRing) 0.75.dp.toPx() else 0f
 
             val specularRingBrush = if (canDrawFocusRing) {
                 Brush.linearGradient(
@@ -209,39 +211,47 @@ private fun Modifier.applyTvFocusVisuals(
                 shape.createExpandedOutline(size, ringWidthPx * 0.5f, layoutDirection, this)
             } else null
 
-            val outerBloomStroke = Stroke(width = outerGlow2Px)
-            val innerHaloStroke = Stroke(width = outerGlow1Px)
-            val innerSepStroke = Stroke(width = innerSepPx)
-            val specularStroke = Stroke(width = ringWidthPx)
+            val outerBloomStroke = if (canDrawFocusRing) Stroke(width = outerGlow2Px) else null
+            val innerHaloStroke = if (canDrawFocusRing) Stroke(width = outerGlow1Px) else null
+            val innerSepStroke = if (canDrawFocusRing) Stroke(width = innerSepPx) else null
+            val specularStroke = if (canDrawFocusRing) Stroke(width = ringWidthPx) else null
 
             onDrawWithContent {
                 drawContent()
-                val fp = focusProgress
+                val fp = focusProgressState.value
+                if (unfocusedOutline != null && unfocusedStroke != null && fp < 0.99f) {
+                    drawOutline(
+                        outline = unfocusedOutline,
+                        color = unfocusedBorderColor,
+                        alpha = (1f - fp).coerceIn(0f, 1f),
+                        style = unfocusedStroke
+                    )
+                }
                 if (canDrawFocusRing && fp > 0.01f && specularRingBrush != null) {
                     // 1. Wide diffused ambient bloom
                     drawOutline(
                         outline = outerBloomOutline!!,
                         color = focusedBorderColor.copy(alpha = 0.08f * fp),
-                        style = outerBloomStroke
+                        style = outerBloomStroke!!
                     )
                     // 2. Tight soft luminous halo
                     drawOutline(
                         outline = innerHaloOutline!!,
                         color = focusedBorderColor.copy(alpha = 0.18f * fp),
-                        style = innerHaloStroke
+                        style = innerHaloStroke!!
                     )
                     // 3. Subtle hairline contrast separation on inner edge (no thick black trench)
                     drawOutline(
                         outline = innerSepOutline!!,
                         color = Color.Black.copy(alpha = 0.35f * fp),
-                        style = innerSepStroke
+                        style = innerSepStroke!!
                     )
                     // 4. Crisp directional specular focus rim
                     drawOutline(
                         outline = specularOutline!!,
                         brush = specularRingBrush,
                         alpha = fp,
-                        style = specularStroke
+                        style = specularStroke!!
                     )
                 }
             }
@@ -857,8 +867,8 @@ fun Modifier.trackTvContentFocus(
 
 /**
  * Softly feathers the leading horizontal edge of TV scrolling rails using an offscreen alpha
- * mask (`BlendMode.DstIn`) so horizontally scrolled cards dissolve before touching the Left
- * Glass Navigation Rail instead of sliding beneath or colliding with it.
+ * mask (`BlendMode.DstIn`) — or a direct gradient scrim when [fadeColor] is supplied —
+ * so horizontally scrolled cards dissolve before touching the Left Glass Navigation Rail.
  */
 fun Modifier.tvHorizontalLeftFeatherFade(
     enabled: Boolean = true,

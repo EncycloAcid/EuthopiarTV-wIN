@@ -12,12 +12,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -201,28 +203,36 @@ object GlassDefaults {
 }
 
 /**
+ * Animates the current Hero carousel mood color smoothly as a [State] so callers can read it
+ * strictly inside the Draw phase without triggering whole-screen recompositions.
+ */
+@Composable
+fun rememberHeroMoodGlassColorState(
+    label: String = "heroMoodGlassColor"
+): State<Color> {
+    val reduceMotion = LocalReduceMotion.current
+    val target = LocalHeroMoodState.current.targetColor
+    return animateColorAsState(
+        targetValue = target,
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 600, easing = LinearOutSlowInEasing),
+        label = label
+    )
+}
+
+/**
  * Animates the current Hero carousel mood color smoothly (zero extra extraction compute).
  */
 @Composable
 fun rememberHeroMoodGlassColor(
     label: String = "heroMoodGlassColor"
-): Color {
-    val reduceMotion = LocalReduceMotion.current
-    val target = LocalHeroMoodState.current.targetColor
-    val animated by animateColorAsState(
-        targetValue = target,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 600, easing = LinearOutSlowInEasing),
-        label = label
-    )
-    return animated
-}
+): Color = rememberHeroMoodGlassColorState(label = label).value
 
 /**
  * Applies the unified Hero-synced obsidian frosted glass surface, top-lit diffuse sheen,
  * inner refraction bevel, and top specular catchlight streak.
  *
  * Keeps in-window Haze blur scaled to 0.5x (`HazeInputScale.Fixed(0.5f)`) to preserve GPU headroom,
- * or renders translucent mood-lit obsidian cleanly over window behind-blur inside separate Dialog windows.
+ * or renders rich mood-lit optical obsidian depth gradient cleanly when [hazeState] is null.
  */
 fun Modifier.heroMoodGlassSurface(
     shape: Shape,
@@ -241,7 +251,7 @@ fun Modifier.heroMoodGlassSurface(
 ): Modifier {
     val resolvedAnchorAlpha = anchorAlpha ?: if (isAmoled) 0.68f else 0.46f
     val resolvedLiftAlpha = liftAlpha ?: if (isAmoled) 0.055f else 0.042f
-    val resolvedInputScale = inputScale ?: if (blurRadius >= 7.dp) HazeInputScale.Fixed(0.5f) else HazeInputScale.None
+    val resolvedInputScale = inputScale ?: if (blurRadius >= 7.dp) HazeInputScale.Fixed(0.35f) else HazeInputScale.None
     val palette = GlassDefaults.resolveHeroMoodSurfacePalette(
         moodColor = moodColor,
         isAmoled = isAmoled,
@@ -259,12 +269,15 @@ fun Modifier.heroMoodGlassSurface(
     } else {
         palette.solidSurfaceColor
     }
+    val nonHazeBottomFill = lerp(nonHazeFill, if (isAmoled) Color.Black else Color(0xFF05070C), 0.34f)
+        .copy(alpha = (nonHazeFill.alpha + 0.06f).coerceAtMost(0.96f))
+    val usesHaze = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
 
     return this
         .clip(shape)
         .then(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                Modifier.hazeEffect(state = hazeState) {
+            if (usesHaze) {
+                Modifier.hazeEffect(state = hazeState!!) {
                     this.blurRadius = blurRadius
                     this.inputScale = resolvedInputScale
                     tints = listOf(HazeTint(palette.anchorTint), HazeTint(palette.liftTint))
@@ -272,12 +285,21 @@ fun Modifier.heroMoodGlassSurface(
                     fallbackTint = HazeTint(nonHazeFill)
                 }
             } else {
-                Modifier.background(nonHazeFill, shape)
+                Modifier
             }
         )
         .drawWithCache {
             val outline = shape.createOutline(size, layoutDirection, this)
             val path = Path().apply { addOutline(outline) }
+            val opticalFillBrush = if (!usesHaze) {
+                Brush.verticalGradient(
+                    colors = listOf(nonHazeFill, nonHazeBottomFill),
+                    startY = 0f,
+                    endY = size.height.coerceAtLeast(1f)
+                )
+            } else {
+                null
+            }
             val topLightBrush = Brush.verticalGradient(
                 colors = listOf(
                     palette.sheenColor.copy(alpha = topLightAlpha),
@@ -339,6 +361,9 @@ fun Modifier.heroMoodGlassSurface(
 
             onDrawWithContent {
                 clipPath(path) {
+                    if (opticalFillBrush != null) {
+                        drawRect(brush = opticalFillBrush)
+                    }
                     drawRect(brush = topLightBrush)
                     drawPath(path = path, brush = innerBevelBrush, style = Stroke(width = hair))
                     if (isCircularSurface && circularCatchlightBrush != null) {
@@ -401,90 +426,120 @@ fun ApplyDialogWindowBlur(
     }
 }
 
+private class AmbientTvCanvasPainterState {
+    var cachedSize: Size = Size.Zero
+    var cachedTint: Color = Color.Unspecified
+    var hasInitialized: Boolean = false
+    var baseCanvas: Color = Color.Black
+    var plumeTopRight: Brush? = null
+    var plumeMidTransition: Brush? = null
+    var plumeBottomLeft: Brush? = null
+    var plumeBottomRight: Brush? = null
+
+    fun resolve(size: Size, accentTint: Color) {
+        if (hasInitialized && size == cachedSize && accentTint == cachedTint) return
+        cachedSize = size
+        cachedTint = accentTint
+        hasInitialized = true
+
+        val primaryIndigo = if (accentTint != Color.Unspecified) {
+            lerp(Color(0xFF262D4A), accentTint, 0.46f)
+        } else {
+            Color(0xFF262D4A)
+        }
+        val secondaryRose = if (accentTint != Color.Unspecified) {
+            lerp(Color(0xFF4A2635), accentTint, 0.36f)
+        } else {
+            Color(0xFF4A2635)
+        }
+        val tertiaryTeal = if (accentTint != Color.Unspecified) {
+            lerp(Color(0xFF1E3A3A), accentTint, 0.38f)
+        } else {
+            Color(0xFF1E3A3A)
+        }
+        baseCanvas = GlassDefaults.resolveAmbientTvCanvasBase(
+            isAmoled = false,
+            moodColor = accentTint
+        )
+
+        val maxDim = maxOf(size.width, size.height).coerceAtLeast(1f)
+        plumeTopRight = Brush.radialGradient(
+            0.00f to primaryIndigo.copy(alpha = 0.24f),
+            0.26f to primaryIndigo.copy(alpha = 0.14f),
+            0.55f to primaryIndigo.copy(alpha = 0.055f),
+            0.80f to primaryIndigo.copy(alpha = 0.015f),
+            1.00f to Color.Transparent,
+            center = Offset(size.width * 0.78f, size.height * 0.18f),
+            radius = maxDim * 0.78f
+        )
+        plumeMidTransition = Brush.radialGradient(
+            0.00f to primaryIndigo.copy(alpha = 0.18f),
+            0.28f to primaryIndigo.copy(alpha = 0.11f),
+            0.56f to primaryIndigo.copy(alpha = 0.045f),
+            0.82f to primaryIndigo.copy(alpha = 0.012f),
+            1.00f to Color.Transparent,
+            center = Offset(size.width * 0.34f, size.height * 0.48f),
+            radius = maxDim * 0.72f
+        )
+        plumeBottomLeft = Brush.radialGradient(
+            0.00f to secondaryRose.copy(alpha = 0.18f),
+            0.28f to secondaryRose.copy(alpha = 0.10f),
+            0.56f to secondaryRose.copy(alpha = 0.04f),
+            0.82f to secondaryRose.copy(alpha = 0.01f),
+            1.00f to Color.Transparent,
+            center = Offset(size.width * 0.16f, size.height * 0.84f),
+            radius = maxDim * 0.68f
+        )
+        plumeBottomRight = Brush.radialGradient(
+            0.00f to tertiaryTeal.copy(alpha = 0.16f),
+            0.30f to tertiaryTeal.copy(alpha = 0.08f),
+            0.58f to tertiaryTeal.copy(alpha = 0.03f),
+            0.82f to tertiaryTeal.copy(alpha = 0.008f),
+            1.00f to Color.Transparent,
+            center = Offset(size.width * 0.88f, size.height * 0.86f),
+            radius = maxDim * 0.62f
+        )
+    }
+}
+
+/**
+ * Draw-phase-only TV display canvas:
+ * - AMOLED: Strict #000000 pure black with zero ambient plumes.
+ * - Non-AMOLED: Mood-lifted dark canvas sculpted with full-resolution native GPU 5-stop radial
+ *   chiaroscuro lighting cached per (size, tint) so tint animations never trigger recomposition.
+ */
+fun Modifier.euthopiarAmbientTvCanvas(
+    isAmoled: Boolean,
+    accentTintProvider: () -> Color
+): Modifier = this.drawWithCache {
+    val holder = AmbientTvCanvasPainterState()
+    onDrawBehind {
+        if (isAmoled) {
+            drawRect(Color.Black)
+        } else {
+            holder.resolve(size = size, accentTint = accentTintProvider())
+            drawRect(holder.baseCanvas)
+            holder.plumeTopRight?.let { drawRect(it) }
+            holder.plumeMidTransition?.let { drawRect(it) }
+            holder.plumeBottomLeft?.let { drawRect(it) }
+            holder.plumeBottomRight?.let { drawRect(it) }
+        }
+    }
+}
+
 /**
  * Unified TV display canvas:
  * - AMOLED: Strict #000000 pure black with zero ambient plumes.
- * - Non-AMOLED: Mood-lifted dark canvas sculpted with smooth 5-stop uneven radial chiaroscuro
- *   lighting cached in [drawWithCache].
+ * - Non-AMOLED: Mood-lifted dark canvas sculpted with smooth 5-stop uneven radial chiaroscuro lighting.
  */
 @Composable
 fun Modifier.euthopiarAmbientTvCanvas(
     isAmoled: Boolean = LocalAmoledMode.current,
     accentTint: Color = Color.Unspecified
-): Modifier {
-    val primaryIndigo = if (accentTint != Color.Unspecified) {
-        lerp(Color(0xFF262D4A), accentTint, 0.46f)
-    } else {
-        Color(0xFF262D4A)
-    }
-    val secondaryRose = if (accentTint != Color.Unspecified) {
-        lerp(Color(0xFF4A2635), accentTint, 0.36f)
-    } else {
-        Color(0xFF4A2635)
-    }
-    val tertiaryTeal = if (accentTint != Color.Unspecified) {
-        lerp(Color(0xFF1E3A3A), accentTint, 0.38f)
-    } else {
-        Color(0xFF1E3A3A)
-    }
-    val baseCanvas = GlassDefaults.resolveAmbientTvCanvasBase(
-        isAmoled = isAmoled,
-        moodColor = accentTint
-    )
-
-    return this.drawWithCache {
-        if (isAmoled) {
-            onDrawBehind {
-                drawRect(Color.Black)
-            }
-        } else {
-            val maxDim = maxOf(size.width, size.height).coerceAtLeast(1f)
-            val plumeTopRight = Brush.radialGradient(
-                0.00f to primaryIndigo.copy(alpha = 0.24f),
-                0.26f to primaryIndigo.copy(alpha = 0.14f),
-                0.55f to primaryIndigo.copy(alpha = 0.055f),
-                0.80f to primaryIndigo.copy(alpha = 0.015f),
-                1.00f to Color.Transparent,
-                center = Offset(size.width * 0.78f, size.height * 0.18f),
-                radius = maxDim * 0.78f
-            )
-            val plumeMidTransition = Brush.radialGradient(
-                0.00f to primaryIndigo.copy(alpha = 0.18f),
-                0.28f to primaryIndigo.copy(alpha = 0.11f),
-                0.56f to primaryIndigo.copy(alpha = 0.045f),
-                0.82f to primaryIndigo.copy(alpha = 0.012f),
-                1.00f to Color.Transparent,
-                center = Offset(size.width * 0.34f, size.height * 0.48f),
-                radius = maxDim * 0.72f
-            )
-            val plumeBottomLeft = Brush.radialGradient(
-                0.00f to secondaryRose.copy(alpha = 0.18f),
-                0.28f to secondaryRose.copy(alpha = 0.10f),
-                0.56f to secondaryRose.copy(alpha = 0.04f),
-                0.82f to secondaryRose.copy(alpha = 0.01f),
-                1.00f to Color.Transparent,
-                center = Offset(size.width * 0.16f, size.height * 0.84f),
-                radius = maxDim * 0.68f
-            )
-            val plumeBottomRight = Brush.radialGradient(
-                0.00f to tertiaryTeal.copy(alpha = 0.16f),
-                0.30f to tertiaryTeal.copy(alpha = 0.08f),
-                0.58f to tertiaryTeal.copy(alpha = 0.03f),
-                0.82f to tertiaryTeal.copy(alpha = 0.008f),
-                1.00f to Color.Transparent,
-                center = Offset(size.width * 0.88f, size.height * 0.86f),
-                radius = maxDim * 0.62f
-            )
-            onDrawBehind {
-                drawRect(baseCanvas)
-                drawRect(plumeTopRight)
-                drawRect(plumeMidTransition)
-                drawRect(plumeBottomLeft)
-                drawRect(plumeBottomRight)
-            }
-        }
-    }
-}
+): Modifier = this.euthopiarAmbientTvCanvas(
+    isAmoled = isAmoled,
+    accentTintProvider = { accentTint }
+)
 
 /**
  * Applies a multi-pass asymmetric atmospheric fade to TV hero artwork/trailer layers:

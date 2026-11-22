@@ -56,6 +56,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -95,6 +96,7 @@ import com.euthopiar.ui.theme.LocalReduceMotion
 import com.euthopiar.ui.theme.euthopiarAmbientTvCanvas
 import com.euthopiar.ui.theme.heroMoodGlassSurface
 import com.euthopiar.ui.theme.rememberHeroMoodGlassColor
+import com.euthopiar.ui.theme.rememberHeroMoodGlassColorState
 import kotlinx.coroutines.launch
 
 private enum class TvSettingsFocusPane { RAIL, SIDEBAR, DETAIL }
@@ -109,7 +111,7 @@ fun TvSettingsMasterDetailScreen(
 ) {
     val context = LocalContext.current
     val isAmoled = LocalAmoledMode.current
-    val moodColor = rememberHeroMoodGlassColor(label = "tvSettingsMood")
+    val moodColorState = rememberHeroMoodGlassColorState(label = "tvSettingsMood")
     val railFocusRequester = if (isEmbeddedInTab) LocalTvRailFocusRequester.current else null
     val isRailFocused = LocalTvRailFocused.current.value
 
@@ -150,7 +152,7 @@ fun TvSettingsMasterDetailScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .euthopiarAmbientTvCanvas(isAmoled = isAmoled, accentTint = moodColor)
+            .euthopiarAmbientTvCanvas(isAmoled = isAmoled, accentTintProvider = { moodColorState.value })
             .testTag("tv_settings_master_detail")
     ) {
         Row(
@@ -270,7 +272,7 @@ private fun TvSettingsMasterPane(
     modifier: Modifier = Modifier
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val paneAlpha by animateFloatAsState(
+    val paneAlphaState = animateFloatAsState(
         targetValue = when {
             isPaneActive -> 1f
             isDetailActive -> 0.54f
@@ -282,7 +284,10 @@ private fun TvSettingsMasterPane(
 
     Column(
         modifier = modifier
-            .alpha(paneAlpha)
+            .graphicsLayer {
+                alpha = paneAlphaState.value
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            }
             .onFocusChanged { if (it.hasFocus) onPaneFocused() }
             .focusRestorer()
             .focusGroup()
@@ -518,7 +523,7 @@ private fun TvSettingsDetailStage(
     val detailScroll = rememberScrollState()
     LaunchedEffect(selectedCategory, isSearchMode) { detailScroll.scrollTo(0) }
 
-    val stageAlpha by animateFloatAsState(
+    val stageAlphaState = animateFloatAsState(
         targetValue = if (isPaneActive) 1f else 0.78f,
         animationSpec = if (reduceMotion) snap() else tween(180),
         label = "tvSettingsDetailAlpha"
@@ -534,7 +539,13 @@ private fun TvSettingsDetailStage(
         modifier = modifier
             .heroMoodGlassSurface(shape = stageShape, moodColor = moodColor, isAmoled = isAmoled, solidAlpha = if (isPaneActive) 0.90f else 0.80f)
             .border(if (isPaneActive) 1.dp else 0.5.dp, Color.White.copy(alpha = borderAlpha), stageShape)
-            .alpha(stageAlpha)
+            .drawWithContent {
+                drawContent()
+                val dimAlpha = ((1f - stageAlphaState.value) * 0.65f).coerceIn(0f, 0.55f)
+                if (dimAlpha > 0.005f) {
+                    drawRect(Color.Black.copy(alpha = dimAlpha))
+                }
+            }
             .padding(horizontal = 28.dp, vertical = 24.dp)
             .onFocusChanged { if (it.hasFocus) onPaneFocused() }
             .focusRequester(detailFocusRequester)
@@ -604,14 +615,28 @@ private fun TvSettingsDetailScrollArea(
         Column(
             modifier = modifier
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                .drawWithContent {
-                    drawContent()
+                .drawWithCache {
                     val fadePx = 16.dp.toPx()
-                    if (detailScroll.value > 0 && size.height > fadePx * 2) {
-                        drawRect(brush = Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = 0f, endY = fadePx), blendMode = BlendMode.DstIn)
-                    }
-                    if (detailScroll.value < detailScroll.maxValue && size.height > fadePx * 2) {
-                        drawRect(brush = Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = size.height - fadePx, endY = size.height), blendMode = BlendMode.DstIn)
+                    val topMask = Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        1f to Color.Black,
+                        startY = 0f,
+                        endY = fadePx
+                    )
+                    val bottomMask = Brush.verticalGradient(
+                        0f to Color.Black,
+                        1f to Color.Transparent,
+                        startY = (size.height - fadePx).coerceAtLeast(0f),
+                        endY = size.height
+                    )
+                    onDrawWithContent {
+                        drawContent()
+                        if (detailScroll.value > 0 && size.height > fadePx * 2) {
+                            drawRect(brush = topMask, blendMode = BlendMode.DstIn)
+                        }
+                        if (detailScroll.value < detailScroll.maxValue && size.height > fadePx * 2) {
+                            drawRect(brush = bottomMask, blendMode = BlendMode.DstIn)
+                        }
                     }
                 }
                 .verticalScroll(detailScroll)

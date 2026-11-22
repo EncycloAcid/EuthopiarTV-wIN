@@ -801,6 +801,13 @@ fun AdaptiveNavigationRail(
         animationSpec = if (reduceMotion) snap() else tween(durationMillis = 600, easing = LinearOutSlowInEasing),
         label = "tvRailHeroMoodTint"
     )
+    val railExpandScrimBrush = remember {
+        Brush.horizontalGradient(
+            0.0f to Color.Black.copy(alpha = 0.26f),
+            0.65f to Color.Black.copy(alpha = 0.10f),
+            1.0f to Color.Transparent
+        )
+    }
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -883,13 +890,8 @@ fun AdaptiveNavigationRail(
                 modifier = Modifier
                     .fillMaxHeight()
                     .width(420.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            0.0f to Color.Black.copy(alpha = 0.26f * expandProgress),
-                            0.65f to Color.Black.copy(alpha = 0.10f * expandProgress),
-                            1.0f to Color.Transparent
-                        )
-                    )
+                    .graphicsLayer { alpha = expandProgress }
+                    .background(railExpandScrimBrush)
             )
         }
 

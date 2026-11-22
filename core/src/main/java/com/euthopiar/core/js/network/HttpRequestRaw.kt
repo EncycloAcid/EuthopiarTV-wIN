@@ -42,7 +42,8 @@ suspend fun httpRequestRaw(
     body: String,
     followRedirects: Boolean,
     maxResponseBodyBytes: Int = 10 * 1024 * 1024,
-    bodyBytes: ByteArray? = null
+    bodyBytes: ByteArray? = null,
+    timeoutMs: Long? = null
 ): RawHttpResponse = withContext(Dispatchers.IO) {
     val normalizedMethod = method.uppercase()
     val builder = Request.Builder().url(url)
@@ -63,10 +64,21 @@ suspend fun httpRequestRaw(
         builder.method(normalizedMethod, null)
     }.build()
 
-    val client = if (followRedirects) {
+    val base = if (followRedirects) {
         baseRawClient
     } else {
         noRedirectClient
+    }
+    val client = if (timeoutMs != null && timeoutMs > 0L) {
+        val connectMs = minOf(timeoutMs, 2000L)
+        base.newBuilder()
+            .connectTimeout(connectMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .readTimeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .writeTimeout(connectMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .callTimeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .build()
+    } else {
+        base
     }
 
     val call = client.newCall(request)

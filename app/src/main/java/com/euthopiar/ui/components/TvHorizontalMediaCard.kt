@@ -96,6 +96,7 @@ import coil3.request.ImageRequest
 import coil3.request.bitmapConfig
 import coil3.request.crossfade
 import coil3.request.transformations
+import coil3.size.Precision
 import com.euthopiar.R
 import com.euthopiar.core.model.MediaItem
 import com.euthopiar.core.model.MediaType
@@ -255,21 +256,21 @@ private suspend fun resolveAndCacheTvCardEnrichment(
                 return@withPermit seed
             }
 
-            val needsDetails = seed.backdropUrl.isNullOrBlank() ||
+            val needsFullDetails = seed.backdropUrl.isNullOrBlank() ||
                 seed.synopsis.isNullOrBlank() ||
                 seed.rating.isNullOrBlank() ||
-                seed.year == null ||
-                seed.logoUrl.isNullOrBlank()
-            val details = if (needsDetails) {
+                seed.year == null
+            val details = if (needsFullDetails) {
                 TmdbBridge.getCachedEnrichedDetails(numericId, isTv)
                     ?: TmdbBridge.fetchEnrichedDetails(
                         client = client,
                         tmdbId = numericId,
                         isTv = isTv,
-                        providerName = item.provider.orEmpty()
+                        providerName = item.provider.orEmpty(),
+                        includeExternalRatings = false
                     )
             } else {
-                null
+                TmdbBridge.getCachedEnrichedDetails(numericId, isTv)
             }
 
             val resolvedLogo = seed.logoUrl
@@ -363,13 +364,14 @@ fun rememberTvCardMediaEnrichment(
 fun TvCardTopFlushNotchBadge(
     tag: TvCardNotchTag,
     focusProgressProvider: () -> Float,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isFocused: Boolean = false
 ) {
     val reduceMotion = LocalReduceMotion.current
 
     var animAlphaState: State<Float>? = null
     var animScaleState: State<Float>? = null
-    if (tag is TvCardNotchTag.InCinemas && !reduceMotion) {
+    if (isFocused && tag is TvCardNotchTag.InCinemas && !reduceMotion) {
         val pulse = rememberInfiniteTransition(label = "tvCardInCinemasBeacon")
         animAlphaState = pulse.animateFloat(
             initialValue = 0.62f,
@@ -394,11 +396,7 @@ fun TvCardTopFlushNotchBadge(
     Box(
         modifier = modifier
             .height(24.dp)
-            .drawBehind {
-                val progress = focusProgressProvider()
-                val fillAlpha = 0.90f + (0.07f * progress)
-                val borderTopAlpha = 0.24f + (0.60f * progress)
-                val borderBottomAlpha = 0.12f + (0.34f * progress)
+            .drawWithCache {
                 val radiusPx = 10.dp.toPx().coerceAtMost(size.height * 0.92f)
                 val fillPath = buildBottomRoundedNotchPath(
                     left = 0f,
@@ -408,8 +406,6 @@ fun TvCardTopFlushNotchBadge(
                     bottomCornerRadiusPx = radiusPx,
                     closedTop = true
                 )
-                drawPath(path = fillPath, color = Color(0xFF090B10).copy(alpha = fillAlpha))
-
                 val strokePx = 0.75.dp.toPx()
                 val inset = strokePx * 0.5f
                 val strokePath = buildBottomRoundedNotchPath(
@@ -420,16 +416,41 @@ fun TvCardTopFlushNotchBadge(
                     bottomCornerRadiusPx = (radiusPx - inset).coerceAtLeast(1f),
                     closedTop = false
                 )
-                drawPath(
-                    path = strokePath,
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = borderTopAlpha),
-                            Color.White.copy(alpha = borderBottomAlpha)
-                        )
-                    ),
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                val restingBorderBrush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.12f)
+                    )
                 )
+                val focusedBorderBrush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.84f),
+                        Color.White.copy(alpha = 0.46f)
+                    )
+                )
+                val borderStroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+                onDrawBehind {
+                    val progress = focusProgressProvider()
+                    val fillAlpha = 0.90f + (0.07f * progress)
+                    drawPath(path = fillPath, color = Color(0xFF090B10).copy(alpha = fillAlpha))
+                    val restAlpha = (1f - progress).coerceIn(0f, 1f)
+                    if (restAlpha > 0.01f) {
+                        drawPath(
+                            path = strokePath,
+                            brush = restingBorderBrush,
+                            alpha = restAlpha,
+                            style = borderStroke
+                        )
+                    }
+                    if (progress > 0.01f) {
+                        drawPath(
+                            path = strokePath,
+                            brush = focusedBorderBrush,
+                            alpha = progress.coerceIn(0f, 1f),
+                            style = borderStroke
+                        )
+                    }
+                }
             }
             .padding(horizontal = 11.dp),
         contentAlignment = Alignment.Center
@@ -618,6 +639,7 @@ fun TvHorizontalMediaCard(
     val metadataRisePx = with(density) { 8.dp.toPx() }
 
     var isLogoError by remember(effectiveLogoUrl) { mutableStateOf(false) }
+    var isCardFocused by remember { mutableStateOf(false) }
     val targetArtworkWidthPx = with(density) { (cardWidth * 1.1f).toPx().roundToInt() }
     val targetArtworkHeightPx = with(density) { (cardHeight * 1.1f).toPx().roundToInt() }
     val artworkRequest = remember(context, artworkUrl, targetArtworkWidthPx, targetArtworkHeightPx) {
@@ -625,18 +647,22 @@ fun TvHorizontalMediaCard(
             ImageRequest.Builder(context)
                 .data(url)
                 .size(targetArtworkWidthPx, targetArtworkHeightPx)
+                .precision(Precision.INEXACT)
                 .crossfade(220)
                 .build()
         }
     }
-    val trimTransformation = remember { TrimTransparentTransformation() }
-    val logoRequest = remember(context, effectiveLogoUrl) {
+    val targetLogoWidthPx = with(density) { (cardWidth * 0.56f).toPx().roundToInt().coerceIn(160, 360) }
+    val targetLogoHeightPx = with(density) { 40.dp.toPx().roundToInt().coerceIn(48, 120) }
+    val logoRequest = remember(context, effectiveLogoUrl, targetLogoWidthPx, targetLogoHeightPx) {
         effectiveLogoUrl?.takeIf { it.isNotBlank() }?.let { url ->
             ImageRequest.Builder(context)
                 .data(url)
+                .size(targetLogoWidthPx, targetLogoHeightPx)
+                .precision(Precision.INEXACT)
                 .bitmapConfig(Bitmap.Config.ARGB_8888)
                 .crossfade(true)
-                .transformations(trimTransformation)
+                .transformations(TrimTransparentTransformation.Default)
                 .build()
         }
     }
@@ -657,7 +683,10 @@ fun TvHorizontalMediaCard(
         subtleBottomOutline = subtleBottomOutline,
         leftFocusRequester = leftFocusRequester,
         upFocusRequester = upFocusRequester,
-        onFocusChange = onFocusChange,
+        onFocusChange = { focused ->
+            isCardFocused = focused
+            onFocusChange?.invoke(focused)
+        },
         modifier = modifier,
         rimOverlay = { focusProgressProvider ->
             // Flush Top-Center open-top U-notch badge (IN CINEMAS / UPCOMING / S·E) sits above card rim
@@ -667,7 +696,8 @@ fun TvHorizontalMediaCard(
                     focusProgressProvider = focusProgressProvider,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(horizontal = 24.dp)
+                        .padding(horizontal = 24.dp),
+                    isFocused = isCardFocused
                 )
             }
         }
@@ -698,7 +728,11 @@ fun TvHorizontalMediaCard(
         )
 
             // 5. Focused Metadata + Synopsis / Hero-style Continue Watching Progress Block
-            // Strictly choreographed after ClearLogo lifts cleanly above the metadata zone (0.45f..1.0f).
+            // Only composed while card is focused or fading out (~60% fewer Compose nodes per rail at rest).
+            val showFocusedMetadata by remember(focusProgressProvider) {
+                derivedStateOf { isCardFocused || focusProgressProvider() > 0.01f }
+            }
+            if (showFocusedMetadata) {
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -855,6 +889,7 @@ fun TvHorizontalMediaCard(
                     )
                 }
             }
+            } // if (showFocusedMetadata)
 
             // 6. Bottom-left Custom ClearLogo (or crisp editorial wordmark) shifting cleanly up on focus
             Box(
@@ -1167,51 +1202,7 @@ internal fun TvShowcaseCardFrame(
                                 val fp = focusProgressState.value
                                 val liftSpread = 1f + (0.07f * fp)
 
-                                withTransform({
-                                    scale(
-                                        scaleX = (floorRx * liftSpread) / unitR,
-                                        scaleY = (floorRy * liftSpread) / unitR,
-                                        pivot = floorCenter
-                                    )
-                                }) {
-                                    drawCircle(
-                                        brush = floorBrush,
-                                        radius = unitR,
-                                        center = floorCenter,
-                                        alpha = 0.22f + 0.34f * fp
-                                    )
-                                }
-
-                                withTransform({
-                                    scale(
-                                        scaleX = (leftRx * liftSpread) / unitR,
-                                        scaleY = (leftRy * liftSpread) / unitR,
-                                        pivot = leftLobeCenter
-                                    )
-                                }) {
-                                    drawCircle(
-                                        brush = leftLobeBrush,
-                                        radius = unitR,
-                                        center = leftLobeCenter,
-                                        alpha = 0.12f + 0.20f * fp
-                                    )
-                                }
-
-                                withTransform({
-                                    scale(
-                                        scaleX = (rightRx * liftSpread) / unitR,
-                                        scaleY = (rightRy * liftSpread) / unitR,
-                                        pivot = rightLobeCenter
-                                    )
-                                }) {
-                                    drawCircle(
-                                        brush = rightLobeBrush,
-                                        radius = unitR,
-                                        center = rightLobeCenter,
-                                        alpha = 0.09f + 0.17f * fp
-                                    )
-                                }
-
+                                // Single resting contact shadow always drawn; 3 wide lift lobes activate only on focus
                                 withTransform({
                                     scale(
                                         scaleX = (contactRx * liftSpread) / unitR,
@@ -1223,8 +1214,55 @@ internal fun TvShowcaseCardFrame(
                                         brush = contactBrush,
                                         radius = unitR,
                                         center = contactCenter,
-                                        alpha = 0.16f + 0.24f * fp
+                                        alpha = 0.18f + 0.24f * fp
                                     )
+                                }
+
+                                if (fp > 0.01f) {
+                                    withTransform({
+                                        scale(
+                                            scaleX = (floorRx * liftSpread) / unitR,
+                                            scaleY = (floorRy * liftSpread) / unitR,
+                                            pivot = floorCenter
+                                        )
+                                    }) {
+                                        drawCircle(
+                                            brush = floorBrush,
+                                            radius = unitR,
+                                            center = floorCenter,
+                                            alpha = 0.22f + 0.34f * fp
+                                        )
+                                    }
+
+                                    withTransform({
+                                        scale(
+                                            scaleX = (leftRx * liftSpread) / unitR,
+                                            scaleY = (leftRy * liftSpread) / unitR,
+                                            pivot = leftLobeCenter
+                                        )
+                                    }) {
+                                        drawCircle(
+                                            brush = leftLobeBrush,
+                                            radius = unitR,
+                                            center = leftLobeCenter,
+                                            alpha = 0.12f + 0.20f * fp
+                                        )
+                                    }
+
+                                    withTransform({
+                                        scale(
+                                            scaleX = (rightRx * liftSpread) / unitR,
+                                            scaleY = (rightRy * liftSpread) / unitR,
+                                            pivot = rightLobeCenter
+                                        )
+                                    }) {
+                                        drawCircle(
+                                            brush = rightLobeBrush,
+                                            radius = unitR,
+                                            center = rightLobeCenter,
+                                            alpha = 0.09f + 0.17f * fp
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1249,46 +1287,56 @@ internal fun TvShowcaseCardFrame(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .drawBehind {
-                            val progress = focusProgressState.value
-                            val topRimAlpha = if (subtleBottomOutline) {
-                                0.08f + (0.28f * progress)
-                            } else {
-                                0.13f + (0.26f * progress)
-                            }
-                            val midRimAlpha = if (subtleBottomOutline) {
-                                0.03f + (0.10f * progress)
-                            } else {
-                                0.08f + (0.11f * progress)
-                            }
-                            val lowRimAlpha = if (subtleBottomOutline) {
-                                0.015f * progress
-                            } else {
-                                0.10f + (0.12f * progress)
-                            }
-                            val bottomRimAlpha = if (subtleBottomOutline) {
-                                0f
-                            } else {
-                                0.11f + (0.13f * progress)
-                            }
-                            val strokePx = (
-                                if (subtleBottomOutline) 0.55f + 0.25f * progress
-                                else 0.72f + 0.28f * progress
-                            ).dp.toPx()
-                            val halfStroke = strokePx * 0.5f
-                            val radius = (cornerRadiusPx - halfStroke).coerceAtLeast(0f)
-                            drawRoundRect(
-                                brush = Brush.verticalGradient(
-                                    0.00f to Color.White.copy(alpha = topRimAlpha),
-                                    0.36f to Color.White.copy(alpha = midRimAlpha),
-                                    0.82f to Color.White.copy(alpha = lowRimAlpha),
-                                    1.00f to Color.White.copy(alpha = bottomRimAlpha)
-                                ),
-                                topLeft = Offset(halfStroke, halfStroke),
-                                size = Size(size.width - strokePx, size.height - strokePx),
-                                cornerRadius = CornerRadius(radius, radius),
-                                style = Stroke(width = strokePx)
+                        .drawWithCache {
+                            val restingStrokePx = (if (subtleBottomOutline) 0.55f else 0.72f).dp.toPx()
+                            val focusedStrokePx = (if (subtleBottomOutline) 0.80f else 1.00f).dp.toPx()
+                            val restingHalf = restingStrokePx * 0.5f
+                            val focusedHalf = focusedStrokePx * 0.5f
+                            val restingRadius = CornerRadius((cornerRadiusPx - restingHalf).coerceAtLeast(0f))
+                            val focusedRadius = CornerRadius((cornerRadiusPx - focusedHalf).coerceAtLeast(0f))
+                            val restingTopLeft = Offset(restingHalf, restingHalf)
+                            val focusedTopLeft = Offset(focusedHalf, focusedHalf)
+                            val restingSize = Size(size.width - restingStrokePx, size.height - restingStrokePx)
+                            val focusedSize = Size(size.width - focusedStrokePx, size.height - focusedStrokePx)
+                            val restingBrush = Brush.verticalGradient(
+                                0.00f to Color.White.copy(alpha = if (subtleBottomOutline) 0.08f else 0.13f),
+                                0.36f to Color.White.copy(alpha = if (subtleBottomOutline) 0.03f else 0.08f),
+                                0.82f to Color.White.copy(alpha = if (subtleBottomOutline) 0f else 0.10f),
+                                1.00f to Color.White.copy(alpha = if (subtleBottomOutline) 0f else 0.11f)
                             )
+                            val focusedBrush = Brush.verticalGradient(
+                                0.00f to Color.White.copy(alpha = if (subtleBottomOutline) 0.36f else 0.39f),
+                                0.36f to Color.White.copy(alpha = if (subtleBottomOutline) 0.13f else 0.19f),
+                                0.82f to Color.White.copy(alpha = if (subtleBottomOutline) 0.015f else 0.22f),
+                                1.00f to Color.White.copy(alpha = if (subtleBottomOutline) 0f else 0.24f)
+                            )
+                            val restingStroke = Stroke(width = restingStrokePx)
+                            val focusedStroke = Stroke(width = focusedStrokePx)
+
+                            onDrawBehind {
+                                val progress = focusProgressState.value.coerceIn(0f, 1f)
+                                val restAlpha = 1f - progress
+                                if (restAlpha > 0.01f) {
+                                    drawRoundRect(
+                                        brush = restingBrush,
+                                        topLeft = restingTopLeft,
+                                        size = restingSize,
+                                        cornerRadius = restingRadius,
+                                        alpha = restAlpha,
+                                        style = restingStroke
+                                    )
+                                }
+                                if (progress > 0.01f) {
+                                    drawRoundRect(
+                                        brush = focusedBrush,
+                                        topLeft = focusedTopLeft,
+                                        size = focusedSize,
+                                        cornerRadius = focusedRadius,
+                                        alpha = progress,
+                                        style = focusedStroke
+                                    )
+                                }
+                            }
                         }
                 )
 

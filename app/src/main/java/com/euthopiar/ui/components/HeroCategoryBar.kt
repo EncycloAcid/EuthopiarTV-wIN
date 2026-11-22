@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -443,25 +444,41 @@ internal fun Modifier.tvCategoryDockGlassSurface(
         blendAmount = 0.56f
     ).copy(alpha = 0.86f)
 
+    val fallbackColorBottom = lerp(
+        fallbackColor,
+        if (isAmoled) Color.Black else Color(0xFF05070C),
+        0.34f
+    ).copy(alpha = (fallbackColor.alpha + 0.06f).coerceAtMost(0.96f))
+    val usesHaze = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
+
     return this
         .clip(shape)
         .then(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                Modifier.hazeEffect(state = hazeState) {
+            if (usesHaze) {
+                Modifier.hazeEffect(state = hazeState!!) {
                     blurRadius = 28.dp
-                    inputScale = HazeInputScale.Fixed(0.5f)
+                    inputScale = HazeInputScale.Fixed(0.35f)
                     tints = listOf(HazeTint(anchorColor), HazeTint(liftColor))
                     noiseFactor = GlassDefaults.NoiseFactor
                     fallbackTint = HazeTint(fallbackColor)
                 }
             } else {
-                Modifier.background(fallbackColor, shape)
+                Modifier
             }
         )
         .drawWithCache {
             val outline = shape.createOutline(size, layoutDirection, this)
             val path = Path().apply { addOutline(outline) }
             val hair = 0.75.dp.toPx()
+            val opticalFillBrush = if (!usesHaze) {
+                Brush.verticalGradient(
+                    colors = listOf(fallbackColor, fallbackColorBottom),
+                    startY = 0f,
+                    endY = size.height.coerceAtLeast(1f)
+                )
+            } else {
+                null
+            }
 
             if (isTopNotch) {
                 val rimStroke = 0.85.dp.toPx()
@@ -498,21 +515,29 @@ internal fun Modifier.tvCategoryDockGlassSurface(
                 )
                 val bottomCatchlightY = size.height - 1.25.dp.toPx()
                 val bottomInset = cornerPx.coerceAtMost(size.width * 0.25f)
+                val bottomCatchlightBrush = if (size.width > bottomInset * 2f) {
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.42f),
+                            Color.Transparent
+                        ),
+                        startX = bottomInset,
+                        endX = size.width - bottomInset
+                    )
+                } else {
+                    null
+                }
 
                 onDrawWithContent {
                     clipPath(path) {
+                        if (opticalFillBrush != null) {
+                            drawRect(brush = opticalFillBrush)
+                        }
                         drawRect(brush = notchDepthBrush)
-                        if (size.width > bottomInset * 2f) {
+                        if (bottomCatchlightBrush != null) {
                             drawLine(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color.White.copy(alpha = 0.42f),
-                                        Color.Transparent
-                                    ),
-                                    startX = bottomInset,
-                                    endX = size.width - bottomInset
-                                ),
+                                brush = bottomCatchlightBrush,
                                 start = Offset(bottomInset, bottomCatchlightY),
                                 end = Offset(size.width - bottomInset, bottomCatchlightY),
                                 strokeWidth = hair,
@@ -543,22 +568,30 @@ internal fun Modifier.tvCategoryDockGlassSurface(
                 )
                 val catchlightInset = 18.dp.toPx().coerceAtMost(size.width * 0.25f)
                 val catchlightY = 1.dp.toPx()
+                val topCatchlightBrush = if (size.width > catchlightInset * 2f) {
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.45f),
+                            Color.Transparent
+                        ),
+                        startX = catchlightInset,
+                        endX = size.width - catchlightInset
+                    )
+                } else {
+                    null
+                }
 
                 onDrawWithContent {
                     clipPath(path) {
+                        if (opticalFillBrush != null) {
+                            drawRect(brush = opticalFillBrush)
+                        }
                         drawRect(brush = topLightBrush)
                         drawPath(path = path, brush = innerBevelBrush, style = Stroke(width = hair))
-                        if (size.width > catchlightInset * 2f) {
+                        if (topCatchlightBrush != null) {
                             drawLine(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color.White.copy(alpha = 0.45f),
-                                        Color.Transparent
-                                    ),
-                                    startX = catchlightInset,
-                                    endX = size.width - catchlightInset
-                                ),
+                                brush = topCatchlightBrush,
                                 start = Offset(catchlightInset, catchlightY),
                                 end = Offset(size.width - catchlightInset, catchlightY),
                                 strokeWidth = hair,

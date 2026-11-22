@@ -183,6 +183,7 @@ import com.euthopiar.ui.theme.Accent
 import com.euthopiar.ui.theme.AppFontFamily
 import com.euthopiar.ui.theme.ApplyDialogWindowBlur
 import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.GlassDefaults
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalHeroMoodState
 import com.euthopiar.ui.theme.LocalReduceMotion
@@ -191,11 +192,13 @@ import com.euthopiar.ui.theme.TextPrimary
 import com.euthopiar.ui.theme.euthopiarAmbientTvCanvas
 import com.euthopiar.ui.theme.heroMoodGlassSurface
 import com.euthopiar.ui.theme.rememberHeroMoodGlassColor
+import com.euthopiar.ui.theme.rememberHeroMoodGlassColorState
 import com.euthopiar.ui.theme.rememberWindowDimensions
 import com.euthopiar.ui.util.TrimTransparentTransformation
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -452,7 +455,7 @@ internal fun TvLibraryScreenContent(
         TvLibraryTab.PLAYLISTS -> playlistsListState
     }
     val libraryHazeState = rememberHazeState()
-    val canvasHazeState = rememberHazeState()
+    val canvasHazeState = libraryHazeState
     val notchFocusRequester = remember { FocusRequester() }
     val utilityFocusRequester = remember { FocusRequester() }
     val firstContentFocusRequester = remember { FocusRequester() }
@@ -601,11 +604,22 @@ internal fun TvLibraryScreenContent(
     }
     val effectiveMoodId = focusedMoodId ?: fallbackMoodPair?.first
     val effectiveMoodUrl = focusedMoodUrl ?: fallbackMoodPair?.second
+    var debouncedMoodPair by remember { mutableStateOf<Pair<String?, String?>>(effectiveMoodId to effectiveMoodUrl) }
+    LaunchedEffect(effectiveMoodId, effectiveMoodUrl) {
+        if (debouncedMoodPair.first == null && effectiveMoodId != null) {
+            debouncedMoodPair = effectiveMoodId to effectiveMoodUrl
+        } else {
+            delay(280L)
+            debouncedMoodPair = effectiveMoodId to effectiveMoodUrl
+        }
+    }
+    val settledMoodId = debouncedMoodPair.first
+    val settledMoodUrl = debouncedMoodPair.second
 
-    val extractedMood = if (effectiveMoodId != null && !effectiveMoodUrl.isNullOrBlank()) {
+    val extractedMood = if (settledMoodId != null && !settledMoodUrl.isNullOrBlank()) {
         rememberPosterTint(
-            itemId = "tv_library_mood:$effectiveMoodId",
-            imageUrl = effectiveMoodUrl,
+            itemId = "tv_library_mood:$settledMoodId",
+            imageUrl = settledMoodUrl,
             fallbackColor = Color(0xFF282652)
         )
     } else {
@@ -615,7 +629,8 @@ internal fun TvLibraryScreenContent(
     LaunchedEffect(extractedMood) {
         heroMoodState.targetColor = extractedMood
     }
-    val moodColor = rememberHeroMoodGlassColor(label = "tvLibraryMood")
+    val moodColorState = rememberHeroMoodGlassColorState(label = "tvLibraryMood")
+    val moodColor = extractedMood
 
     val hasSavedFilterOverride = savedFilter != LibraryFilter.ALL
     val hasSortOverride = sortOrder != LibrarySortOrder.RECENTLY_ADDED
@@ -688,8 +703,7 @@ internal fun TvLibraryScreenContent(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .hazeSource(state = canvasHazeState)
-                    .euthopiarAmbientTvCanvas(isAmoled = isAmoled, accentTint = moodColor)
+                    .euthopiarAmbientTvCanvas(isAmoled = isAmoled, accentTintProvider = { moodColorState.value })
             )
             AnimatedContent(
                 targetState = activePlaylist,
@@ -1391,7 +1405,7 @@ private fun TvLibraryTopNotchDock(
     hasHistoryItems: Boolean,
     moodColor: Color,
     isAmoled: Boolean,
-    hazeState: HazeState,
+    hazeState: HazeState?,
     reduceMotion: Boolean,
     entryFocusRequester: FocusRequester,
     utilityFocusRequester: FocusRequester,
@@ -2074,7 +2088,7 @@ private fun TvLibraryContinueHeroCard(
     entity: PlaybackHistoryEntity,
     moodColor: Color,
     isAmoled: Boolean,
-    hazeState: HazeState,
+    hazeState: HazeState?,
     reduceMotion: Boolean,
     startInset: Dp,
     endInset: Dp,
@@ -2150,6 +2164,7 @@ private fun TvLibraryContinueHeroCard(
         effectiveLogoUrl?.takeIf { it.isNotBlank() }?.let { url ->
             ImageRequest.Builder(context)
                 .data(url)
+                .size(480, 140)
                 .bitmapConfig(Bitmap.Config.ARGB_8888)
                 .crossfade(true)
                 .transformations(trimTransformation)
@@ -2672,7 +2687,7 @@ private fun TvLibraryPlaylistDetailContent(
     playlist: Playlist,
     moodColor: Color,
     isAmoled: Boolean,
-    hazeState: HazeState,
+    hazeState: HazeState?,
     reduceMotion: Boolean,
     startInset: Dp,
     endInset: Dp,
@@ -2925,7 +2940,7 @@ private fun TvLibraryEmptyCard(
     onPrimaryClick: () -> Unit,
     moodColor: Color,
     isAmoled: Boolean,
-    hazeState: HazeState,
+    hazeState: HazeState?,
     reduceMotion: Boolean,
     startInset: Dp,
     endInset: Dp,

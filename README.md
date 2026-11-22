@@ -10,7 +10,7 @@
 
 <br/>
 
-[![Latest Release](https://img.shields.io/badge/Release-v0.4.2--Beta-E50914?style=for-the-badge&logo=github&logoColor=white)](https://github.com/TheARCreactorGUY/EuthopiarTV/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/TheARCreactorGUY/EuthopiarTV?include_prereleases&style=for-the-badge&logo=github&logoColor=white&color=E50914&label=Release)](https://github.com/TheARCreactorGUY/EuthopiarTV/releases/latest)
 [![Platform](https://img.shields.io/badge/Android%20TV%20%2F%20Google%20TV-Available-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/TheARCreactorGUY/EuthopiarTV/releases/latest)
 [![Mobile App](https://img.shields.io/badge/Euthopiar%20Mobile-Get%20Smartphone%20App-0A84FF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/TheARCreactorGUY/Euthopiar)
 [![Kotlin](https://img.shields.io/badge/Kotlin-100%25-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
@@ -19,7 +19,7 @@
 
 ![Stars](https://img.shields.io/github/stars/TheARCreactorGUY/EuthopiarTV?style=flat-square&logo=github&color=E50914&labelColor=141414)
 ![Forks](https://img.shields.io/github/forks/TheARCreactorGUY/EuthopiarTV?style=flat-square&logo=github&color=E50914&labelColor=141414)
-![Downloads](https://img.shields.io/github/downloads/TheARCreactorGUY/EuthopiarTV/total?style=flat-square&color=E50914&labelColor=141414)
+[![Downloads](https://img.shields.io/github/downloads/TheARCreactorGUY/EuthopiarTV/total?style=flat-square&logo=github&label=downloads&color=E50914&labelColor=141414)](https://github.com/TheARCreactorGUY/EuthopiarTV/releases)
 ![Issues](https://img.shields.io/github/issues/TheARCreactorGUY/EuthopiarTV?style=flat-square&color=E50914&labelColor=141414)
 ![Last Commit](https://img.shields.io/github/last-commit/TheARCreactorGUY/EuthopiarTV?style=flat-square&color=E50914&labelColor=141414)
 
@@ -126,14 +126,14 @@ Looking for the **Android Smartphone & Tablet** app? Euthopiar runs natively acr
 
 ## ⚡ Install on Android TV
 
-1. Download the latest **`Euthopiar-TV-v0.4.2-Beta.apk`** from **[Releases](https://github.com/TheARCreactorGUY/EuthopiarTV/releases/latest)**.
-2. Send it to your Android TV / Google TV / Fire TV using **LocalSend**, **Send Files to TV**, **Downloader**, or `adb install -r Euthopiar-TV-v0.4.2-Beta.apk`.
+1. Download the latest **`Euthopiar-TV-v0.4.3-Beta.apk`** from **[Releases](https://github.com/TheARCreactorGUY/EuthopiarTV/releases/latest)**.
+2. Send it to your Android TV / Google TV / Fire TV using **LocalSend**, **Send Files to TV**, **Downloader**, or `adb install -r Euthopiar-TV-v0.4.3-Beta.apk`.
 3. Launch **Euthopiar TV** from your TV home screen.
 4. *(Optional)* Open **Euthopiar Mobile → Settings → TV Companion**, scan the QR code in **TV Settings → Phone Companion**, and tap **Push Addons & Debrid to TV** to configure your TV in one tap!
 
 <div align="center">
 
-[![Download Latest TV APK](https://img.shields.io/badge/⬇%20%20GET%20v0.4.2--Beta%20FOR%20ANDROID%20TV-E50914?style=for-the-badge)](https://github.com/TheARCreactorGUY/EuthopiarTV/releases/latest)
+[![Download Latest TV APK](https://img.shields.io/badge/⬇%20%20GET%20v0.4.3--Beta%20FOR%20ANDROID%20TV-E50914?style=for-the-badge)](https://github.com/TheARCreactorGUY/EuthopiarTV/releases/latest)
 
 </div>
 

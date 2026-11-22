@@ -174,7 +174,14 @@ class AddonRepository private constructor(private val context: Context) {
 
     private suspend fun refreshAddonInternal(manifestUrl: String) {
         runCatching {
-            val response = httpRequestRaw("GET", manifestUrl, emptyMap(), "", followRedirects = true)
+            val response = httpRequestRaw(
+                method = "GET",
+                url = manifestUrl,
+                headers = emptyMap(),
+                body = "",
+                followRedirects = true,
+                timeoutMs = 5000L
+            )
             if (response.status in 200..299 && response.body.isNotBlank()) {
                 val manifest = AddonManifestParser.parse(manifestUrl, response.body)
                 mutex.withLock {
@@ -191,6 +198,7 @@ class AddonRepository private constructor(private val context: Context) {
                 }
             }
         }.onFailure { err ->
+            if (err is kotlinx.coroutines.CancellationException) throw err
             mutex.withLock {
                 _uiState.update { state ->
                     state.copy(
