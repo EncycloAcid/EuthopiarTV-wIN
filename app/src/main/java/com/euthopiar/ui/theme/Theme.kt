@@ -89,9 +89,9 @@ fun EuthopiarTheme(
         try {
             PreferencesRepository.getInstance(context.applicationContext).amoledMode
         } catch (_: Exception) {
-            flowOf(false)
+            flowOf(true)
         }
-    }.collectAsState(initial = false)
+    }.collectAsState(initial = true)
 
     val isAmoled = amoled ?: preferenceAmoled
     val colorScheme = if (isAmoled) DarkColorScheme.toAmoled() else DarkColorScheme

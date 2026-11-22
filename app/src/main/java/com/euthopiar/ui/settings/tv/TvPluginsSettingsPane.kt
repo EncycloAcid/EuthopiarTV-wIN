@@ -65,10 +65,15 @@ import com.euthopiar.ui.components.EuthopiarGlassDialog
 import com.euthopiar.ui.components.LocalSnackbarController
 import com.euthopiar.ui.components.tvClickable
 import com.euthopiar.ui.settings.PluginManagerViewModel
-import com.euthopiar.ui.settings.pages.PluginsTab
 import com.euthopiar.ui.theme.AppFontFamily
 import com.euthopiar.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.launch
+
+enum class PluginsTab(val label: String) {
+    REPOSITORIES("Repositories"),
+    ADDONS("Addons"),
+    SCRAPERS("Scrapers")
+}
 
 @Composable
 fun TvPluginsSettingsPane(

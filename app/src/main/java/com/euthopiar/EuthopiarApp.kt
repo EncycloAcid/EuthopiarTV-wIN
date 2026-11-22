@@ -55,6 +55,17 @@ class EuthopiarApp : Application(), SingletonImageLoader.Factory {
 
         val appScope = CoroutineScope(Dispatchers.IO)
 
+        // One-time update override: switch existing TV users to AMOLED Black (faster/less lag)
+        val migrationPrefs = getSharedPreferences("euthopiar_migrations", Context.MODE_PRIVATE)
+        if (!migrationPrefs.getBoolean("amoled_default_override_v044", false)) {
+            appScope.launch {
+                try {
+                    PreferencesRepository.getInstance(this@EuthopiarApp).setAmoledMode(true)
+                    migrationPrefs.edit().putBoolean("amoled_default_override_v044", true).apply()
+                } catch (_: Exception) {}
+            }
+        }
+
         // Critical startup path: initialize plugins, restore active provider, and start TV Companion immediately
         appScope.launch {
             try {

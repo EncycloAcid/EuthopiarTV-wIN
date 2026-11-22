@@ -354,12 +354,14 @@ fun TvSearchScreen(
     val endInset = windowDimensions.horizontalMargin
 
     val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
     val searchHazeState = rememberHazeState()
     val searchBarFocusRequester = remember { FocusRequester() }
     val imeTextFieldFocusRequester = remember { FocusRequester() }
     val phoneQrButtonFocusRequester = remember { FocusRequester() }
     val filtersButtonFocusRequester = remember { FocusRequester() }
     val firstContentFocusRequester = remember { FocusRequester() }
+    val bestMatchPlayFocusRequester = remember { FocusRequester() }
     val isRailFocusedState = LocalTvRailFocused.current
     val density = LocalDensity.current
 
@@ -1250,11 +1252,17 @@ fun TvSearchScreen(
                                         reduceMotion = reduceMotion,
                                         startInset = startInset,
                                         endInset = endInset,
+                                        playFocusRequester = bestMatchPlayFocusRequester,
                                         upFocusRequester = if (activeConfigCount == 0) searchBarFocusRequester else null,
                                         railFocusRequester = LocalTvRailFocusRequester.current,
                                         onFocused = {
                                             focusedMoodItem = bestMatch
                                             recordFocusedKey(it)
+                                            if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                                                coroutineScope.launch {
+                                                    listState.animateScrollToItem(0)
+                                                }
+                                            }
                                         },
                                         onPlay = {
                                             if (onPlayMedia != null) {
@@ -1294,6 +1302,17 @@ fun TvSearchScreen(
                                             cardWidth = gridCardWidth,
                                             cardHeight = gridCardHeight,
                                             cornerRadius = gridCardCornerRadius,
+                                            onUpFromTopRow = if (rowIndex == 0) {
+                                                {
+                                                    coroutineScope.launch {
+                                                        listState.animateScrollToItem(0)
+                                                        withFrameNanos { }
+                                                        runCatching { bestMatchPlayFocusRequester.requestFocus() }
+                                                    }
+                                                }
+                                            } else {
+                                                null
+                                            },
                                             onItemFocus = { item ->
                                                 focusedMoodItem = item
                                                 recordFocusedKey("search:grid:${item.id}_${item.provider ?: ""}")
@@ -1331,7 +1350,12 @@ fun TvSearchScreen(
             railFocusRequester = LocalTvRailFocusRequester.current,
             onSearchFocusChange = { focused ->
                 isSearchCapsuleFocused = focused
-                if (focused) recordFocusedKey(TV_SEARCH_INPUT_KEY)
+                if (focused) {
+                    recordFocusedKey(TV_SEARCH_INPUT_KEY)
+                    if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                        coroutineScope.launch { listState.animateScrollToItem(0) }
+                    }
+                }
             },
             onActivateEdit = { isEditingQuery = true },
             onExitEdit = {
@@ -2569,6 +2593,7 @@ private fun TvSearchBestMatchCard(
     reduceMotion: Boolean,
     startInset: Dp,
     endInset: Dp,
+    playFocusRequester: FocusRequester,
     upFocusRequester: FocusRequester?,
     railFocusRequester: FocusRequester?,
     onFocused: (String) -> Unit,
@@ -2840,6 +2865,7 @@ private fun TvSearchBestMatchCard(
                     focusedScale = 1.07f,
                     modifier = Modifier
                         .height(44.dp)
+                        .focusRequester(playFocusRequester)
                         .focusProperties {
                             if (upFocusRequester != null) up = upFocusRequester
                             if (railFocusRequester != null) left = railFocusRequester
@@ -2937,6 +2963,7 @@ private fun TvSearchThreeColumnGridRow(
     cardWidth: Dp,
     cardHeight: Dp,
     cornerRadius: Dp,
+    onUpFromTopRow: (() -> Unit)? = null,
     onItemFocus: (MediaItem) -> Unit,
     onItemClick: (MediaItem) -> Unit
 ) {
@@ -2969,7 +2996,24 @@ private fun TvSearchThreeColumnGridRow(
                             if (focused) onItemFocus(item)
                         },
                         onClick = { onItemClick(item) },
-                        modifier = Modifier.testTag("tv_search_grid_card_${item.id}")
+                        modifier = Modifier
+                            .then(
+                                if (onUpFromTopRow != null) {
+                                    Modifier.onPreviewKeyEvent { keyEvent ->
+                                        if (keyEvent.type == KeyEventType.KeyDown &&
+                                            keyEvent.key == Key.DirectionUp
+                                        ) {
+                                            onUpFromTopRow()
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .testTag("tv_search_grid_card_${item.id}")
                     )
                 }
             }

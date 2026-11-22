@@ -126,14 +126,14 @@ Looking for the **Android Smartphone & Tablet** app? Euthopiar runs natively acr
 
 ## ⚡ Install on Android TV
 
-1. Download the latest **`Euthopiar-TV-v0.4.3-Beta.apk`** from **[Releases](https://github.com/TheARCreactorGUY/EuthopiarTV/releases/latest)**.
-2. Send it to your Android TV / Google TV / Fire TV using **LocalSend**, **Send Files to TV**, **Downloader**, or `adb install -r Euthopiar-TV-v0.4.3-Beta.apk`.
+1. Download the latest **`Euthopiar-TV-v0.4.4-Beta.apk`** from **[Releases](https://github.com/TheARCreactorGUY/EuthopiarTV/releases/latest)**.
+2. Send it to your Android TV / Google TV / Fire TV using **LocalSend**, **Send Files to TV**, **Downloader**, or `adb install -r Euthopiar-TV-v0.4.4-Beta.apk`.
 3. Launch **Euthopiar TV** from your TV home screen.
 4. *(Optional)* Open **Euthopiar Mobile → Settings → TV Companion**, scan the QR code in **TV Settings → Phone Companion**, and tap **Push Addons & Debrid to TV** to configure your TV in one tap!
 
 <div align="center">
 
-[![Download Latest TV APK](https://img.shields.io/badge/⬇%20%20GET%20v0.4.3--Beta%20FOR%20ANDROID%20TV-E50914?style=for-the-badge)](https://github.com/TheARCreactorGUY/EuthopiarTV/releases/latest)
+[![Download Latest TV APK](https://img.shields.io/badge/⬇%20%20GET%20v0.4.4--Beta%20FOR%20ANDROID%20TV-E50914?style=for-the-badge)](https://github.com/TheARCreactorGUY/EuthopiarTV/releases/latest)
 
 </div>
 

@@ -105,13 +105,10 @@ fun PlayerScreen(
     val uiState by viewModel.uiState.collectAsState()
     val subtitleText by viewModel.currentSubtitleText.collectAsState()
     val currentCue by viewModel.currentSubtitleCue.collectAsState()
-    val isInPip by PipController.isInPipMode.collectAsState()
-    val isPipSupported by PipController.isPipSupported.collectAsState()
     val coroutineScope = rememberCoroutineScope()
 
     var showUnlockButton by remember { mutableStateOf(false) }
     var unlockDismissJob by remember { mutableStateOf<Job?>(null) }
-    var showCastPickerSheet by remember { mutableStateOf(false) }
     var showRemainingTime by remember { mutableStateOf(true) }
     val playerFocusRequester = remember { FocusRequester() }
 
@@ -225,7 +222,6 @@ fun PlayerScreen(
             windowDimensions.isTV && uiState.resumeNotice != null -> viewModel.dismissResumeNotice()
             windowDimensions.isTV && uiState.isPrePlaySourceSelectionActive -> onBack()
             windowDimensions.isTV && uiState.qualityConflictNotice != null -> viewModel.dismissQualityConflictNotice()
-            showCastPickerSheet -> showCastPickerSheet = false
             uiState.isEpisodeSelectorOpen -> viewModel.setEpisodeSelectorOpen(false)
             uiState.activeSidePanel != PlayerSidePanelType.NONE -> viewModel.closeSidePanel()
             uiState.isScreenLocked -> triggerShowUnlockButton()
@@ -243,12 +239,6 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (!windowDimensions.isTV) {
-            playerFocusRequester.requestFocus()
-        }
-    }
-
     LaunchedEffect(
         windowDimensions.isTV,
         uiState.controlsVisible,
@@ -261,25 +251,15 @@ fun PlayerScreen(
         uiState.showSkipOutro,
         uiState.showUpNextCard,
         uiState.resumeNotice,
-        uiState.qualityConflictNotice,
-        showCastPickerSheet
+        uiState.qualityConflictNotice
     ) {
-        val anyPanelOpen = showCastPickerSheet ||
-            uiState.activeSidePanel != PlayerSidePanelType.NONE ||
+        val anyPanelOpen = uiState.activeSidePanel != PlayerSidePanelType.NONE ||
             uiState.isEpisodeSelectorOpen ||
             uiState.qualityConflictNotice != null
         if (anyPanelOpen) {
             hadOpenTvPanel = true
             if (uiState.activeSidePanel != PlayerSidePanelType.NONE) {
                 lastOpenedTvPanel = uiState.activeSidePanel
-            }
-            return@LaunchedEffect
-        }
-
-        if (!windowDimensions.isTV) {
-            if (hadOpenTvPanel) {
-                hadOpenTvPanel = false
-                playerFocusRequester.requestFocus()
             }
             return@LaunchedEffect
         }
@@ -311,26 +291,14 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(isInPip) {
-        if (isInPip) {
-            viewModel.closeSidePanel()
-            viewModel.setEpisodeSelectorOpen(false)
-        }
-    }
-
     // Intercept hardware / gesture back button:
     // First Back hides open sheets, panels or controls; second exits.
     BackHandler {
         handleBackNavigation()
     }
 
-    // Register PiP & Ecosystem Companion callbacks
+    // Register Ecosystem Companion callbacks
     DisposableEffect(viewModel, uiState.isPlaying, uiState.seekIntervalSeconds, uiState.hasPrevEpisode, uiState.hasNextEpisode) {
-        PipController.onTogglePlayPause = { viewModel.togglePlayPause() }
-        PipController.onSeekRelative = { deltaMs -> viewModel.seekRelative(deltaMs) }
-        PipController.seekIntervalMs = uiState.seekIntervalSeconds * 1000L
-        PipController.isPlaying = { uiState.isPlaying }
-        (activity as? MainActivity)?.updatePipActions(uiState.isPlaying)
         com.euthopiar.tv.ecosystem.TvEcosystemBridge.registerPlayerCallbacks(
             onPlay = { viewModel.play() },
             onPause = { viewModel.pause() },
@@ -340,7 +308,6 @@ fun PlayerScreen(
             onNextEpisode = { if (uiState.hasNextEpisode) viewModel.playNextEpisode() }
         )
         onDispose {
-            PipController.clearCallbacks()
             com.euthopiar.tv.ecosystem.TvEcosystemBridge.clearPlayerCallbacks()
         }
     }
@@ -373,9 +340,7 @@ fun PlayerScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                if (!PipController.isInPipMode()) {
-                    viewModel.pause()
-                }
+                viewModel.pause()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -442,7 +407,6 @@ fun PlayerScreen(
     DisposableEffect(Unit) {
         onDispose {
             viewModel.onExitPlayer()
-            (activity as? MainActivity)?.disableAutoPip()
         }
     }
 
@@ -685,7 +649,7 @@ fun PlayerScreen(
         val isMultiEpisode = uiState.mediaType == MediaType.TV_SERIES ||
             (uiState.mediaType == MediaType.ANIME && (uiState.seasonNumber != null || uiState.availableEpisodes.isNotEmpty()))
 
-        if (windowDimensions.isTV && uiState.isPrePlaySourceSelectionActive && !isInPip) {
+        if (uiState.isPrePlaySourceSelectionActive) {
             TvPrePlaySourceSelectionScreen(
                 uiState = uiState,
                 streamsUiState = streamsUiState,
@@ -696,23 +660,6 @@ fun PlayerScreen(
                 onNavigateToPluginManager = onNavigateToPluginManager
             )
         } else {
-            // Layer 0: Startup Backdrop (Mobile uses Layer 0; TV uses Tier 1 Buffering Overlay)
-            val showBackdrop = (!uiState.isPlaying && uiState.currentPositionMs == 0L) || uiState.isLoading
-            if (!windowDimensions.isTV && showBackdrop && !uiState.backdropUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = uiState.backdropUrl,
-                    contentDescription = null, // decorative
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = 0.35f }
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Background.copy(alpha = 0.50f))
-                )
-            }
 
             // Layer 1: ExoPlayer Video Surface
             if (exoPlayer != null) {
@@ -754,15 +701,14 @@ fun PlayerScreen(
                         .fillMaxSize()
                         .clipToBounds()
                         .graphicsLayer {
-                            val s = if (isInPip) 1.0f else videoSurfaceScale
-                            scaleX = s
-                            scaleY = s
+                            scaleX = videoSurfaceScale
+                            scaleY = videoSurfaceScale
                         }
                 )
             }
 
             // Slight 25% black dim when video is paused
-            if (!uiState.isPlaying && !uiState.isLoading && !uiState.isBuffering && !isInPip) {
+            if (!uiState.isPlaying && !uiState.isLoading && !uiState.isBuffering) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -770,8 +716,7 @@ fun PlayerScreen(
                 )
             }
 
-            if (!isInPip) {
-                if (windowDimensions.isTV) {
+            run {
                     val activeError = tvActiveError
                     val showTvHud = !isTvStartupBuffering && !isTvErrorVisible
                     val hasTvModalOverlay = uiState.activeSidePanel != PlayerSidePanelType.NONE ||
@@ -949,535 +894,6 @@ fun PlayerScreen(
                             .align(Alignment.TopCenter)
                             .zIndex(21f)
                     )
-                } else {
-            // Layer 2: Gesture Detection Matrix (Taps, Pinch Zoom, Double-Tap Seek, Brightness & Volume Swipes, Hold to 2X)
-            val isGesturesPaused = uiState.isEpisodeSelectorOpen || uiState.activeSidePanel != PlayerSidePanelType.NONE
-            PlayerGestureOverlay(
-                controlsVisible = uiState.controlsVisible,
-                isHolding2x = uiState.isFastForwarding2x,
-                isGesturesPaused = isGesturesPaused,
-                isScreenLocked = uiState.isScreenLocked,
-                currentAspectRatioMode = uiState.aspectRatioMode,
-                fillScale = fillScale,
-                onHold2xStart = { viewModel.onHold2xStart() },
-                onHold2xEnd = { viewModel.onHold2xEnd() },
-                onSingleTap = { viewModel.toggleControls() },
-                onDoubleTapSeek = { deltaMs -> viewModel.seekRelative(deltaMs) },
-                onPinchAspect = { mode, label -> viewModel.triggerPinchAspect(mode, label) },
-                onPinchBadgeLabel = { label -> viewModel.showPinchBadge(label) },
-                onPinchScaleChanged = { scale -> videoSurfaceScale = scale },
-                onPinchGestureActiveChanged = { active -> isPinchGestureInProgress = active },
-                onLockedScreenTap = { triggerShowUnlockButton() },
-                seekIntervalSeconds = uiState.seekIntervalSeconds,
-                modifier = Modifier.fillMaxSize()
-            )
-
-            // Layer 3: Clean Subtitle Overlay
-            SubtitleOverlay(
-                text = currentCue?.text ?: subtitleText,
-                alignment = currentCue?.alignment ?: Alignment.BottomCenter,
-                controlsVisible = uiState.controlsVisible,
-                fontSizeSp = uiState.subtitleSizeSp,
-                backgroundEnabled = uiState.subtitleBackgroundEnabled,
-                subtitleColor = uiState.subtitleColor,
-                subtitleOutline = uiState.subtitleOutline,
-                hasResumeNotice = uiState.resumeNotice != null,
-                modifier = Modifier.align(currentCue?.alignment ?: Alignment.BottomCenter)
-            )
-
-            // Layer 4: Playback Error Screen (Section 5: safe/primary = solid white pill, secondary = glass pill, no red)
-            val activeError = uiState.userError ?: uiState.errorMessage?.let { UserError.SourceUnavailable }
-            if (activeError != null && !uiState.isLoading && !uiState.isBuffering && !uiState.isPlaying) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.92f))
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.WifiOff,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.70f),
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text(
-                            text = if (activeError is UserError.NoSources) "No Stream Providers Installed" else stringResource(R.string.error_source_failed_title),
-                            style = PlayerTokens.SheetHeadline.copy(fontSize = 20.sp),
-                            color = Color.White,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = if (activeError is UserError.NoSources) "Install a provider plugin or Stremio addon in settings to stream content." else stringResource(R.string.error_source_failed_hint),
-                            style = PlayerTokens.HeaderSubtitle,
-                            color = Color.White.copy(alpha = 0.70f),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(24.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            // Primary Action: Solid White Pill
-                            Box(
-                                modifier = Modifier
-                                    .height(44.dp)
-                                    .clip(PlayerTokens.RadiusPill)
-                                    .background(Color.White)
-                                    .playerPressable(
-                                        isWhiteElement = true,
-                                        role = Role.Button,
-                                        onClick = {
-                                            if (activeError is UserError.NoSources && onNavigateToPluginManager != null) {
-                                                onNavigateToPluginManager()
-                                            } else if (uiState.availableServers.isNotEmpty()) {
-                                                viewModel.openSidePanel(PlayerSidePanelType.SOURCES)
-                                            } else {
-                                                viewModel.retry()
-                                            }
-                                        }
-                                    )
-                                    .padding(horizontal = 20.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (activeError is UserError.NoSources && onNavigateToPluginManager != null) "Open Addons / Plugins" else stringResource(R.string.action_try_another_source),
-                                    style = PlayerTokens.RowTitle.copy(fontSize = 14.sp),
-                                    color = PlayerTokens.LabelDark
-                                )
-                            }
-                            // Secondary Action: Video-Overlay Glass Pill
-                            Box(
-                                modifier = Modifier
-                                    .height(44.dp)
-                                    .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                                    .playerPressable(
-                                        role = Role.Button,
-                                        onClick = onBack
-                                    )
-                                    .padding(horizontal = 20.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.action_go_back),
-                                    style = PlayerTokens.RowTitle.copy(fontSize = 14.sp),
-                                    color = Color.White
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Layer 5: Top & Bottom Soft Gradients
-            val showHud = uiState.controlsVisible && !uiState.isScreenLocked
-            PlayerTopGradient(
-                visible = showHud,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
-            PlayerBottomGradient(
-                visible = showHud,
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
-
-            // Layer 6: Top Bar
-            PlayerTopBar(
-                visible = showHud,
-                isScrubbing = uiState.isScrubbing,
-                title = uiState.mediaTitle,
-                subtitle = uiState.episodeTitle,
-                isTvSeries = isMultiEpisode,
-                isLiveStream = uiState.isLiveStream,
-                seasonNumber = uiState.seasonNumber,
-                episodeNumber = uiState.episodeNumber,
-                isEpisodeSelectorOpen = uiState.isEpisodeSelectorOpen,
-                isOfflinePlayback = uiState.isOfflinePlayback,
-                selectedServer = uiState.selectedServer,
-                isScreenLocked = uiState.isScreenLocked,
-                onToggleLock = { viewModel.setScreenLocked(!uiState.isScreenLocked) },
-                onToggleEpisodeSelector = { viewModel.toggleEpisodeSelector() },
-                onAudioSubtitlesClick = { viewModel.openSidePanel(PlayerSidePanelType.AUDIO_SUBTITLES) },
-                onCastClick = { showCastPickerSheet = true },
-                onOverflowClick = { viewModel.openSidePanel(PlayerSidePanelType.SETTINGS) },
-                isPipSupported = isPipSupported,
-                onEnterPip = {
-                    val mainAct = activity as? MainActivity
-                    if (mainAct != null) {
-                        mainAct.enterPipMode()
-                    } else {
-                        PipController.requestPip()
-                    }
-                },
-                onBack = {
-                    handleBackNavigation()
-                },
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
-
-            // HUD Hide Quality Indicator Trigger
-            var hudHideQualityToast by remember { mutableStateOf<String?>(null) }
-            var previousShowHud by remember { mutableStateOf(showHud) }
-
-            LaunchedEffect(showHud, uiState.isPlaying, uiState.mediaFormatInfo, uiState.selectedQuality, uiState.selectedServer) {
-                val justHidden = previousShowHud && !showHud
-                previousShowHud = showHud
-
-                if (justHidden && !uiState.isScreenLocked && !uiState.isFastForwarding2x) {
-                    val resolutionText = resolvePlaybackResolutionLabel(
-                        mediaFormatInfo = uiState.mediaFormatInfo,
-                        selectedQuality = uiState.selectedQuality,
-                        selectedServer = uiState.selectedServer
-                    )
-                    if (resolutionText.isNotBlank()) {
-                        hudHideQualityToast = resolutionText
-                    }
-                } else if (showHud) {
-                    hudHideQualityToast = null
-                }
-            }
-
-            // Active HUD Toast: Aspect ratio pinch takes top priority, then manual quality change, then HUD-hide resolution
-            val activeHudToast = when {
-                uiState.isFastForwarding2x -> null
-                !uiState.pinchAspectToast.isNullOrBlank() -> uiState.pinchAspectToast
-                !uiState.qualityIndicatorToast.isNullOrBlank() -> uiState.qualityIndicatorToast
-                !hudHideQualityToast.isNullOrBlank() -> hudHideQualityToast
-                else -> null
-            }
-
-            // Layer 7: Center Cluster
-            PlayerCenterCluster(
-                visible = showHud && !uiState.isScreenLocked,
-                isScrubbing = uiState.isScrubbing,
-                isPlaying = uiState.isPlaying,
-                isLoading = uiState.isLoading,
-                isBuffering = uiState.isBuffering,
-                seekIntervalSeconds = uiState.seekIntervalSeconds,
-                isLiveStream = uiState.isLiveStream,
-                hasNextEpisode = isMultiEpisode && uiState.hasNextEpisode,
-                onNextEpisode = { viewModel.playNextEpisode() },
-                onTogglePlayPause = { viewModel.togglePlayPause() },
-                onSeekRelative = { deltaMs -> viewModel.seekRelative(deltaMs) },
-                onTryAnotherSource = { viewModel.openSidePanel(PlayerSidePanelType.SOURCES) },
-                playPauseFocusRequester = playPauseFocusRequester,
-                isP2p = uiState.isP2pStream,
-                p2pPhaseLabel = uiState.p2pPhaseLabel,
-                p2pPeers = uiState.p2pPeers,
-                p2pSeeds = uiState.p2pSeeds,
-                p2pDownloadSpeed = uiState.p2pDownloadSpeed,
-                modifier = Modifier.align(Alignment.Center)
-            )
-
-            // Layer 7.5: Standalone Centered 56 dp Glass Buffering Spinner (Section 3.3)
-            // When controls are hidden and video is buffering/loading
-            if (!showHud && (uiState.isBuffering || uiState.isLoading) && !uiState.isScreenLocked) {
-                BufferingSpinner(
-                    isStartup = uiState.isLoading,
-                    onTryAnotherSource = { viewModel.openSidePanel(PlayerSidePanelType.SOURCES) },
-                    isP2p = uiState.isP2pStream,
-                    p2pPhaseLabel = uiState.p2pPhaseLabel,
-                    p2pPeers = uiState.p2pPeers,
-                    p2pSeeds = uiState.p2pSeeds,
-                    p2pDownloadSpeed = uiState.p2pDownloadSpeed,
-                    modifier = Modifier.align(Alignment.Center)
-                )
-            }
-
-            // Layer 8: Bottom Controls
-            PlayerBottomControls(
-                visible = showHud,
-                isScrubbing = uiState.isScrubbing,
-                currentPositionMs = uiState.currentPositionMs,
-                durationMs = uiState.durationMs,
-                bufferedPositionMs = uiState.bufferedPositionMs,
-                scrubPositionMs = uiState.scrubPositionMs,
-                playbackSpeed = uiState.playbackSpeed,
-                isTvSeries = isMultiEpisode,
-                isLiveStream = uiState.isLiveStream,
-                hasNextEpisode = uiState.hasNextEpisode,
-                mediaTitle = uiState.mediaTitle,
-                episodeTitle = uiState.episodeTitle,
-                seasonNumber = uiState.seasonNumber,
-                episodeNumber = uiState.episodeNumber,
-                serverName = uiState.selectedServer?.serverName,
-                logoUrl = uiState.logoUrl,
-                genres = uiState.genres,
-                rating = uiState.rating,
-                contentRating = uiState.contentRating,
-                showRemainingTime = showRemainingTime,
-                aspectRatioMode = uiState.aspectRatioMode,
-                selectedServer = uiState.selectedServer,
-                selectedQuality = uiState.selectedQuality,
-                availableServers = uiState.availableServers,
-                activeSidePanel = uiState.activeSidePanel,
-                sleepTimerRemainingSeconds = uiState.sleepTimerRemainingSeconds,
-                onToggleRemainingTime = { showRemainingTime = !showRemainingTime },
-                onScrubStart = { pos -> viewModel.onScrubStart(pos) },
-                onScrubProgress = { pos -> viewModel.onScrubProgress(pos) },
-                onScrubEnd = { pos -> viewModel.onScrubEnd(pos) },
-                onOpenEpisodes = {
-                    viewModel.closeSidePanel()
-                    viewModel.setEpisodeSelectorOpen(true)
-                },
-                onOpenSources = { viewModel.openSidePanel(PlayerSidePanelType.SOURCES) },
-                onSelectServer = { server -> viewModel.selectServer(server) },
-                onOpenSpeed = { viewModel.openSidePanel(PlayerSidePanelType.SPEED) },
-                onOpenAudioSubtitles = { viewModel.openSidePanel(PlayerSidePanelType.AUDIO) },
-                onOpenAudio = { viewModel.openSidePanel(PlayerSidePanelType.AUDIO) },
-                onOpenSubtitles = { viewModel.openSidePanel(PlayerSidePanelType.SUBTITLES) },
-                onOpenQuality = { viewModel.openSidePanel(PlayerSidePanelType.VIDEO_QUALITY) },
-                onEnterPip = {
-                    if (isPipSupported) {
-                        try {
-                            PipController.onRequestPip?.invoke() ?: (activity as? MainActivity)?.enterPipMode()
-                        } catch (_: Exception) {}
-                    }
-                },
-                onOpenCast = { showCastPickerSheet = true },
-                onOpenExternalPlayer = { showCastPickerSheet = true },
-                onCycleAspectRatio = { viewModel.cycleAspectRatio() },
-                onSelectAspectRatio = { mode -> viewModel.setAspectRatio(mode) },
-                onSelectSpeed = { speed -> viewModel.setPlaybackSpeed(speed) },
-                onLockScreen = { viewModel.setScreenLocked(true) },
-                onOpenSettings = { viewModel.openSidePanel(PlayerSidePanelType.SETTINGS) },
-                onNextEpisode = { viewModel.playNextEpisode() },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
-
-            // Layer 9.5: Unlock Button
-            PlayerUnlockCircle(
-                visible = uiState.isScreenLocked && showUnlockButton,
-                onUnlocked = {
-                    viewModel.setScreenLocked(false)
-                    showUnlockButton = false
-                },
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
-                    .padding(start = 24.dp)
-            )
-
-            // Layer 10: Top HUD Indicator (Aspect Ratio & Quality Badge)
-            PinchAspectBadge(
-                label = activeHudToast,
-                controlsVisible = showHud,
-                onDismissed = {
-                    hudHideQualityToast = null
-                    viewModel.dismissQualityIndicator()
-                    viewModel.dismissAspectToast()
-                },
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
-
-            // Layer 10.5: Series Episode Selector Dropdown Panel
-            if (isMultiEpisode) {
-                EpisodeSelectorPanel(
-                    isOpen = showHud && uiState.isEpisodeSelectorOpen,
-                    currentSeason = uiState.seasonNumber,
-                    currentEpisode = uiState.episodeNumber,
-                    selectedSeasonInPanel = uiState.selectedSeasonForSelector,
-                    availableSeasons = uiState.availableSeasons,
-                    episodes = uiState.availableEpisodes,
-                    playbackMap = uiState.episodePlaybackMap,
-                    isLoading = uiState.isEpisodesLoading,
-                    onSeasonSelect = { season -> viewModel.selectSeasonInSelector(season) },
-                    onEpisodeSelect = { ep -> viewModel.selectEpisode(ep) },
-                    onDismiss = { viewModel.setEpisodeSelectorOpen(false) },
-                    onInteraction = { viewModel.resetAutoHideTimer(8000L) },
-                    modifier = Modifier.fillMaxSize().zIndex(15f)
-                )
-            }
-
-            // Layer 11: Side Panel for Choices (Speed, Audio & Subtitles, Settings, Sleep Timer)
-            PlayerSidePanel(
-                activePanel = uiState.activeSidePanel,
-                playbackSpeed = uiState.playbackSpeed,
-                onSelectSpeed = { speed -> viewModel.setPlaybackSpeed(speed) },
-                audioTracks = uiState.availableAudioTracks,
-                selectedAudioTrack = uiState.selectedAudioTrack,
-                onSelectAudioTrack = { track -> viewModel.selectAudioTrack(track) },
-                dialogueBoostLevel = uiState.dialogueBoostLevel,
-                onSelectDialogueBoost = { boost -> viewModel.setDialogueBoostLevel(boost) },
-                isNightModeDrcEnabled = uiState.isNightModeDrcEnabled,
-                onToggleNightModeDrc = { enabled -> viewModel.setNightModeDrc(enabled) },
-                selectedSleepTimer = uiState.selectedSleepTimer,
-                sleepTimerRemainingSeconds = uiState.sleepTimerRemainingSeconds,
-                onSelectSleepTimer = { opt -> viewModel.setSleepTimer(opt) },
-                subtitles = uiState.availableSubtitles,
-                selectedSubtitle = uiState.selectedSubtitle,
-                onSelectSubtitle = { sub -> viewModel.selectSubtitle(sub) },
-                subtitleOffsetMs = uiState.subtitleOffsetMs,
-                onAdjustSubtitleOffset = { delta -> viewModel.adjustSubtitleOffset(delta) },
-                onResetSubtitleOffset = { viewModel.resetSubtitleOffset() },
-                isSearchingExternalSubtitles = uiState.isSearchingExternalSubtitles,
-                onSearchExternalSubtitles = { viewModel.searchExternalSubtitles() },
-                subtitleSizeSp = uiState.subtitleSizeSp,
-                subtitleColor = uiState.subtitleColor,
-                subtitleBackgroundEnabled = uiState.subtitleBackgroundEnabled,
-                subtitleOutline = uiState.subtitleOutline,
-                onApplySubtitlePreset = { preset -> viewModel.applySubtitlePreset(preset) },
-                isSearchingStreams = uiState.isSearchingStreams,
-                servers = uiState.availableServers,
-                selectedServer = uiState.selectedServer,
-                onSelectServer = { server ->
-                    viewModel.selectServer(server)
-                    viewModel.closeSidePanel()
-                },
-                qualities = uiState.availableQualities,
-                selectedQuality = uiState.selectedQuality,
-                onSelectQuality = { q -> viewModel.selectQuality(q) },
-                aspectRatioMode = uiState.aspectRatioMode,
-                onSelectAspectRatio = { ar -> viewModel.setAspectRatio(ar) },
-                onOpenSleepTimer = { viewModel.openSidePanel(PlayerSidePanelType.SLEEP_TIMER) },
-                isPipSupported = isPipSupported,
-                onEnterPip = {
-                    PipController.onRequestPip?.invoke() ?: (activity as? MainActivity)?.enterPipMode()
-                },
-                onLockScreen = { viewModel.setScreenLocked(true) },
-                seekIntervalSeconds = uiState.seekIntervalSeconds,
-                onSelectSeekInterval = { sec -> viewModel.setSeekInterval(sec) },
-                smartFailoverEnabled = uiState.smartFailoverEnabled,
-                onToggleSmartFailover = { enabled -> viewModel.setSmartFailoverEnabled(enabled) },
-                episodes = uiState.availableEpisodes,
-                availableSeasons = uiState.availableSeasons,
-                selectedSeason = uiState.selectedSeasonForSelector,
-                onSelectSeason = { season -> viewModel.selectSeasonInSelector(season) },
-                currentEpisodeNumber = uiState.episodeNumber,
-                onSelectEpisode = { ep ->
-                    viewModel.selectEpisode(ep)
-                    viewModel.closeSidePanel()
-                },
-                isEpisodesLoading = uiState.isEpisodesLoading,
-                playbackMap = uiState.episodePlaybackMap,
-                isTvSeries = isMultiEpisode,
-                onDismiss = { viewModel.closeSidePanel() },
-                onInteraction = { viewModel.resetAutoHideTimer() },
-                modifier = Modifier.zIndex(20f)
-            )
-
-            val controlsVisible = uiState.controlsVisible
-            val baseOverlayBottomPadding by animateDpAsState(
-                targetValue = if (controlsVisible) 176.dp else 36.dp,
-                animationSpec = spring(dampingRatio = 0.8f, stiffness = 400f),
-                label = "overlayBottomPadding"
-            )
-
-            // Layer 11.5: Up Next Episode Countdown Card
-            UpNextCountdownCard(
-                visible = uiState.showUpNextCard && !uiState.isLiveStream,
-                nextEpisode = uiState.upNextEpisode,
-                countdownSeconds = uiState.upNextCountdownSeconds,
-                onPlayNow = { viewModel.playUpNextNow() },
-                onDismiss = { viewModel.dismissUpNextCard() },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 20.dp, bottom = baseOverlayBottomPadding)
-                    .zIndex(18f)
-            )
-
-            // Layer 12: Transient Frosted Glass Resume Notice Snackbar
-            ResumeNoticeSnackbar(
-                resumeNotice = uiState.resumeNotice,
-                onStartOver = {
-                    viewModel.seekTo(0L)
-                    viewModel.dismissResumeNotice()
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 24.dp, bottom = baseOverlayBottomPadding)
-            )
-
-            // Layer 12.5: In-Player Automatic Failover Notification Pill
-            FailoverPill(
-                notice = if (!uiState.isFastForwarding2x) uiState.failoverNotice else null,
-                controlsVisible = showHud,
-                onDismiss = { viewModel.dismissFailoverNotice() },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .zIndex(19f)
-            )
-
-            // Layer 12.6: Pre-Play Quality Conflict Alert Dialog
-            uiState.qualityConflictNotice?.let { conflict ->
-                val reqMbps = (conflict.requiredBitrateBps / 1_000_000L).coerceAtLeast(1)
-                val estMbps = (conflict.estimatedBitrateBps / 1_000_000L).coerceAtLeast(1)
-                VelvetAlertDialog(
-                    onDismissRequest = { viewModel.dismissQualityConflictNotice() },
-                    title = "Bandwidth Warning",
-                    message = "Streaming in ${conflict.requestedQuality} requires ~$reqMbps Mbps, but your current network bandwidth is estimated at ~$estMbps Mbps. This may cause frequent buffering stalls.",
-                    confirmText = "Switch to ${conflict.recommendedQuality}",
-                    dismissText = "Continue Anyway",
-                    icon = Icons.Outlined.WifiOff,
-                    onConfirm = { viewModel.confirmSwitchToRecommendedQuality() },
-                    onDismiss = { viewModel.continueAnywayWithConflictQuality() }
-                )
-            }
-
-            // Layer 13: Toast Message
-            AnimatedVisibility(
-                visible = uiState.toastMessage != null,
-                enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { -it },
-                exit = fadeOut(tween(250)),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 70.dp)
-            ) {
-                uiState.toastMessage?.let { msg ->
-                    Box(
-                        modifier = Modifier
-                            .clip(ShapeFull)
-                            .background(SurfaceMid.copy(alpha = 0.85f))
-                            .border(HairlineWidth, Outline, ShapeFull)
-                            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8)
-                    ) {
-                        Text(
-                            text = msg,
-                            style = AppTypography.bodyMedium,
-                            color = TextPrimary
-                        )
-                    }
-                }
-            }
-
-            // Layer 13.5: Skip Intro / Skip Outro Floating Overlay (with 6s perimeter countdown)
-            val isOutro = uiState.showSkipOutro
-            val isIntroOrOutroVisible = (uiState.showSkipIntro || uiState.showSkipOutro) && !uiState.isScreenLocked && !uiState.isLiveStream
-            val skipAlignment = if (isOutro && uiState.showUpNextCard) Alignment.BottomStart else Alignment.BottomEnd
-
-            SkipIntroOverlay(
-                visible = isIntroOrOutroVisible,
-                isOutro = isOutro,
-                skipLabel = if (isOutro) "Skip Outro" else uiState.skipIntroLabel,
-                onSkip = {
-                    if (isOutro) viewModel.skipOutro() else viewModel.skipIntro()
-                },
-                onDismiss = { viewModel.dismissSkipIntro() },
-                modifier = Modifier
-                    .align(skipAlignment)
-                    .padding(
-                        start = if (skipAlignment == Alignment.BottomStart) 24.dp else 0.dp,
-                        end = if (skipAlignment == Alignment.BottomEnd) 24.dp else 0.dp,
-                        bottom = if (skipAlignment == Alignment.BottomEnd && uiState.showUpNextCard) {
-                            baseOverlayBottomPadding + 76.dp
-                        } else {
-                            baseOverlayBottomPadding
-                        }
-                    )
-                    .zIndex(18f)
-            )
-
-            // Layer 14: Cast & External Playback Picker Sheet
-            if (showCastPickerSheet) {
-                CastPickerSheet(
-                    streamSource = uiState.selectedServer?.streamSource,
-                    mediaTitle = uiState.mediaTitle,
-                    onDismiss = { showCastPickerSheet = false }
-                )
-            }
-                }
             }
         }
     }

@@ -85,19 +85,19 @@ class OnboardingScreenTest {
         composeTestRule.onNodeWithText("Continue").performClick()
         composeTestRule.waitForIdle()
 
-        // Step 3: Customize TV Studio with live Ambient Dark <-> Pure Black AMOLED toggle & Enter Euthopiar
+        // Step 3: Customize TV Studio with live Pure Black AMOLED <-> Ambient Dark toggle & Enter Euthopiar
         composeTestRule.onNodeWithText("Back").assertIsNotFocused()
-        composeTestRule.onNodeWithText("Dark").assertIsFocused()
+        composeTestRule.onNodeWithText("AMOLED").assertIsFocused()
         composeTestRule.onNodeWithText("Make it yours.").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Ambient Dark").assertIsDisplayed()
-
-        composeTestRule.onNodeWithText("AMOLED").assertIsDisplayed().performClick()
-        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Pure Black").assertIsDisplayed()
 
         composeTestRule.onNodeWithText("Dark").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Ambient Dark").assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("AMOLED").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Pure Black").assertIsDisplayed()
 
         composeTestRule.onNodeWithText("Balanced").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()

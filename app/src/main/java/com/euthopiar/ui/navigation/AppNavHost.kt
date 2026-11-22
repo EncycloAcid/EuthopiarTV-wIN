@@ -47,7 +47,6 @@ import com.euthopiar.ui.details.MediaDetailsScreen
 import com.euthopiar.ui.home.HomeScreen
 import com.euthopiar.ui.player.PlayerScreen
 import com.euthopiar.ui.search.SearchScreen
-import com.euthopiar.ui.walkthrough.SpotlightWalkthroughOverlay
 import com.euthopiar.ui.walkthrough.WalkthroughCoordinator
 import com.euthopiar.ui.components.AppSnackbarController
 import com.euthopiar.ui.components.AppSnackbarHost
@@ -405,8 +404,7 @@ fun AppNavHost(
             return@CompositionLocalProvider
         }
 
-        val showBottomNav = windowDimensions.isPhone && !isFullscreen
-        val showNavRail = !windowDimensions.isPhone && !isFullscreen
+        val showNavRail = !isFullscreen
 
         val currentAppVersion = remember(context) {
             com.euthopiar.data.update.AppUpdateManager.getInstance(context).getCurrentVersionName()
@@ -1204,17 +1202,11 @@ fun AppNavHost(
                     ) + fadeOut(animationSpec = tween(140))
                 }
             ) {
-                if (windowDimensions.isTV) {
-                    com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
-                        initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.PLAYBACK,
-                        isEmbeddedInTab = false,
-                        onBack = { navController.popBackStack() }
-                    )
-                } else {
-                    com.euthopiar.ui.settings.pages.PlaybackSettingsPage(
-                        onBack = { navController.popBackStack() }
-                    )
-                }
+                com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
+                    initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.PLAYBACK,
+                    isEmbeddedInTab = false,
+                    onBack = { navController.popBackStack() }
+                )
             }
 
             composable(
@@ -1252,17 +1244,11 @@ fun AppNavHost(
                     ) + fadeOut(animationSpec = tween(140))
                 }
             ) {
-                if (windowDimensions.isTV) {
-                    com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
-                        initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.APPEARANCE,
-                        isEmbeddedInTab = false,
-                        onBack = { navController.popBackStack() }
-                    )
-                } else {
-                    com.euthopiar.ui.settings.pages.AppearanceSettingsPage(
-                        onBack = { navController.popBackStack() }
-                    )
-                }
+                com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
+                    initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.APPEARANCE,
+                    isEmbeddedInTab = false,
+                    onBack = { navController.popBackStack() }
+                )
             }
 
             composable(
@@ -1300,17 +1286,11 @@ fun AppNavHost(
                     ) + fadeOut(animationSpec = tween(140))
                 }
             ) {
-                if (windowDimensions.isTV) {
-                    com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
-                        initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.INTEGRATIONS,
-                        isEmbeddedInTab = false,
-                        onBack = { navController.popBackStack() }
-                    )
-                } else {
-                    com.euthopiar.ui.settings.pages.IntegrationsSettingsPage(
-                        onBack = { navController.popBackStack() }
-                    )
-                }
+                com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
+                    initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.INTEGRATIONS,
+                    isEmbeddedInTab = false,
+                    onBack = { navController.popBackStack() }
+                )
             }
 
             composable(
@@ -1348,18 +1328,11 @@ fun AppNavHost(
                     ) + fadeOut(animationSpec = tween(140))
                 }
             ) {
-                if (windowDimensions.isTV) {
-                    com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
-                        initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.PLUGINS,
-                        isEmbeddedInTab = false,
-                        onBack = { navController.popBackStack() }
-                    )
-                } else {
-                    com.euthopiar.ui.settings.pages.PluginsSettingsPage(
-                        onBack = { navController.popBackStack() },
-                        onNavigateToRepo = { repoRoute -> navController.navigateSafely(repoRoute) }
-                    )
-                }
+                com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
+                    initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.PLUGINS,
+                    isEmbeddedInTab = false,
+                    onBack = { navController.popBackStack() }
+                )
             }
 
             composable(
@@ -1408,25 +1381,18 @@ fun AppNavHost(
                 } catch (_: Exception) {
                     encodedUrl
                 }
-                if (windowDimensions.isTV) {
-                    val pluginViewModel: com.euthopiar.ui.settings.PluginManagerViewModel =
-                        androidx.lifecycle.viewmodel.compose.viewModel()
-                    com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
-                        initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.PLUGINS,
-                        isEmbeddedInTab = false,
-                        onBack = { navController.popBackStack() }
-                    )
-                    com.euthopiar.ui.settings.tv.TvRepoPluginsOverlay(
-                        repoUrl = decodedUrl,
-                        viewModel = pluginViewModel,
-                        onDismiss = { navController.popBackStack() }
-                    )
-                } else {
-                    com.euthopiar.ui.settings.pages.RepoPluginsScreen(
-                        repoUrl = decodedUrl,
-                        onBack = { navController.popBackStack() }
-                    )
-                }
+                val pluginViewModel: com.euthopiar.ui.settings.PluginManagerViewModel =
+                    androidx.lifecycle.viewmodel.compose.viewModel()
+                com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
+                    initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.PLUGINS,
+                    isEmbeddedInTab = false,
+                    onBack = { navController.popBackStack() }
+                )
+                com.euthopiar.ui.settings.tv.TvRepoPluginsOverlay(
+                    repoUrl = decodedUrl,
+                    viewModel = pluginViewModel,
+                    onDismiss = { navController.popBackStack() }
+                )
             }
 
             composable(
@@ -1498,17 +1464,11 @@ fun AppNavHost(
                     ) + fadeOut(animationSpec = tween(140))
                 }
             ) {
-                if (windowDimensions.isTV) {
-                    com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
-                        initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.STORAGE,
-                        isEmbeddedInTab = false,
-                        onBack = { navController.popBackStack() }
-                    )
-                } else {
-                    com.euthopiar.ui.settings.pages.StorageSettingsPage(
-                        onBack = { navController.popBackStack() }
-                    )
-                }
+                com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
+                    initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.STORAGE,
+                    isEmbeddedInTab = false,
+                    onBack = { navController.popBackStack() }
+                )
             }
 
             composable(
@@ -1546,25 +1506,11 @@ fun AppNavHost(
                     ) + fadeOut(animationSpec = tween(140))
                 }
             ) {
-                if (windowDimensions.isTV) {
-                    com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
-                        initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.UPDATES,
-                        isEmbeddedInTab = false,
-                        onBack = { navController.popBackStack() }
-                    )
-                } else {
-                    com.euthopiar.ui.settings.pages.UpdateSettingsPage(
-                        onBack = { navController.popBackStack() },
-                        onNavigateHome = {
-                            navController.navigate("home") {
-                                popUpTo(navController.graph.startDestinationId) {
-                                    inclusive = false
-                                }
-                                launchSingleTop = true
-                            }
-                        }
-                    )
-                }
+                com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
+                    initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.UPDATES,
+                    isEmbeddedInTab = false,
+                    onBack = { navController.popBackStack() }
+                )
             }
 
             composable(
@@ -1602,18 +1548,11 @@ fun AppNavHost(
                     ) + fadeOut(animationSpec = tween(140))
                 }
             ) {
-                if (windowDimensions.isTV) {
-                    com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
-                        initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.ABOUT,
-                        isEmbeddedInTab = false,
-                        onBack = { navController.popBackStack() }
-                    )
-                } else {
-                    com.euthopiar.ui.settings.pages.AboutSettingsPage(
-                        onBack = { navController.popBackStack() },
-                        onNavigateToUpdates = { navController.navigateSafely("settings/updates") }
-                    )
-                }
+                com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
+                    initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.ABOUT,
+                    isEmbeddedInTab = false,
+                    onBack = { navController.popBackStack() }
+                )
             }
 
             composable(
@@ -1683,17 +1622,11 @@ fun AppNavHost(
                     }
                 }
             ) {
-                if (windowDimensions.isTV) {
-                    com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
-                        initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.PLUGINS,
-                        isEmbeddedInTab = false,
-                        onBack = { navController.popBackStack() }
-                    )
-                } else {
-                    com.euthopiar.ui.settings.PluginManagerScreen(
-                        onBack = { navController.popBackStack() }
-                    )
-                }
+                com.euthopiar.ui.settings.tv.TvSettingsMasterDetailScreen(
+                    initialCategory = com.euthopiar.ui.settings.tv.TvSettingsCategory.PLUGINS,
+                    isEmbeddedInTab = false,
+                    onBack = { navController.popBackStack() }
+                )
             }
         }
                 }
@@ -1736,49 +1669,10 @@ fun AppNavHost(
                 )
             }
 
-            if (showBottomNav) {
-                FloatingNavbar(
-                    currentRoute = currentRoute,
-                    style = navbarStyle,
-                    onTabSelected = { tab ->
-                        if (tab == NavTab.HOME) {
-                            tvContentFocusMemory?.markPendingRestore(NavTab.HOME.route)
-                            navController.popBackStack(NavTab.HOME.route, inclusive = false)
-                        } else {
-                            navController.navigate(tab.route) {
-                                popUpTo(navController.graph.startDestinationId) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        }
-                    },
-                    onTabReselected = { tab ->
-                        val currentDest = navController.currentDestination?.route
-                        if (currentDest != null && currentDest != tab.route) {
-                            if (tab == NavTab.HOME) {
-                                tvContentFocusMemory?.markPendingRestore(NavTab.HOME.route)
-                            }
-                            navController.popBackStack(tab.route, inclusive = false)
-                        } else {
-                            coroutineScope.launch {
-                                tabReselectionEvents.emit(tab)
-                            }
-                        }
-                    },
-                    isVisible = navbarVisible.value,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
-            }
-
-            val targetSnackbarPadding = if (showBottomNav && navbarVisible.value) 94.dp else Dimens.spacing16
             val snackbarBottomPadding by animateDpAsState(
-                targetValue = targetSnackbarPadding,
+                targetValue = Dimens.spacing16,
                 animationSpec = if (reduceMotion) {
                     snap()
-                } else if (targetSnackbarPadding > Dimens.spacing16) {
-                    tween(durationMillis = 220, easing = AppleDecelCurve)
                 } else {
                     tween(durationMillis = 140, easing = HudExitEasing)
                 },
@@ -1788,13 +1682,6 @@ fun AppNavHost(
                 hostState = snackbarHostState,
                 bottomPadding = snackbarBottomPadding
             )
-
-            if (!windowDimensions.isTV) {
-                SpotlightWalkthroughOverlay(
-                    coordinator = WalkthroughCoordinator.instance,
-                    hazeState = navbarHazeState
-                )
-            }
         }
     }
 }

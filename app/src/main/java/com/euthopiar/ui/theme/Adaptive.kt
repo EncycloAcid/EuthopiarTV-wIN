@@ -39,31 +39,15 @@ data class WindowDimensions(
 @Composable
 fun rememberWindowDimensions(): WindowDimensions {
     val configuration = LocalConfiguration.current
-    val context = LocalContext.current
     val widthDp = configuration.screenWidthDp.dp
     val heightDp = configuration.screenHeightDp.dp
-    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-
-    val isTvUiMode = (configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
-    val isTV = remember(context, isTvUiMode) {
-        val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
-        val isLeanback = context.packageManager.hasSystemFeature("android.software.leanback")
-        val isTvMode = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
-        isLeanback || isTvMode || isTvUiMode
-    }
-
-    val widthClass = when {
-        widthDp < 600.dp -> WindowWidthClass.Compact
-        widthDp < 840.dp -> WindowWidthClass.Medium
-        else -> WindowWidthClass.Expanded
-    }
 
     return WindowDimensions(
-        widthClass = widthClass,
+        widthClass = WindowWidthClass.Expanded,
         widthDp = widthDp,
         heightDp = heightDp,
-        isLandscape = isLandscape,
-        isTV = isTV
+        isLandscape = true,
+        isTV = true
     )
 }
 

@@ -1,3 +1,20 @@
+# Euthopiar TV v0.4.4-Beta (Build 13)
+
+A focused stability, performance, and navigation polish update for **Android TV, Google TV, and Fire TV**.
+
+### What's New & Fixed
+
+- **AMOLED Pure Black Default & Automatic Update Switch**: AMOLED Pure Black (`#000000`) is now the default appearance on Euthopiar TV — including for existing installs updating from earlier versions — delivering snappier UI responsiveness and lower lag across Android TV boxes and sticks. You can still switch back to Ambient Dark anytime in **Settings → Appearance**.
+- **Search Top-Result Scroll Fix**: Fixed a D-Pad navigation bug where scrolling down into **More Results** and pressing Up back to **Best Match** left the top match card clipped or off-screen. Returning to the top result now scrolls smoothly back into full view.
+- **Picture-in-Picture (PiP) Disabled**: Completely removed Picture-in-Picture mode and background PiP prompts so video playback behaves cleanly on TV.
+- **TV-Only App Cleanup**: Removed leftover phone and tablet layouts for a leaner, dedicated 10-foot experience.
+
+### Upgrade & Install
+
+1. Download **`Euthopiar-TV-v0.4.4-Beta.apk`** below (or update directly in **TV Settings → Updates**).
+2. Install over your existing Euthopiar TV installation — your profiles, watch history, plugins, and addons remain intact.
+---
+
 # 📺 Euthopiar TV `v0.4.3-Beta` — Zero-Lag 10-Foot UI, Instant Startup & Disk Cache Overhaul
 
 > **Dedicated Android TV, Google TV & Fire TV Edition (`v0.4.3-Beta` · Build `12`)**  

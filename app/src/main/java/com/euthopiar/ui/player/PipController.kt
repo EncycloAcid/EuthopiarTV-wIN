@@ -12,7 +12,7 @@ object PipController {
     private val _isInPipMode = MutableStateFlow(false)
     val isInPipMode: StateFlow<Boolean> = _isInPipMode.asStateFlow()
 
-    private val _isPipSupported = MutableStateFlow(true)
+    private val _isPipSupported = MutableStateFlow(false)
     val isPipSupported: StateFlow<Boolean> = _isPipSupported.asStateFlow()
 
     var onTogglePlayPause: (() -> Unit)? = null
@@ -27,13 +27,13 @@ object PipController {
         _isInPipMode.value = inPip
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun setPipSupported(supported: Boolean) {
-        _isPipSupported.value = supported
+        // PiP is permanently disabled on Euthopiar Android TV.
+        _isPipSupported.value = false
     }
 
-    fun requestPip() {
-        onRequestPip?.invoke()
-    }
+    fun requestPip() = Unit
 
     fun clearCallbacks() {
         onTogglePlayPause = null

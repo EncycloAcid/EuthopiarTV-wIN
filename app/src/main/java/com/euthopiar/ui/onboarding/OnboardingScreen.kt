@@ -318,9 +318,6 @@ fun OnboardingScreen(
                     isUnsupported -> "Google Sign-In isn't available on this device. Continue as Guest and sign in later in Settings."
                     else -> rawMessage.ifBlank { "Google Sign-In couldn't complete right now. Continue as Guest." }
                 }
-                if (!useTvLayout && !isCancelled && rawMessage.isNotBlank()) {
-                    Toast.makeText(context, rawMessage, Toast.LENGTH_SHORT).show()
-                }
             }
         }
     }
@@ -357,13 +354,7 @@ fun OnboardingScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(
-                    if (useTvLayout) {
-                        Modifier.onboardingTvBackground(isAmoled = isAmoledActive)
-                    } else {
-                        Modifier.onboardingBackground(isAmoled = isAmoledActive)
-                    }
-                )
+                .onboardingTvBackground(isAmoled = isAmoledActive)
                 .hazeSource(state = hazeState),
         )
         Column(
@@ -371,7 +362,7 @@ fun OnboardingScreen(
                 .fillMaxSize()
                 .statusBarsPadding(),
         ) {
-            if (useTvLayout) {
+            run {
                 val tvHeaderBackFocus = remember { FocusRequester() }
                 val tvProfileEntryFocus = remember { FocusRequester() }
                 val tvCustomizeEntryFocus = remember { FocusRequester() }
@@ -500,146 +491,6 @@ fun OnboardingScreen(
                             entryFocusRequester = tvCustomizeEntryFocus,
                             headerBackFocus = tvHeaderBackFocus,
                             onUpdateBackReturnFocus = { tvBackReturnFocus = it },
-                        )
-                    }
-                }
-            } else {
-                // SHARED SCAFFOLD TOP: Progress Bar (8 dp below inset, 14 dp above top row)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 14.dp)
-                        .padding(horizontal = 20.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(modifier = Modifier.widthIn(max = 480.dp)) {
-                        OnboardingProgressBar(
-                            currentStep = currentPage + 1,
-                            totalSteps = 3,
-                        )
-                    }
-                }
-
-                // SHARED SCAFFOLD TOP: Top Row (40 dp tall: Back circle & Skip chip)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(modifier = Modifier.widthIn(max = 480.dp)) {
-                        OnboardingTopRow(
-                            showBackButton = currentPage > 0,
-                            onBack = {
-                                executeDebounced {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    navigateToPage(currentPage - 1)
-                                }
-                            },
-                            onSkip = {
-                                executeDebounced {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    finishOnboarding()
-                                }
-                            },
-                            hazeState = hazeState,
-                            isAmoled = isAmoledActive,
-                        )
-                    }
-                }
-
-                // PAGE CONTENT WITH SLIDE & FADE TRANSITION
-                AnimatedContent(
-                    targetState = currentPage,
-                    transitionSpec = {
-                        if (reduceMotion) {
-                            fadeIn(animationSpec = tween(120)) togetherWith fadeOut(animationSpec = tween(100))
-                        } else {
-                            if (movingForward) {
-                                (fadeIn(animationSpec = tween(320, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f))) +
-                                    slideInHorizontally(animationSpec = EuthopiarMotionTokens.SpringSpatial) { it / 2 })
-                                    .togetherWith(
-                                        fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
-                                            slideOutHorizontally(animationSpec = EuthopiarMotionTokens.SpringSpatial) { -it / 3 }
-                                    )
-                            } else {
-                                (fadeIn(animationSpec = tween(320, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f))) +
-                                    slideInHorizontally(animationSpec = EuthopiarMotionTokens.SpringSpatial) { -it / 2 })
-                                    .togetherWith(
-                                        fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
-                                            slideOutHorizontally(animationSpec = EuthopiarMotionTokens.SpringSpatial) { it / 3 }
-                                    )
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    label = "onboardingPageTransition",
-                ) { targetPage ->
-                    when (targetPage) {
-                        0 -> OnboardingPage1Welcome(
-                            isActive = currentPage == 0,
-                            topRowPosters = postersState.topRowPosters,
-                            bottomRowPosters = postersState.bottomRowPosters,
-                            isLoading = postersState.isLoading,
-                            isSigningIn = isSigningInWithGoogle,
-                            onGoogleSignIn = ::launchGoogleSignIn,
-                            onGetStarted = {
-                                executeDebounced {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    navigateToPage(1)
-                                }
-                            },
-                        )
-
-                        1 -> OnboardingPage2Profile(
-                            profileName = profileName,
-                            onProfileNameChange = { profileName = it },
-                            avatarId = profileAvatarId,
-                            onAvatarIdChange = { profileAvatarId = it },
-                            role = profileRole,
-                            onRoleChange = { profileRole = it },
-                            isKids = isKidsProfile,
-                            onKidsChange = { isKidsProfile = it },
-                            pinHash = profilePinHash,
-                            plainPin = profilePlainPin,
-                            onPinChange = { hash, plain ->
-                                profilePinHash = hash
-                                profilePlainPin = plain
-                            },
-                            onContinue = {
-                                executeDebounced {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    navigateToPage(2)
-                                }
-                            },
-                            hazeState = hazeState,
-                            isAmoled = isAmoledActive,
-                        )
-
-                        2 -> OnboardingPage3Customize(
-                            selectedCardScale = selectedCardScale,
-                            onCardScaleChanged = { selectedCardScale = it },
-                            isAmoled = isAmoledActive,
-                            onAmoledChanged = { enabled ->
-                                isAmoledActive = enabled
-                                coroutineScope.launch {
-                                    preferencesRepository.setAmoledMode(enabled)
-                                }
-                            },
-                            selectedRegionPreset = selectedRegionPreset,
-                            onRegionPresetChanged = { selectedRegionPreset = it },
-                            isSubmitting = isSubmitting,
-                            previewItems = postersState.previewPosters,
-                            isLoadingPosters = postersState.isLoading,
-                            onEnterSanctuary = {
-                                executeDebounced {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    finishOnboarding()
-                                }
-                            },
-                            hazeState = hazeState,
                         )
                     }
                 }

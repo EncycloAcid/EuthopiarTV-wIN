@@ -1155,7 +1155,7 @@ class PreferencesRepository private constructor(private val context: Context) {
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
         .map { preferences ->
-            preferences[PreferencesKeys.AMOLED_MODE] ?: false
+            preferences[PreferencesKeys.AMOLED_MODE] ?: true
         }
         .distinctUntilChanged()
 
