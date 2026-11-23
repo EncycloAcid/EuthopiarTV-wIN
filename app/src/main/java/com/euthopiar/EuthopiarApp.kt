@@ -11,12 +11,15 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.bitmapConfig
 import coil3.request.crossfade
+import coil3.request.transitionFactory
 import coil3.size.Precision
+import coil3.transition.Transition
 import com.euthopiar.app.plugin.PluginRepositoryService
 import com.euthopiar.core.network.DohDns
 import com.euthopiar.core.registry.PluginRegistry
 import com.euthopiar.core.util.AppSessionManager
 import com.euthopiar.data.preferences.PreferencesRepository
+import com.euthopiar.ui.util.NetworkOnlyCrossfadeFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -232,7 +235,7 @@ class EuthopiarApp : Application(), SingletonImageLoader.Factory {
             }
             .bitmapConfig(Bitmap.Config.HARDWARE)
             .precision(Precision.INEXACT)
-            .crossfade(220)
+            .transitionFactory(NetworkOnlyCrossfadeFactory(180))
             .build()
     }
 

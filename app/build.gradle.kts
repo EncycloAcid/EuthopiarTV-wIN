@@ -6,6 +6,11 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+composeCompiler {
+    reportsDestination = layout.buildDirectory.dir("compose_compiler")
+    metricsDestination = layout.buildDirectory.dir("compose_compiler")
+}
+
 android {
     namespace = "com.euthopiar"
     compileSdk = 36
@@ -14,8 +19,8 @@ android {
         applicationId = "com.euthopiar"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.4.4-Beta"
+        versionCode = 17
+        versionName = "0.4.8-Beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

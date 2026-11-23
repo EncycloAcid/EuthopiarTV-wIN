@@ -68,7 +68,7 @@ object GlassDefaults {
     val BlurRadius: Dp = 24.dp
     const val TintAlpha: Float = 0.08f
     val TintColor: Color = Color.White.copy(alpha = TintAlpha)
-    const val NoiseFactor: Float = 0.015f
+    const val NoiseFactor: Float = 0f
 
     val BorderBrush: Brush = Brush.verticalGradient(
         listOf(

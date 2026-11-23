@@ -237,6 +237,14 @@ fun TopTenRow(
         androidx.compose.foundation.lazy.LazyListState()
     }
 
+    val showLeftFeather by androidx.compose.runtime.remember(topTenRowState) {
+        androidx.compose.runtime.derivedStateOf {
+            topTenRowState.firstVisibleItemIndex > 0 || topTenRowState.firstVisibleItemScrollOffset > 0
+        }
+    }
+    val isAmoled = LocalAmoledMode.current
+    val edgeFadeColor = if (isAmoled) Color.Black else Background
+
     val focusMemory = LocalTvContentFocusMemory.current
     val focusRoute = LocalTvContentFocusRoute.current ?: focusMemory?.activeRoute
     val pendingRestoreVersion = if (isTv && focusMemory != null && focusRoute != null) {
@@ -292,7 +300,7 @@ fun TopTenRow(
                 .fillMaxWidth()
                 .focusRestorer()
                 .focusGroup()
-                .tvHorizontalLeftFeatherFade(enabled = isTv, fadeColor = null)
+                .tvHorizontalLeftFeatherFade(enabled = isTv && showLeftFeather, fadeColor = if (isTv) null else edgeFadeColor)
         ) {
             itemsIndexed(
                 items = topItems,

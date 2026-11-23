@@ -149,6 +149,14 @@ fun ContinueWatchingRow(
         androidx.compose.foundation.lazy.LazyListState()
     }
 
+    val showLeftFeather by androidx.compose.runtime.remember(continueWatchingState) {
+        androidx.compose.runtime.derivedStateOf {
+            continueWatchingState.firstVisibleItemIndex > 0 || continueWatchingState.firstVisibleItemScrollOffset > 0
+        }
+    }
+    val isAmoled = LocalAmoledMode.current
+    val edgeFadeColor = if (isAmoled) Color.Black else Background
+
     val pendingRestoreVersion = if (isTv && focusMemory != null && focusRoute != null) {
         focusMemory.pendingRestoreVersion(focusRoute)
     } else {
@@ -207,7 +215,7 @@ fun ContinueWatchingRow(
                 .fillMaxWidth()
                 .focusRestorer()
                 .focusGroup()
-                .tvHorizontalLeftFeatherFade(enabled = isTv, fadeColor = null)
+                .tvHorizontalLeftFeatherFade(enabled = isTv && showLeftFeather, fadeColor = if (isTv) null else edgeFadeColor)
         ) {
             items(
                 items = items,

@@ -366,14 +366,18 @@ fun HomeScreen(
     val isFallbackCategoryBarVisible = (uiState as? HomeUiState.Success)?.let {
         it.availableTabs.size > 1 && it.heroItems.isEmpty()
     } == true
-    val isHomeHazeActive = !windowDimensions.isTV ||
-        isFallbackCategoryBarVisible ||
-        isUpdateBannerVisible ||
-        quickActionItem != null ||
+    val isHomeModalActive = quickActionItem != null ||
         addToPlaylistMedia != null ||
         watchlistSheetMedia != null ||
         showUpdateDialog ||
         showDonationDialog
+    val isHomeHazeActive = if (windowDimensions.isTV) {
+        isHomeModalActive
+    } else {
+        isFallbackCategoryBarVisible ||
+        isUpdateBannerVisible ||
+        isHomeModalActive
+    }
 
     val isAmoled = LocalAmoledMode.current
     val heroMoodColorState = rememberHeroMoodGlassColorState(label = "homeAmbientCanvasMood")

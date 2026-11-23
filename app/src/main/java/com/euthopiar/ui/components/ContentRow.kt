@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRestorer
@@ -64,12 +65,34 @@ fun ContentRow(
         )
     }
 
-    val rowListState = androidx.compose.runtime.saveable.rememberSaveable(
-        row.title,
-        saver = androidx.compose.foundation.lazy.LazyListState.Saver
-    ) {
-        androidx.compose.foundation.lazy.LazyListState()
+    val rowListState = androidx.compose.runtime.remember(row.title) {
+        val (savedIndex, savedOffset) = TvRowScrollPositionStore.get(row.title)
+        androidx.compose.foundation.lazy.LazyListState(
+            firstVisibleItemIndex = savedIndex,
+            firstVisibleItemScrollOffset = savedOffset
+        )
     }
+
+    androidx.compose.runtime.DisposableEffect(row.title, rowListState) {
+        onDispose {
+            TvRowScrollPositionStore.save(
+                key = row.title,
+                index = rowListState.firstVisibleItemIndex,
+                offset = rowListState.firstVisibleItemScrollOffset,
+            )
+        }
+    }
+
+    val isRowScrolling = androidx.compose.runtime.remember(rowListState) {
+        androidx.compose.runtime.derivedStateOf { rowListState.isScrollInProgress }
+    }
+    val showLeftFeather by androidx.compose.runtime.remember(rowListState) {
+        androidx.compose.runtime.derivedStateOf {
+            rowListState.firstVisibleItemIndex > 0 || rowListState.firstVisibleItemScrollOffset > 0
+        }
+    }
+    val isAmoled = LocalAmoledMode.current
+    val edgeFadeColor = if (isAmoled) Color.Black else Background
 
     val focusMemory = LocalTvContentFocusMemory.current
     val focusRoute = LocalTvContentFocusRoute.current ?: focusMemory?.activeRoute
@@ -96,7 +119,8 @@ fun ContentRow(
         LocalTvFocusRowScope provides TvFocusRowScope(
             rowKey = rowFocusKey,
             lazyItemKey = lazyItemKey
-        )
+        ),
+        LocalTvRailScrolling provides isRowScrolling
     ) {
     Column(
         modifier = modifier
@@ -127,7 +151,7 @@ fun ContentRow(
                 .fillMaxWidth()
                 .focusRestorer()
                 .focusGroup()
-                .tvHorizontalLeftFeatherFade(enabled = isTv, fadeColor = null)
+                .tvHorizontalLeftFeatherFade(enabled = isTv && showLeftFeather, fadeColor = if (isTv) null else edgeFadeColor)
         ) {
             itemsIndexed(
                 items = row.items,

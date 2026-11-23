@@ -1,9 +1,12 @@
 package com.euthopiar.ui.components
 
 import android.graphics.Bitmap
+import android.util.LruCache
 import android.view.KeyEvent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.TargetBasedAnimation
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -45,13 +48,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,10 +71,17 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -72,6 +89,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -86,7 +104,11 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -116,9 +138,18 @@ import com.euthopiar.ui.theme.TextSecondary
 import com.euthopiar.ui.theme.rememberHeroMoodGlassColor
 import com.euthopiar.ui.util.TrimTransparentTransformation
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -146,7 +177,18 @@ data class TvCardMediaEnrichment(
     val year: Int? = null
 )
 
-private val tvEnrichmentSemaphore = Semaphore(permits = 4)
+val LocalTvRailScrolling = staticCompositionLocalOf<State<Boolean>> { mutableStateOf(false) }
+
+@Stable
+object TvRowScrollPositionStore {
+    private val positions = HashMap<String, Pair<Int, Int>>(64)
+    fun get(key: String): Pair<Int, Int> = synchronized(positions) { positions[key] ?: (0 to 0) }
+    fun save(key: String, index: Int, offset: Int) {
+        synchronized(positions) { positions[key] = index to offset }
+    }
+}
+
+private val tvEnrichmentSemaphore = Semaphore(permits = 2)
 
 private val tvCardEnrichmentCache: MutableMap<String, TvCardMediaEnrichment> =
     Collections.synchronizedMap(
@@ -301,6 +343,40 @@ private suspend fun resolveAndCacheTvCardEnrichment(
     }
 }
 
+object TvCardEnrichmentCoordinator {
+    // 2 permits on low-end TV devices to avoid TMDB network saturation and thread starvation
+    private val semaphore = Semaphore(permits = 2)
+    private val inFlight = ConcurrentHashMap<String, Deferred<TvCardMediaEnrichment>>()
+    private val networkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    suspend fun resolve(
+        item: MediaItem,
+        cleanTitle: String,
+        isTv: Boolean,
+        cacheKey: String,
+        seed: TvCardMediaEnrichment,
+    ): TvCardMediaEnrichment {
+        // 1. Fast cache hit (zero semaphore wait)
+        tvCardEnrichmentCache[cacheKey]?.let { return it }
+
+        // 2. Deduplicate concurrent lookups across rails
+        val deferred = inFlight.computeIfAbsent(cacheKey) {
+            networkScope.async {
+                try {
+                    semaphore.withPermit {
+                        // 3. Double-checked cache read after acquiring permit
+                        tvCardEnrichmentCache[cacheKey]?.let { return@withPermit it }
+                        resolveAndCacheTvCardEnrichment(item, cleanTitle, isTv, cacheKey, seed)
+                    }
+                } finally {
+                    inFlight.remove(cacheKey)
+                }
+            }
+        }
+        return deferred.await()
+    }
+}
+
 /**
  * Pre-warms TMDB metadata and ClearLogo caches off the scroll path so visible TV rails arrive warm.
  */
@@ -313,7 +389,7 @@ suspend fun prewarmTvCardEnrichment(item: MediaItem): TvCardMediaEnrichment {
         tvCardEnrichmentCache.putIfAbsent(cacheKey, current)
         return current
     }
-    return resolveAndCacheTvCardEnrichment(
+    return TvCardEnrichmentCoordinator.resolve(
         item = item,
         cleanTitle = cleanTitle,
         isTv = isTv,
@@ -325,6 +401,7 @@ suspend fun prewarmTvCardEnrichment(item: MediaItem): TvCardMediaEnrichment {
 @Composable
 fun rememberTvCardMediaEnrichment(
     item: MediaItem,
+    isFocused: Boolean = false,
     enabled: Boolean = true
 ): TvCardMediaEnrichment {
     val cleanTitle = remember(item.title) { sanitizeTitle(item.title) }
@@ -338,18 +415,28 @@ fun rememberTvCardMediaEnrichment(
     }
 
     var enrichment by remember(cacheKey) { mutableStateOf(initialEnrichment) }
+    val isScrollingState = LocalTvRailScrolling.current
 
-    LaunchedEffect(cacheKey, enabled) {
-        if (!enabled || !enrichment.needsNetworkResolution()) return@LaunchedEffect
-        // Defer briefly during rapid rail scrolling so transient off-screen cards cancel before hitting network.
-        delay(90L)
-        enrichment = resolveAndCacheTvCardEnrichment(
-            item = item,
-            cleanTitle = cleanTitle,
-            isTv = isTv,
-            cacheKey = cacheKey,
-            seed = enrichment
-        )
+    val needsNetwork = enabled && enrichment.needsNetworkResolution()
+    if (needsNetwork) {
+        LaunchedEffect(cacheKey, isFocused) {
+            if (isFocused) {
+                // Priority 0: Focused card settles quickly
+                delay(110L)
+            } else {
+                // Priority 1: Unfocused cards wait until rail scrolling stops
+                snapshotFlow { isScrollingState.value }.first { !it }
+                delay(200L)
+                if (isScrollingState.value) return@LaunchedEffect
+            }
+            enrichment = TvCardEnrichmentCoordinator.resolve(
+                item = item,
+                cleanTitle = cleanTitle,
+                isTv = isTv,
+                cacheKey = cacheKey,
+                seed = enrichment
+            )
+        }
     }
 
     return enrichment
@@ -546,6 +633,372 @@ fun TvCardTopFlushNotchBadge(
 }
 
 /**
+ * Zero-recomposition overlay layout placing metadata and ClearLogo on the RenderThread
+ * via placeWithLayer, completely eliminating onSizeChanged measurement passes.
+ */
+@Composable
+fun TvCardOverlayLayout(
+    cardHeightPx: Float,
+    notchSafeTopPx: Float,
+    restingBottomPadPx: Float,
+    logoGapPx: Float,
+    fallbackLiftPx: Float,
+    metadataRisePx: Float,
+    focusProgressProvider: () -> Float,
+    modifier: Modifier = Modifier,
+    metadataContent: @Composable () -> Unit,
+    logoContent: @Composable () -> Unit,
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            metadataContent()
+            logoContent()
+        }
+    ) { measurables, constraints ->
+        val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val metadataConstraints = looseConstraints.copy(minWidth = constraints.maxWidth)
+        val metadataPlaceable = if (measurables.isNotEmpty()) measurables[0].measure(metadataConstraints) else null
+        val logoPlaceable = if (measurables.size > 1) measurables[1].measure(looseConstraints) else null
+
+        val metaH = metadataPlaceable?.height ?: 0
+        val logoH = logoPlaceable?.height ?: 0
+        val effectiveMetaPx = if (metaH > 0) metaH + logoGapPx else fallbackLiftPx
+        val maxAllowedLiftPx = (cardHeightPx - notchSafeTopPx - logoH - restingBottomPadPx).coerceAtLeast(0f)
+        val liftPx = minOf(effectiveMetaPx, maxAllowedLiftPx)
+
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            metadataPlaceable?.placeWithLayer(
+                x = 0,
+                y = constraints.maxHeight - metaH
+            ) {
+                val progress = focusProgressProvider()
+                val logoLiftProgress = (progress / 0.45f).coerceIn(0f, 1f)
+                alpha = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                translationY = (1f - logoLiftProgress) * metadataRisePx
+            }
+            logoPlaceable?.placeWithLayer(
+                x = 0,
+                y = constraints.maxHeight - logoH
+            ) {
+                val logoLiftProgress = (focusProgressProvider() / 0.45f).coerceIn(0f, 1f)
+                translationY = -liftPx * logoLiftProgress
+            }
+        }
+    }
+}
+
+/**
+ * Single frame-driven motion controller consolidating 4 separate animateFloatAsState animations
+ * into 1 withFrameNanos loop with zero coroutine allocations when unfocused.
+ */
+@Stable
+class TvCardMotionState(
+    initialFocused: Boolean = false,
+    initialPressed: Boolean = false,
+    focusedScale: Float = 1.085f,
+) {
+    var scale by mutableFloatStateOf(
+        when {
+            initialPressed -> 0.965f
+            initialFocused -> focusedScale
+            else -> 1f
+        }
+    )
+        private set
+
+    var focusProgress by mutableFloatStateOf(if (initialFocused) 1f else 0f)
+        private set
+
+    var underlineAlpha by mutableFloatStateOf(if (initialFocused) 1f else 0f)
+        private set
+
+    var underlineExpand by mutableFloatStateOf(if (initialFocused) 1f else 0.16f)
+        private set
+
+    private var lastFocused = initialFocused
+    private var lastPressed = initialPressed
+    private var lastFocusedScale = focusedScale
+    private var scaleVelocity = 0f
+    private var underlineExpandVelocity = 0f
+    private var animJob: Job? = null
+
+    fun sync(
+        isFocused: Boolean,
+        isPressed: Boolean,
+        focusedScale: Float,
+        reduceMotion: Boolean,
+        scope: CoroutineScope,
+    ) {
+        if (isFocused == lastFocused && isPressed == lastPressed && focusedScale == lastFocusedScale) {
+            return
+        }
+        lastFocused = isFocused
+        lastPressed = isPressed
+        lastFocusedScale = focusedScale
+
+        animJob?.cancel()
+
+        val targetScale = when {
+            isPressed -> 0.965f
+            isFocused -> focusedScale
+            else -> 1f
+        }
+        val targetFocus = if (isFocused) 1f else 0f
+        val targetUnderlineAlpha = if (isFocused) 1f else 0f
+        val targetUnderlineExpand = if (isFocused) 1f else 0.16f
+
+        if (reduceMotion) {
+            scale = targetScale
+            focusProgress = targetFocus
+            underlineAlpha = targetUnderlineAlpha
+            underlineExpand = targetUnderlineExpand
+            scaleVelocity = 0f
+            underlineExpandVelocity = 0f
+            return
+        }
+
+        val animateUnderlineAlpha = isFocused
+        if (!animateUnderlineAlpha) {
+            underlineAlpha = 0f
+        }
+
+        val scaleAnim = TargetBasedAnimation(
+            animationSpec = ScaleSpringSpec,
+            typeConverter = Float.VectorConverter,
+            initialValue = scale,
+            targetValue = targetScale,
+            initialVelocity = scaleVelocity,
+        )
+        val focusAnim = TargetBasedAnimation(
+            animationSpec = FocusTweenSpec,
+            typeConverter = Float.VectorConverter,
+            initialValue = focusProgress,
+            targetValue = targetFocus,
+        )
+        val underlineAlphaAnim = if (animateUnderlineAlpha) {
+            TargetBasedAnimation(
+                animationSpec = UnderlineAlphaTweenSpec,
+                typeConverter = Float.VectorConverter,
+                initialValue = underlineAlpha,
+                targetValue = targetUnderlineAlpha,
+            )
+        } else null
+        val underlineExpandAnim = TargetBasedAnimation(
+            animationSpec = UnderlineExpandSpringSpec,
+            typeConverter = Float.VectorConverter,
+            initialValue = underlineExpand,
+            targetValue = targetUnderlineExpand,
+            initialVelocity = underlineExpandVelocity,
+        )
+
+        animJob = scope.launch {
+            val firstFrameNanos = withFrameNanos { it }
+            val startNanos = firstFrameNanos - 16_666_667L
+            var frameNanos = firstFrameNanos
+            while (true) {
+                val playNanos = (frameNanos - startNanos).coerceAtLeast(0L)
+                var anyRunning = false
+
+                if (!scaleAnim.isFinishedFromNanos(playNanos)) {
+                    scale = scaleAnim.getValueFromNanos(playNanos)
+                    scaleVelocity = scaleAnim.getVelocityVectorFromNanos(playNanos).value
+                    anyRunning = true
+                } else {
+                    scale = targetScale
+                    scaleVelocity = 0f
+                }
+
+                if (!focusAnim.isFinishedFromNanos(playNanos)) {
+                    focusProgress = focusAnim.getValueFromNanos(playNanos)
+                    anyRunning = true
+                } else {
+                    focusProgress = targetFocus
+                }
+
+                if (underlineAlphaAnim != null) {
+                    if (!underlineAlphaAnim.isFinishedFromNanos(playNanos)) {
+                        underlineAlpha = underlineAlphaAnim.getValueFromNanos(playNanos)
+                        anyRunning = true
+                    } else {
+                        underlineAlpha = targetUnderlineAlpha
+                    }
+                }
+
+                if (!underlineExpandAnim.isFinishedFromNanos(playNanos)) {
+                    underlineExpand = underlineExpandAnim.getValueFromNanos(playNanos)
+                    underlineExpandVelocity = underlineExpandAnim.getVelocityVectorFromNanos(playNanos).value
+                    anyRunning = true
+                } else {
+                    underlineExpand = targetUnderlineExpand
+                    underlineExpandVelocity = 0f
+                }
+
+                if (!anyRunning) break
+                frameNanos = withFrameNanos { it }
+            }
+        }
+    }
+
+    companion object {
+        private val ScaleSpringSpec = spring<Float>(dampingRatio = 0.78f, stiffness = 420f)
+        private val FocusTweenSpec = tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
+        private val UnderlineAlphaTweenSpec = tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
+        private val UnderlineExpandSpringSpec = spring<Float>(dampingRatio = 0.76f, stiffness = 480f)
+    }
+}
+
+/**
+ * Shared pre-baked 0.25x ImageBitmap cache for TV card Gaussian shadows.
+ * Eliminates live multi-gradient shader passes across all unfocused and focused cards.
+ */
+object TvCardShadowCache {
+    private const val SCALE = 0.25f
+    private const val UNIT_R = 100f
+    private const val PEAK_SPREAD = 1.07f
+    private val ShadowInk = Color(0xFF020307)
+
+    data class BakedShadows(
+        val contactBmp: ImageBitmap,
+        val contactRyPx: Float,
+        val ambientBmp: ImageBitmap,
+        val padXPx: Int,
+        val padTopPx: Int,
+        val padBottomPx: Int,
+        val bakedW: Int,
+        val bakedH: Int,
+    )
+
+    private data class Key(val qW: Int, val qH: Int, val densityBits: Int)
+
+    private val cache = object : LruCache<Key, BakedShadows>(6) {}
+
+    fun getOrCreate(
+        cardWidthPx: Float,
+        cardHeightPx: Float,
+        density: Density,
+        layoutDirection: LayoutDirection,
+    ): BakedShadows {
+        val qW = (cardWidthPx.roundToInt() + 3) and 3.inv()
+        val qH = (cardHeightPx.roundToInt() + 3) and 3.inv()
+        val key = Key(qW, qH, density.density.toRawBits())
+        cache.get(key)?.let { return it }
+
+        val w = qW.toFloat()
+        val h = qH.toFloat()
+        val contactRy = with(density) { 9.dp.toPx() }
+        val floorRy = (h * 0.22f).coerceAtLeast(with(density) { 16.dp.toPx() })
+        val contactRx = w * 0.46f
+        val floorRx = w * 0.56f
+        val leftRx = w * 0.41f
+        val leftRy = h * 0.49f
+        val rightRx = w * 0.38f
+        val rightRy = h * 0.48f
+
+        fun gaussianBrush(center: Offset): Brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0.00f to ShadowInk,
+                0.24f to ShadowInk.copy(alpha = 0.70f),
+                0.48f to ShadowInk.copy(alpha = 0.32f),
+                0.70f to ShadowInk.copy(alpha = 0.10f),
+                0.88f to ShadowInk.copy(alpha = 0.022f),
+                1.00f to Color.Transparent,
+            ),
+            center = center,
+            radius = UNIT_R,
+        )
+
+        // 1. Bake tight contact strip (w x 2*contactRy) at 0.25x scale
+        val contactLogicalH = (contactRy * 2f).coerceAtLeast(4f)
+        val contactBmpW = (w * SCALE).roundToInt().coerceAtLeast(2)
+        val contactBmpH = (contactLogicalH * SCALE).roundToInt().coerceAtLeast(2)
+        val contactBmp = ImageBitmap(contactBmpW, contactBmpH, ImageBitmapConfig.Argb8888)
+        CanvasDrawScope().draw(
+            density = density,
+            layoutDirection = layoutDirection,
+            canvas = Canvas(contactBmp),
+            size = Size(contactBmpW.toFloat(), contactBmpH.toFloat()),
+        ) {
+            scale(scaleX = SCALE, scaleY = SCALE, pivot = Offset.Zero) {
+                val center = Offset(w * 0.50f, contactRy)
+                withTransform({
+                    scale(scaleX = contactRx / UNIT_R, scaleY = contactRy / UNIT_R, pivot = center)
+                }) {
+                    drawCircle(brush = gaussianBrush(center), radius = UNIT_R, center = center, alpha = 1f)
+                }
+            }
+        }
+
+        // 2. Bake 3 ambient lobes at exact peak focused state (fp = 1f, liftSpread = 1.07f)
+        val padX = ceil(w * 0.12f).toInt()
+        val padTop = ceil(with(density) { 4.dp.toPx() }).toInt()
+        val padBottom = ceil(
+            maxOf(h * 0.16f, floorRy * PEAK_SPREAD - h * 0.10f) + with(density) { 4.dp.toPx() }
+        ).toInt()
+
+        val fullW = qW + padX * 2
+        val fullH = qH + padTop + padBottom
+        val ambBmpW = (fullW * SCALE).roundToInt().coerceAtLeast(2)
+        val ambBmpH = (fullH * SCALE).roundToInt().coerceAtLeast(2)
+        val ambientBmp = ImageBitmap(ambBmpW, ambBmpH, ImageBitmapConfig.Argb8888)
+
+        CanvasDrawScope().draw(
+            density = density,
+            layoutDirection = layoutDirection,
+            canvas = Canvas(ambientBmp),
+            size = Size(ambBmpW.toFloat(), ambBmpH.toFloat()),
+        ) {
+            scale(scaleX = SCALE, scaleY = SCALE, pivot = Offset.Zero) {
+                translate(left = padX.toFloat(), top = padTop.toFloat()) {
+                    val floorCenter = Offset(w * 0.50f, h * 0.90f)
+                    val leftCenter = Offset(w * 0.35f, h * 0.62f)
+                    val rightCenter = Offset(w * 0.68f, h * 0.54f)
+
+                    withTransform({
+                        scale(
+                            scaleX = (floorRx * PEAK_SPREAD) / UNIT_R,
+                            scaleY = (floorRy * PEAK_SPREAD) / UNIT_R,
+                            pivot = floorCenter,
+                        )
+                    }) {
+                        drawCircle(brush = gaussianBrush(floorCenter), radius = UNIT_R, center = floorCenter, alpha = 0.56f)
+                    }
+                    withTransform({
+                        scale(
+                            scaleX = (leftRx * PEAK_SPREAD) / UNIT_R,
+                            scaleY = (leftRy * PEAK_SPREAD) / UNIT_R,
+                            pivot = leftCenter,
+                        )
+                    }) {
+                        drawCircle(brush = gaussianBrush(leftCenter), radius = UNIT_R, center = leftCenter, alpha = 0.32f)
+                    }
+                    withTransform({
+                        scale(
+                            scaleX = (rightRx * PEAK_SPREAD) / UNIT_R,
+                            scaleY = (rightRy * PEAK_SPREAD) / UNIT_R,
+                            pivot = rightCenter,
+                        )
+                    }) {
+                        drawCircle(brush = gaussianBrush(rightCenter), radius = UNIT_R, center = rightCenter, alpha = 0.26f)
+                    }
+                }
+            }
+        }
+
+        return BakedShadows(
+            contactBmp = contactBmp,
+            contactRyPx = contactRy,
+            ambientBmp = ambientBmp,
+            padXPx = padX,
+            padTopPx = padTop,
+            padBottomPx = padBottom,
+            bakedW = qW,
+            bakedH = qH,
+        ).also { cache.put(key, it) }
+    }
+}
+
+/**
  * Flagship 16:9 widescreen showcase card for Android TV Home rails (`Continue Watching`,
  * `My List`, `Top 10`, and Catalog rows):
  * - Fixed slot width so focusing enlarges smoothly on the GPU (`scale` + `zIndex`) without
@@ -580,16 +1033,30 @@ fun TvHorizontalMediaCard(
     val density = LocalDensity.current
     val context = LocalContext.current
 
-    var metadataHeightPx by remember { mutableIntStateOf(0) }
-    var logoHeightPx by remember { mutableIntStateOf(0) }
-
     val cleanTitle = remember(item.title) { sanitizeTitle(item.title) }
-    val enrichment = rememberTvCardMediaEnrichment(item = item)
+    var isCardFocused by remember { mutableStateOf(false) }
+    val enrichment = rememberTvCardMediaEnrichment(item = item, isFocused = isCardFocused)
 
-    val artworkUrl = enrichment.backdropUrl
-        ?: item.backdropUrl?.takeIf { it.isNotBlank() }
-        ?: item.posterUrl?.takeIf { it.isNotBlank() }
-    val effectiveLogoUrl = enrichment.logoUrl ?: item.logoUrl?.takeIf { it.isNotBlank() }
+    val artworkUrl = remember(enrichment.backdropUrl, item.backdropUrl, item.posterUrl) {
+        val raw = enrichment.backdropUrl
+            ?: item.backdropUrl?.takeIf { it.isNotBlank() }
+            ?: item.posterUrl?.takeIf { it.isNotBlank() }
+        if (raw != null && raw.contains("image.tmdb.org/t/p/w1280")) {
+            raw.replace("/w1280", "/w500")
+        } else if (raw != null && raw.contains("image.tmdb.org/t/p/original")) {
+            raw.replace("/original", "/w500")
+        } else {
+            raw
+        }
+    }
+    val effectiveLogoUrl = remember(enrichment.logoUrl, item.logoUrl) {
+        val raw = enrichment.logoUrl ?: item.logoUrl?.takeIf { it.isNotBlank() }
+        if (raw != null && raw.contains("image.tmdb.org/t/p/original")) {
+            raw.replace("/original", "/w500")
+        } else {
+            raw
+        }
+    }
     val effectiveYear = enrichment.year ?: item.year
     val effectiveRating = remember(enrichment.rating, item.rating) {
         formatImdbScoreValue(enrichment.rating ?: item.rating)
@@ -639,7 +1106,6 @@ fun TvHorizontalMediaCard(
     val metadataRisePx = with(density) { 8.dp.toPx() }
 
     var isLogoError by remember(effectiveLogoUrl) { mutableStateOf(false) }
-    var isCardFocused by remember { mutableStateOf(false) }
     val targetArtworkWidthPx = with(density) { (cardWidth * 1.1f).toPx().roundToInt() }
     val targetArtworkHeightPx = with(density) { (cardHeight * 1.1f).toPx().roundToInt() }
     val artworkRequest = remember(context, artworkUrl, targetArtworkWidthPx, targetArtworkHeightPx) {
@@ -648,7 +1114,6 @@ fun TvHorizontalMediaCard(
                 .data(url)
                 .size(targetArtworkWidthPx, targetArtworkHeightPx)
                 .precision(Precision.INEXACT)
-                .crossfade(220)
                 .build()
         }
     }
@@ -660,9 +1125,8 @@ fun TvHorizontalMediaCard(
                 .data(url)
                 .size(targetLogoWidthPx, targetLogoHeightPx)
                 .precision(Precision.INEXACT)
-                .bitmapConfig(Bitmap.Config.ARGB_8888)
-                .crossfade(true)
                 .transformations(TrimTransparentTransformation.Default)
+                .crossfade(180)
                 .build()
         }
     }
@@ -727,144 +1191,71 @@ fun TvHorizontalMediaCard(
                 .background(focusedLeftScrimBrush)
         )
 
-            // 5. Focused Metadata + Synopsis / Hero-style Continue Watching Progress Block
-            // Only composed while card is focused or fading out (~60% fewer Compose nodes per rail at rest).
-            val showFocusedMetadata by remember(focusProgressProvider) {
-                derivedStateOf { isCardFocused || focusProgressProvider() > 0.01f }
-            }
-            if (showFocusedMetadata) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .onSizeChanged { metadataHeightPx = it.height }
-                    .graphicsLayer {
-                        val progress = focusProgressProvider()
-                        val logoLiftProgress = (progress / 0.45f).coerceIn(0f, 1f)
-                        alpha = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f)
-                        translationY = (1f - logoLiftProgress) * metadataRisePx
-                    }
-                    .padding(start = 14.dp, end = 14.dp, bottom = 11.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                // Metadata strip: Type · Year · IMDb x.x/10
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    val primaryMeta = remember(typeLabel, effectiveYear, continueWatching?.episodeSubtitle) {
-                        buildString {
-                            append(typeLabel)
-                            effectiveYear?.let { append(" · $it") }
-                        }
-                    }
-                    Text(
-                        text = primaryMeta,
-                        fontFamily = AppFontFamily,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        softWrap = false,
-                        style = TextStyle(
-                            fontFeatureSettings = "tnum",
-                            platformStyle = PlatformTextStyle(includeFontPadding = false)
-                        )
-                    )
-
-                    if (!effectiveRating.isNullOrBlank()) {
-                        Text(
-                            text = "·",
-                            fontFamily = AppFontFamily,
-                            fontSize = 12.5.sp,
-                            color = TextSecondary.copy(alpha = 0.72f),
-                            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-                        )
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_imdb_logo_badge),
-                            contentDescription = "IMDb",
-                            modifier = Modifier
-                                .height(12.dp)
-                                .aspectRatio(256f / 129f),
-                            contentScale = ContentScale.Fit
-                        )
-                        Text(
-                            text = "$effectiveRating/10",
-                            fontFamily = AppFontFamily,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary,
-                            maxLines = 1,
-                            softWrap = false,
-                            style = TextStyle(
-                                fontFeatureSettings = "tnum",
-                                platformStyle = PlatformTextStyle(includeFontPadding = false)
-                            )
-                        )
-                    }
-                }
-
-                if (continueWatching != null) {
-                    if (!continueWatching.episodeSubtitle.isNullOrBlank()) {
-                        Text(
-                            text = continueWatching.episodeSubtitle,
-                            fontFamily = AppFontFamily,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White.copy(alpha = 0.90f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-                        )
-                    } else if (!effectiveSynopsis.isNullOrBlank()) {
-                        Text(
-                            text = effectiveSynopsis,
-                            fontFamily = AppFontFamily,
-                            fontSize = 12.5.sp,
-                            lineHeight = 15.5.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = Color.White.copy(alpha = 0.84f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-                        )
-                    }
-
-                    // Hero-style progression bar + remaining minutes
-                    if (continueWatching.progress > 0f || continueWatching.minutesLeft > 0) {
+            // 5 & 6. Focused Metadata + Custom ClearLogo Overlay Layout (pure GPU placeWithLayer)
+            TvCardOverlayLayout(
+                cardHeightPx = cardHeightPx,
+                notchSafeTopPx = notchSafeTopPx,
+                restingBottomPadPx = restingBottomPadPx,
+                logoGapPx = logoGapPx,
+                fallbackLiftPx = fallbackLiftPx,
+                metadataRisePx = metadataRisePx,
+                focusProgressProvider = focusProgressProvider,
+                modifier = Modifier.fillMaxSize(),
+                metadataContent = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 14.dp, bottom = 11.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        // Metadata strip: Type · Year · IMDb x.x/10
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 1.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(1.5.dp))
-                                    .background(Color.White.copy(alpha = 0.22f))
-                            ) {
-                                val clamped = continueWatching.progress.coerceIn(0f, 1f)
-                                if (clamped > 0f) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth(clamped)
-                                            .fillMaxHeight()
-                                            .clip(RoundedCornerShape(1.5.dp))
-                                            .background(Accent)
-                                    )
+                            val primaryMeta = remember(typeLabel, effectiveYear, continueWatching?.episodeSubtitle) {
+                                buildString {
+                                    append(typeLabel)
+                                    effectiveYear?.let { append(" · $it") }
                                 }
                             }
-                            if (continueWatching.minutesLeft > 0) {
+                            Text(
+                                text = primaryMeta,
+                                fontFamily = AppFontFamily,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                softWrap = false,
+                                style = TextStyle(
+                                    fontFeatureSettings = "tnum",
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                )
+                            )
+
+                            if (!effectiveRating.isNullOrBlank()) {
                                 Text(
-                                    text = "${continueWatching.minutesLeft} min left",
+                                    text = "·",
                                     fontFamily = AppFontFamily,
                                     fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White.copy(alpha = 0.88f),
+                                    color = TextSecondary.copy(alpha = 0.72f),
+                                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                                )
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_imdb_logo_badge),
+                                    contentDescription = "IMDb",
+                                    modifier = Modifier
+                                        .height(12.dp)
+                                        .aspectRatio(256f / 129f),
+                                    contentScale = ContentScale.Fit
+                                )
+                                Text(
+                                    text = "$effectiveRating/10",
+                                    fontFamily = AppFontFamily,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TextPrimary,
                                     maxLines = 1,
                                     softWrap = false,
                                     style = TextStyle(
@@ -874,77 +1265,134 @@ fun TvHorizontalMediaCard(
                                 )
                             }
                         }
-                    }
-                } else if (!effectiveSynopsis.isNullOrBlank()) {
-                    Text(
-                        text = effectiveSynopsis,
-                        fontFamily = AppFontFamily,
-                        fontSize = 12.5.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.Normal,
-                        color = Color.White.copy(alpha = 0.86f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-                    )
-                }
-            }
-            } // if (showFocusedMetadata)
 
-            // 6. Bottom-left Custom ClearLogo (or crisp editorial wordmark) shifting cleanly up on focus
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 14.dp, end = 14.dp, bottom = restingBottomPad)
-                    .onSizeChanged { logoHeightPx = it.height }
-                    .graphicsLayer {
-                        val logoLiftProgress = (focusProgressProvider() / 0.45f).coerceIn(0f, 1f)
-                        val effectiveMetaPx = if (metadataHeightPx > 0) {
-                            metadataHeightPx + logoGapPx
-                        } else {
-                            fallbackLiftPx
+                        if (continueWatching != null) {
+                            if (!continueWatching.episodeSubtitle.isNullOrBlank()) {
+                                Text(
+                                    text = continueWatching.episodeSubtitle,
+                                    fontFamily = AppFontFamily,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White.copy(alpha = 0.90f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                                )
+                            } else if (!effectiveSynopsis.isNullOrBlank()) {
+                                Text(
+                                    text = effectiveSynopsis,
+                                    fontFamily = AppFontFamily,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 15.5.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    color = Color.White.copy(alpha = 0.84f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                                )
+                            }
+
+                            // Hero-style progression bar + remaining minutes
+                            if (continueWatching.progress > 0f || continueWatching.minutesLeft > 0) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 1.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(3.dp)
+                                            .clip(RoundedCornerShape(1.5.dp))
+                                            .background(Color.White.copy(alpha = 0.22f))
+                                    ) {
+                                        val clamped = continueWatching.progress.coerceIn(0f, 1f)
+                                        if (clamped > 0f) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(clamped)
+                                                    .fillMaxHeight()
+                                                    .clip(RoundedCornerShape(1.5.dp))
+                                                    .background(Accent)
+                                            )
+                                        }
+                                    }
+                                    if (continueWatching.minutesLeft > 0) {
+                                        Text(
+                                            text = "${continueWatching.minutesLeft} min left",
+                                            fontFamily = AppFontFamily,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color.White.copy(alpha = 0.88f),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            style = TextStyle(
+                                                fontFeatureSettings = "tnum",
+                                                platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (!effectiveSynopsis.isNullOrBlank()) {
+                            Text(
+                                text = effectiveSynopsis,
+                                fontFamily = AppFontFamily,
+                                fontSize = 12.5.sp,
+                                lineHeight = 16.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = Color.White.copy(alpha = 0.86f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                            )
                         }
-                        val maxAllowedLiftPx = (cardHeightPx - notchSafeTopPx - logoHeightPx - restingBottomPadPx)
-                            .coerceAtLeast(0f)
-                        val liftPx = minOf(effectiveMetaPx, maxAllowedLiftPx)
-                        translationY = -liftPx * logoLiftProgress
                     }
-            ) {
-                val maxLogoWidth = cardWidth * 0.56f
-                if (logoRequest != null && !isLogoError) {
-                    AsyncImage(
-                        model = logoRequest,
-                        contentDescription = null,
+                },
+                logoContent = {
+                    Box(
                         modifier = Modifier
-                            .heightIn(min = 18.dp, max = 36.dp)
-                            .widthIn(max = maxLogoWidth),
-                        contentScale = ContentScale.Fit,
-                        alignment = Alignment.BottomStart,
-                        onError = { isLogoError = true }
-                    )
-                } else {
-                    Text(
-                        text = cleanTitle.uppercase(),
-                        fontFamily = AppFontFamily,
-                        fontSize = 15.5.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.01.em,
-                        color = Color.White,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = cardWidth * 0.68f),
-                        style = TextStyle(
-                            shadow = Shadow(
-                                color = Color.Black.copy(alpha = 0.80f),
-                                offset = Offset(0f, 2f),
-                                blurRadius = 8f
-                            ),
-                            platformStyle = PlatformTextStyle(includeFontPadding = false)
-                        )
-                    )
+                            .padding(start = 14.dp, end = 14.dp, bottom = restingBottomPad)
+                    ) {
+                        val maxLogoWidth = cardWidth * 0.56f
+                        if (logoRequest != null && !isLogoError) {
+                            AsyncImage(
+                                model = logoRequest,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .heightIn(min = 18.dp, max = 36.dp)
+                                    .widthIn(max = maxLogoWidth),
+                                contentScale = ContentScale.Fit,
+                                alignment = Alignment.BottomStart,
+                                onError = { isLogoError = true }
+                            )
+                        } else {
+                            Text(
+                                text = cleanTitle.uppercase(),
+                                fontFamily = AppFontFamily,
+                                fontSize = 15.5.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.01.em,
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = cardWidth * 0.68f),
+                                style = TextStyle(
+                                    shadow = Shadow(
+                                        color = Color.Black.copy(alpha = 0.80f),
+                                        offset = Offset(0f, 2f),
+                                        blurRadius = 8f
+                                    ),
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                )
+                            )
+                        }
+                    }
                 }
-            }
+            )
 
             // 7. Unfocused bottom progress track for Continue Watching (fades cleanly into Hero bar)
             if (continueWatching != null && continueWatching.progress > 0f) {
@@ -1007,53 +1455,28 @@ internal fun TvShowcaseCardFrame(
 
     val isPressed = isPointerPressed || isKeyPressed
 
-    val cardScaleState = animateFloatAsState(
-        targetValue = when {
-            isPressed -> 0.965f
-            isFocused -> focusedScale
-            else -> 1f
-        },
-        animationSpec = if (reduceMotion) {
-            snap()
-        } else if (isPressed) {
-            spring(dampingRatio = 0.78f, stiffness = 620f)
-        } else {
-            spring(dampingRatio = 0.78f, stiffness = 420f)
-        },
-        label = "tvCardScale"
-    )
+    val scope = rememberCoroutineScope()
+    val motionState = remember(contentDescription) {
+        TvCardMotionState(
+            initialFocused = isFocused,
+            initialPressed = false,
+            focusedScale = focusedScale
+        )
+    }
 
-    val focusProgressState = animateFloatAsState(
-        targetValue = if (isFocused) 1f else 0f,
-        animationSpec = if (reduceMotion) {
-            snap()
-        } else if (isFocused) {
-            tween(durationMillis = 220, easing = FastOutSlowInEasing)
-        } else {
-            tween(durationMillis = 160, easing = FastOutSlowInEasing)
-        },
-        label = "tvCardFocusProgress"
-    )
+    SideEffect {
+        motionState.sync(
+            isFocused = isFocused,
+            isPressed = isPressed,
+            focusedScale = focusedScale,
+            reduceMotion = reduceMotion,
+            scope = scope
+        )
+    }
 
-    val underlineAlphaState = animateFloatAsState(
-        targetValue = if (isFocused) 1f else 0f,
-        animationSpec = if (!isFocused || reduceMotion) snap() else tween(150, easing = FastOutSlowInEasing),
-        label = "tvCardUnderlineAlpha"
-    )
-
-    val underlineExpandState = animateFloatAsState(
-        targetValue = if (isFocused) 1f else 0.16f,
-        animationSpec = if (!isFocused || reduceMotion) {
-            snap()
-        } else {
-            spring(dampingRatio = 0.76f, stiffness = 480f)
-        },
-        label = "tvCardUnderlineExpand"
-    )
-
-    val focusProgressProvider = remember(focusProgressState) { { focusProgressState.value } }
-    val underlineAlphaProvider = remember(underlineAlphaState) { { underlineAlphaState.value } }
-    val underlineExpandProvider = remember(underlineExpandState) { { underlineExpandState.value } }
+    val focusProgressProvider = remember(motionState) { { motionState.focusProgress } }
+    val underlineAlphaProvider = remember(motionState) { { motionState.underlineAlpha } }
+    val underlineExpandProvider = remember(motionState) { { motionState.underlineExpand } }
 
     val cardShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val cornerRadiusPx = with(density) { cornerRadius.toPx() }
@@ -1161,108 +1584,49 @@ internal fun TvShowcaseCardFrame(
                     modifier = Modifier
                         .fillMaxSize()
                         .drawWithCache {
+                            val baked = TvCardShadowCache.getOrCreate(
+                                cardWidthPx = size.width,
+                                cardHeightPx = size.height,
+                                density = this,
+                                layoutDirection = layoutDirection,
+                            )
                             val w = size.width
                             val h = size.height
-                            val unitR = 100f
-                            val shadowInk = Color(0xFF020307)
-
-                            fun gaussianBrush(center: Offset): Brush = Brush.radialGradient(
-                                colorStops = arrayOf(
-                                    0.00f to shadowInk,
-                                    0.24f to shadowInk.copy(alpha = 0.70f),
-                                    0.48f to shadowInk.copy(alpha = 0.32f),
-                                    0.70f to shadowInk.copy(alpha = 0.10f),
-                                    0.88f to shadowInk.copy(alpha = 0.022f),
-                                    1.00f to Color.Transparent
-                                ),
-                                center = center,
-                                radius = unitR
-                            )
-
-                            val floorCenter = Offset(w * 0.50f, h * 0.90f)
-                            val leftLobeCenter = Offset(w * 0.35f, h * 0.62f)
-                            val rightLobeCenter = Offset(w * 0.68f, h * 0.54f)
-                            val contactCenter = Offset(w * 0.50f, h * 0.97f)
-
-                            val floorBrush = gaussianBrush(floorCenter)
-                            val leftLobeBrush = gaussianBrush(leftLobeCenter)
-                            val rightLobeBrush = gaussianBrush(rightLobeCenter)
-                            val contactBrush = gaussianBrush(contactCenter)
-
-                            val floorRx = w * 0.56f
-                            val floorRy = (h * 0.22f).coerceAtLeast(16.dp.toPx())
-                            val leftRx = w * 0.41f
-                            val leftRy = h * 0.49f
-                            val rightRx = w * 0.38f
-                            val rightRy = h * 0.48f
-                            val contactRx = w * 0.46f
-                            val contactRy = 9.dp.toPx()
+                            val contactY = (h * 0.97f - baked.contactRyPx).roundToInt()
+                            val contactH = (baked.contactRyPx * 2f).roundToInt().coerceAtLeast(1)
+                            val ambFullW = w + baked.padXPx * 2
+                            val ambFullH = h + baked.padTopPx + baked.padBottomPx
 
                             onDrawBehind {
-                                val fp = focusProgressState.value
-                                val liftSpread = 1f + (0.07f * fp)
+                                val fp = motionState.focusProgress
 
-                                // Single resting contact shadow always drawn; 3 wide lift lobes activate only on focus
-                                withTransform({
-                                    scale(
-                                        scaleX = (contactRx * liftSpread) / unitR,
-                                        scaleY = contactRy / unitR,
-                                        pivot = contactCenter
+                                // 1. Resting + focused contact shadow (1 tiny quad, no live shader)
+                                val contactSpread = 1f + 0.07f * fp
+                                val contactW = (w * contactSpread).roundToInt()
+                                val contactX = ((w - contactW) * 0.5f).roundToInt()
+                                drawImage(
+                                    image = baked.contactBmp,
+                                    dstOffset = IntOffset(contactX, contactY),
+                                    dstSize = IntSize(contactW, contactH),
+                                    alpha = 0.18f + 0.24f * fp,
+                                    filterQuality = FilterQuality.Low,
+                                )
+
+                                // 2. 3-lobe ambient lift shadow (ONLY drawn on focused/transitioning card)
+                                if (fp > 0.004f) {
+                                    val ambAlpha = (fp * 5f).coerceIn(0f, 1f) * (0.38f + 0.62f * fp)
+                                    val ambScale = 0.935f + 0.065f * fp
+                                    val dstW = (ambFullW * ambScale).roundToInt()
+                                    val dstH = (ambFullH * ambScale).roundToInt()
+                                    val dstX = (-baked.padXPx + (ambFullW - dstW) * 0.5f).roundToInt()
+                                    val dstY = (-baked.padTopPx + (ambFullH - dstH) * 0.5f).roundToInt()
+                                    drawImage(
+                                        image = baked.ambientBmp,
+                                        dstOffset = IntOffset(dstX, dstY),
+                                        dstSize = IntSize(dstW, dstH),
+                                        alpha = ambAlpha,
+                                        filterQuality = FilterQuality.Low,
                                     )
-                                }) {
-                                    drawCircle(
-                                        brush = contactBrush,
-                                        radius = unitR,
-                                        center = contactCenter,
-                                        alpha = 0.18f + 0.24f * fp
-                                    )
-                                }
-
-                                if (fp > 0.01f) {
-                                    withTransform({
-                                        scale(
-                                            scaleX = (floorRx * liftSpread) / unitR,
-                                            scaleY = (floorRy * liftSpread) / unitR,
-                                            pivot = floorCenter
-                                        )
-                                    }) {
-                                        drawCircle(
-                                            brush = floorBrush,
-                                            radius = unitR,
-                                            center = floorCenter,
-                                            alpha = 0.22f + 0.34f * fp
-                                        )
-                                    }
-
-                                    withTransform({
-                                        scale(
-                                            scaleX = (leftRx * liftSpread) / unitR,
-                                            scaleY = (leftRy * liftSpread) / unitR,
-                                            pivot = leftLobeCenter
-                                        )
-                                    }) {
-                                        drawCircle(
-                                            brush = leftLobeBrush,
-                                            radius = unitR,
-                                            center = leftLobeCenter,
-                                            alpha = 0.12f + 0.20f * fp
-                                        )
-                                    }
-
-                                    withTransform({
-                                        scale(
-                                            scaleX = (rightRx * liftSpread) / unitR,
-                                            scaleY = (rightRy * liftSpread) / unitR,
-                                            pivot = rightLobeCenter
-                                        )
-                                    }) {
-                                        drawCircle(
-                                            brush = rightLobeBrush,
-                                            radius = unitR,
-                                            center = rightLobeCenter,
-                                            alpha = 0.09f + 0.17f * fp
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -1273,7 +1637,7 @@ internal fun TvShowcaseCardFrame(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val scale = cardScaleState.value
+                        val scale = motionState.scale
                         scaleX = scale
                         scaleY = scale
                         shadowElevation = 0f
@@ -1314,7 +1678,7 @@ internal fun TvShowcaseCardFrame(
                             val focusedStroke = Stroke(width = focusedStrokePx)
 
                             onDrawBehind {
-                                val progress = focusProgressState.value.coerceIn(0f, 1f)
+                                val progress = motionState.focusProgress.coerceIn(0f, 1f)
                                 val restAlpha = 1f - progress
                                 if (restAlpha > 0.01f) {
                                     drawRoundRect(

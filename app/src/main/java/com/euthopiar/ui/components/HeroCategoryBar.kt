@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
@@ -456,9 +457,9 @@ internal fun Modifier.tvCategoryDockGlassSurface(
         .then(
             if (usesHaze) {
                 Modifier.hazeEffect(state = hazeState!!) {
-                    blurRadius = 28.dp
-                    inputScale = HazeInputScale.Fixed(0.35f)
-                    tints = listOf(HazeTint(anchorColor), HazeTint(liftColor))
+                    blurRadius = 20.dp
+                    inputScale = HazeInputScale.Fixed(0.25f)
+                    tints = listOf(HazeTint(liftColor.compositeOver(anchorColor)))
                     noiseFactor = GlassDefaults.NoiseFactor
                     fallbackTint = HazeTint(fallbackColor)
                 }

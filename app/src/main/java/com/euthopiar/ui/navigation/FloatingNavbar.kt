@@ -912,7 +912,7 @@ fun AdaptiveNavigationRail(
                     .matchParentSize()
                     .frostedGlassSurface(
                         shape = railShape,
-                        hazeState = hazeState,
+                        hazeState = if (expandProgress > 0.05f) hazeState else null,
                         isAmoled = isAmoled,
                         useTvRailTint = true,
                         moodColor = animatedMoodColor
