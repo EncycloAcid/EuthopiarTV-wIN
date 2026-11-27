@@ -16,9 +16,11 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URI
 import java.net.URLDecoder
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -37,10 +39,97 @@ class TvMobileCompanionServer(
     private val onCommand: (command: TvRemoteCommand, deviceName: String) -> Unit,
     private val onConfigPush: suspend (payload: TvConfigPushPayload, deviceName: String) -> TvConfigPushResponse,
     private val currentStatusProvider: () -> TvLiveStatus,
+    private val validatePinWithAddress: (suspend (pin: String, deviceName: String, remoteAddress: String) -> PairResult)? = null,
+    private val pairRateLimiter: PairRateLimiter = PairRateLimiter()
 ) {
     sealed interface PairResult {
         data class Accepted(val response: TvPairResponse) : PairResult
         data class Rejected(val message: String) : PairResult
+        data class RateLimited(val message: String = PAIR_LOCKOUT_MESSAGE) : PairResult
+    }
+
+    /**
+     * Tracks failed pairing attempts per client IP and globally within a sliding 2-minute window,
+     * locking out further attempts for 60 seconds after 5 failures.
+     */
+    class PairRateLimiter(
+        private val clockMs: () -> Long = System::currentTimeMillis
+    ) {
+        private class AttemptBucket {
+            val failureTimestamps = ArrayDeque<Long>()
+            var lockedUntilMs: Long = 0L
+        }
+
+        private val lock = Any()
+        private val globalBucket = AttemptBucket()
+        private val ipBuckets = HashMap<String, AttemptBucket>()
+
+        fun isLockedOut(remoteAddress: String): Boolean {
+            val now = clockMs()
+            val key = normalizeRemoteAddress(remoteAddress)
+            synchronized(lock) {
+                pruneBucket(globalBucket, now)
+                val ipBucket = ipBuckets[key]
+                if (ipBucket != null) {
+                    pruneBucket(ipBucket, now)
+                }
+                return globalBucket.lockedUntilMs > now || (ipBucket?.lockedUntilMs ?: 0L) > now
+            }
+        }
+
+        fun recordFailure(remoteAddress: String): Boolean {
+            val now = clockMs()
+            val key = normalizeRemoteAddress(remoteAddress)
+            synchronized(lock) {
+                pruneStaleIpBuckets(now)
+                val ipLocked = recordIntoBucket(ipBuckets.getOrPut(key) { AttemptBucket() }, now)
+                val globalLocked = recordIntoBucket(globalBucket, now)
+                return ipLocked || globalLocked
+            }
+        }
+
+        fun recordSuccess(remoteAddress: String) {
+            val key = normalizeRemoteAddress(remoteAddress)
+            synchronized(lock) {
+                ipBuckets.remove(key)
+                globalBucket.failureTimestamps.clear()
+                globalBucket.lockedUntilMs = 0L
+            }
+        }
+
+        private fun pruneBucket(bucket: AttemptBucket, now: Long) {
+            if (bucket.lockedUntilMs > 0L && bucket.lockedUntilMs <= now) {
+                bucket.lockedUntilMs = 0L
+            }
+            val cutoff = now - PAIR_FAILURE_WINDOW_MS
+            while (bucket.failureTimestamps.isNotEmpty() && bucket.failureTimestamps.first() < cutoff) {
+                bucket.failureTimestamps.removeFirst()
+            }
+        }
+
+        private fun recordIntoBucket(bucket: AttemptBucket, now: Long): Boolean {
+            pruneBucket(bucket, now)
+            bucket.failureTimestamps.addLast(now)
+            return if (bucket.failureTimestamps.size >= MAX_FAILED_PAIR_ATTEMPTS) {
+                bucket.lockedUntilMs = now + PAIR_LOCKOUT_DURATION_MS
+                bucket.failureTimestamps.clear()
+                true
+            } else {
+                false
+            }
+        }
+
+        private fun pruneStaleIpBuckets(now: Long) {
+            if (ipBuckets.size <= MAX_TRACKED_PAIR_IPS) return
+            val iter = ipBuckets.entries.iterator()
+            while (iter.hasNext()) {
+                val entry = iter.next()
+                pruneBucket(entry.value, now)
+                if (entry.value.lockedUntilMs <= now && entry.value.failureTimestamps.isEmpty()) {
+                    iter.remove()
+                }
+            }
+        }
     }
 
     data class AuthenticatedDevice(
@@ -64,10 +153,81 @@ class TvMobileCompanionServer(
         private const val MAX_WS_FRAME_BYTES = 256 * 1024
         private const val HTTP_SOCKET_TIMEOUT_MS = 12_000
 
+        private const val MAX_FAILED_PAIR_ATTEMPTS = 5
+        private const val PAIR_FAILURE_WINDOW_MS = 2 * 60 * 1000L
+        private const val PAIR_LOCKOUT_DURATION_MS = 60 * 1000L
+        private const val MAX_TRACKED_PAIR_IPS = 256
+        const val PAIR_LOCKOUT_MESSAGE = "Too many attempts. Wait 60s and check your TV."
+
         private val json = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
             explicitNulls = true
+        }
+
+        internal fun normalizeRemoteAddress(raw: String?): String {
+            val trimmed = raw?.trim()?.substringBefore('%')?.lowercase(Locale.US).orEmpty()
+            return trimmed.ifBlank { "unknown" }
+        }
+
+        internal fun resolveAllowedCorsOrigin(rawOrigin: String?): String? {
+            val clean = rawOrigin?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            if (clean.equals("null", ignoreCase = true)) return null
+            if (clean.any { it == '\r' || it == '\n' || it.isWhitespace() } || clean.contains('@')) {
+                return null
+            }
+            val uri = runCatching { URI(clean) }.getOrNull() ?: return null
+            val scheme = uri.scheme?.lowercase(Locale.US) ?: return null
+            if (scheme != "http" && scheme != "https") return null
+            if (!uri.rawUserInfo.isNullOrEmpty()) return null
+            if (!uri.rawPath.isNullOrEmpty() || uri.rawQuery != null || uri.rawFragment != null) {
+                return null
+            }
+            val host = uri.host?.lowercase(Locale.US)?.removeSurrounding("[", "]") ?: return null
+            if (host.isBlank() || !isPrivateOrLoopbackHost(host)) return null
+            return clean
+        }
+
+        private fun isPrivateOrLoopbackHost(host: String): Boolean {
+            if (host == "localhost" || host.endsWith(".localhost")) return true
+            if (host == "::1" || host == "0:0:0:0:0:0:0:1") return true
+            if (host.startsWith("::ffff:")) {
+                val mappedIpv4 = parseStrictIpv4Octets(host.removePrefix("::ffff:"))
+                if (mappedIpv4 != null) return isPrivateOrLoopbackIpv4(mappedIpv4)
+            }
+            val ipv4 = parseStrictIpv4Octets(host)
+            if (ipv4 != null) return isPrivateOrLoopbackIpv4(ipv4)
+            if (host.contains(':') && host.all { it in '0'..'9' || it in 'a'..'f' || it == ':' }) {
+                val addr = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return false
+                if (addr.isLoopbackAddress || addr.isSiteLocalAddress) return true
+                val bytes = addr.address
+                if (bytes.size == 16 && (bytes[0].toInt() and 0xFE) == 0xFC) return true
+            }
+            return false
+        }
+
+        private fun isPrivateOrLoopbackIpv4(octets: IntArray): Boolean {
+            val a = octets[0]
+            val b = octets[1]
+            return a == 127 ||
+                a == 10 ||
+                (a == 192 && b == 168) ||
+                (a == 172 && b in 16..31)
+        }
+
+        private fun parseStrictIpv4Octets(host: String): IntArray? {
+            val parts = host.split('.')
+            if (parts.size != 4) return null
+            val octets = IntArray(4)
+            for (i in 0 until 4) {
+                val part = parts[i]
+                if (part.isEmpty() || part.length > 3 || !part.all { it in '0'..'9' }) return null
+                if (part.length > 1 && part[0] == '0') return null
+                val value = part.toIntOrNull() ?: return null
+                if (value !in 0..255) return null
+                octets[i] = value
+            }
+            return octets
         }
     }
 
@@ -163,6 +323,7 @@ class TvMobileCompanionServer(
             socket.soTimeout = HTTP_SOCKET_TIMEOUT_MS
             val input = BufferedInputStream(socket.getInputStream())
             val output = socket.getOutputStream()
+            val remoteAddress = normalizeRemoteAddress(socket.inetAddress?.hostAddress)
 
             val parsed = parseHttpRequest(input)
             when (parsed) {
@@ -177,7 +338,7 @@ class TvMobileCompanionServer(
                         keepOpenForWebSocket = handleWebSocketUpgrade(socket, input, output, req)
                         return
                     }
-                    dispatchHttpRequest(output, req)
+                    dispatchHttpRequest(output, req, remoteAddress)
                 }
             }
         } catch (_: Exception) {
@@ -189,21 +350,45 @@ class TvMobileCompanionServer(
         }
     }
 
-    private suspend fun dispatchHttpRequest(output: OutputStream, req: ParsedRequest) {
+    private suspend fun dispatchHttpRequest(output: OutputStream, req: ParsedRequest, remoteAddress: String) {
+        val requestOrigin = req.headers["origin"]
         if (req.method == "OPTIONS") {
-            writeRawHttp(output, 204, "No Content", "text/plain; charset=utf-8", ByteArray(0))
+            writeRawHttp(output, 204, "No Content", "text/plain; charset=utf-8", ByteArray(0), requestOrigin)
             return
         }
 
         if (req.path == "/api/v1/pair" && req.method == "POST") {
-            val pairReq = runCatching { json.decodeFromString<TvPairRequest>(req.bodyText()) }.getOrNull()
-            if (pairReq == null) {
-                writeJsonHttp(output, 400, json.encodeToString(TvPairResponse(ok = false, error = "Invalid JSON payload")))
+            if (pairRateLimiter.isLockedOut(remoteAddress)) {
+                writeJsonHttp(
+                    output,
+                    429,
+                    json.encodeToString(TvPairResponse(ok = false, error = PAIR_LOCKOUT_MESSAGE)),
+                    requestOrigin
+                )
                 return
             }
-            when (val res = validatePinAndIssueToken(pairReq.pin, pairReq.deviceName)) {
-                is PairResult.Accepted -> writeJsonHttp(output, 200, json.encodeToString(res.response))
-                is PairResult.Rejected -> writeJsonHttp(output, 401, json.encodeToString(TvPairResponse(ok = false, error = res.message)))
+            val pairReq = runCatching { json.decodeFromString<TvPairRequest>(req.bodyText()) }.getOrNull()
+            if (pairReq == null) {
+                writeJsonHttp(output, 400, json.encodeToString(TvPairResponse(ok = false, error = "Invalid JSON payload")), requestOrigin)
+                return
+            }
+            val res = if (validatePinWithAddress != null) {
+                validatePinWithAddress.invoke(pairReq.pin, pairReq.deviceName, remoteAddress)
+            } else {
+                validatePinAndIssueToken(pairReq.pin, pairReq.deviceName)
+            }
+            when (res) {
+                is PairResult.Accepted -> {
+                    pairRateLimiter.recordSuccess(remoteAddress)
+                    writeJsonHttp(output, 200, json.encodeToString(res.response), requestOrigin)
+                }
+                is PairResult.Rejected -> {
+                    pairRateLimiter.recordFailure(remoteAddress)
+                    writeJsonHttp(output, 401, json.encodeToString(TvPairResponse(ok = false, error = res.message)), requestOrigin)
+                }
+                is PairResult.RateLimited -> {
+                    writeJsonHttp(output, 429, json.encodeToString(TvPairResponse(ok = false, error = res.message)), requestOrigin)
+                }
             }
             return
         }
@@ -211,45 +396,45 @@ class TvMobileCompanionServer(
         val bearer = extractBearerToken(req)
         val device = bearer?.let { authenticateBearerToken(it) }
         if (device == null) {
-            writeJsonHttp(output, 401, json.encodeToString(TvOkResponse(ok = false, error = "Unauthorized")))
+            writeJsonHttp(output, 401, json.encodeToString(TvOkResponse(ok = false, error = "Unauthorized")), requestOrigin)
             return
         }
 
         when {
             req.path == "/api/v1/ping" && req.method == "GET" -> {
-                writeJsonHttp(output, 200, json.encodeToString(TvOkResponse(ok = true)))
+                writeJsonHttp(output, 200, json.encodeToString(TvOkResponse(ok = true)), requestOrigin)
             }
             req.path == "/api/v1/handoff" && req.method == "POST" -> {
                 val payload = runCatching { json.decodeFromString<TvHandoffPayload>(req.bodyText()) }.getOrNull()
                 if (payload == null) {
-                    writeJsonHttp(output, 400, json.encodeToString(TvOkResponse(ok = false, error = "Invalid handoff JSON")))
+                    writeJsonHttp(output, 400, json.encodeToString(TvOkResponse(ok = false, error = "Invalid handoff JSON")), requestOrigin)
                     return
                 }
-                writeJsonHttp(output, 200, json.encodeToString(TvOkResponse(ok = true)))
+                writeJsonHttp(output, 200, json.encodeToString(TvOkResponse(ok = true)), requestOrigin)
                 serverScope?.launch { runCatching { onHandoff(payload, device.deviceName) } }
             }
             req.path == "/api/v1/command" && req.method == "POST" -> {
                 val cmd = runCatching { json.decodeFromString<TvRemoteCommand>(req.bodyText()) }.getOrNull()
                 if (cmd == null) {
-                    writeJsonHttp(output, 400, json.encodeToString(TvOkResponse(ok = false, error = "Invalid command JSON")))
+                    writeJsonHttp(output, 400, json.encodeToString(TvOkResponse(ok = false, error = "Invalid command JSON")), requestOrigin)
                     return
                 }
                 onCommand(cmd, device.deviceName)
-                writeJsonHttp(output, 200, json.encodeToString(TvOkResponse(ok = true)))
+                writeJsonHttp(output, 200, json.encodeToString(TvOkResponse(ok = true)), requestOrigin)
             }
             req.path == "/api/v1/config/push" && req.method == "POST" -> {
                 val cfg = runCatching { json.decodeFromString<TvConfigPushPayload>(req.bodyText()) }.getOrNull()
                 if (cfg == null) {
-                    writeJsonHttp(output, 400, json.encodeToString(TvConfigPushResponse(ok = false, error = "Invalid config JSON")))
+                    writeJsonHttp(output, 400, json.encodeToString(TvConfigPushResponse(ok = false, error = "Invalid config JSON")), requestOrigin)
                     return
                 }
                 val result = runCatching { onConfigPush(cfg, device.deviceName) }.getOrElse { err ->
                     TvConfigPushResponse(ok = false, error = err.message ?: "Config sync failed")
                 }
-                writeJsonHttp(output, 200, json.encodeToString(result))
+                writeJsonHttp(output, 200, json.encodeToString(result), requestOrigin)
             }
             else -> {
-                writeJsonHttp(output, 404, json.encodeToString(TvOkResponse(ok = false, error = "Not found")))
+                writeJsonHttp(output, 404, json.encodeToString(TvOkResponse(ok = false, error = "Not found")), requestOrigin)
             }
         }
     }
@@ -260,15 +445,16 @@ class TvMobileCompanionServer(
         output: OutputStream,
         req: ParsedRequest
     ): Boolean {
+        val requestOrigin = req.headers["origin"]
         val token = req.queryParams["token"]?.trim()?.takeIf { it.isNotEmpty() } ?: extractBearerToken(req)
         val device = token?.let { authenticateBearerToken(it) }
         if (device == null) {
-            writeJsonHttp(output, 401, json.encodeToString(TvOkResponse(ok = false, error = "Unauthorized")))
+            writeJsonHttp(output, 401, json.encodeToString(TvOkResponse(ok = false, error = "Unauthorized")), requestOrigin)
             return false
         }
         val wsKey = req.headers["sec-websocket-key"]?.trim()?.takeIf { it.isNotEmpty() }
         if (wsKey == null) {
-            writeJsonHttp(output, 400, json.encodeToString(TvOkResponse(ok = false, error = "Missing Sec-WebSocket-Key")))
+            writeJsonHttp(output, 400, json.encodeToString(TvOkResponse(ok = false, error = "Missing Sec-WebSocket-Key")), requestOrigin)
             return false
         }
 
@@ -527,24 +713,48 @@ class TvMobileCompanionServer(
         return result
     }
 
-    private fun writeJsonHttp(output: OutputStream, code: Int, body: String) {
+    private fun writeJsonHttp(
+        output: OutputStream,
+        code: Int,
+        body: String,
+        requestOrigin: String? = null
+    ) {
         val statusText = when (code) {
             200 -> "OK"
             400 -> "Bad Request"
             401 -> "Unauthorized"
             404 -> "Not Found"
             413 -> "Payload Too Large"
+            429 -> "Too Many Requests"
             else -> "Error"
         }
-        writeRawHttp(output, code, statusText, "application/json; charset=utf-8", body.toByteArray(Charsets.UTF_8))
+        writeRawHttp(
+            output = output,
+            code = code,
+            reason = statusText,
+            contentType = "application/json; charset=utf-8",
+            bodyBytes = body.toByteArray(Charsets.UTF_8),
+            requestOrigin = requestOrigin
+        )
     }
 
-    private fun writeRawHttp(output: OutputStream, code: Int, reason: String, contentType: String, bodyBytes: ByteArray) {
+    private fun writeRawHttp(
+        output: OutputStream,
+        code: Int,
+        reason: String,
+        contentType: String,
+        bodyBytes: ByteArray,
+        requestOrigin: String? = null
+    ) {
+        val allowedOrigin = resolveAllowedCorsOrigin(requestOrigin)
         val headers = buildString {
             append("HTTP/1.1 $code $reason\r\n")
             append("Content-Type: $contentType\r\n")
             append("Content-Length: ${bodyBytes.size}\r\n")
-            append("Access-Control-Allow-Origin: *\r\n")
+            if (allowedOrigin != null) {
+                append("Access-Control-Allow-Origin: $allowedOrigin\r\n")
+                append("Vary: Origin\r\n")
+            }
             append("Access-Control-Allow-Headers: Content-Type, Authorization\r\n")
             append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
             append("Cache-Control: no-store\r\n")

@@ -8,7 +8,8 @@ package com.euthopiar.tv.companion
  * - Zero innerHTML interpolation of dynamic or remote strings (DOM created strictly via textContent).
  * - Staged draft queue with diff preview, Discard, and explicit Commit -> TV Confirmation flow.
  * - Inline per-item validation errors without losing valid staged items.
- * - Supports Plugins/Repos, Stremio Addons, Debrid API keys, Simkl OAuth/token, Backup Export/Import,
+ * - Supports Plugins/Repos, Stremio Addons, Debrid API keys, Trakt/Simkl OAuth/token,
+ *   Google Cloud Sync session pairing, TV Profile Avatar customization, Backup Export/Import,
  *   and instant TV Search keyboard mode.
  */
 object TvCompanionWebPortalHtml {
@@ -27,24 +28,20 @@ object TvCompanionWebPortalHtml {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#09090D">
+<meta name="theme-color" content="#000000">
 <title>Euthopiar TV · Companion</title>
 <style>
 :root{
-  --bg:#09090D;--surface:rgba(255,255,255,.055);--surface-hi:rgba(255,255,255,.09);
-  --surface-card:rgba(16,18,27,.76);--border:rgba(255,255,255,.14);--border-hi:rgba(255,255,255,.32);
+  --bg:#000000;--bg-elev:#09090D;--surface:rgba(255,255,255,.055);--surface-hi:rgba(255,255,255,.09);
+  --surface-card:rgba(15,16,22,.90);--border:rgba(255,255,255,.14);--border-hi:rgba(255,255,255,.32);
   --divider:rgba(255,255,255,.10);--ink:#FFFFFF;--ink-2:rgba(255,255,255,.68);
-  --ink-3:rgba(255,255,255,.46);--ink-dark:#0B0B0F;--ok:#34D399;--warn:#FBBF24;--danger:#F87171;
-  --simkl:#7DD3FC;--ease:cubic-bezier(.23,1,.32,1);
+  --ink-3:rgba(255,255,255,.48);--ink-dark:#0B0B0F;--ok:#34D399;--warn:#FBBF24;--danger:#F87171;
+  --ease:cubic-bezier(.23,1,.32,1);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);
   font-family:-apple-system,BlinkMacSystemFont,'Inter','SF Pro Text','Segoe UI',Roboto,sans-serif;
   -webkit-font-smoothing:antialiased;min-height:100dvh;overflow-x:hidden}
-body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
-  background:
-    radial-gradient(68% 48% at 88% 8%,rgba(42,40,89,.34),transparent 70%),
-    radial-gradient(60% 45% at 12% 72%,rgba(27,54,66,.26),transparent 72%);}
 .shell{position:relative;z-index:1;max-width:680px;margin:0 auto;padding:16px 16px 132px}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0 18px}
 .brand{display:flex;align-items:center;gap:12px}
@@ -54,8 +51,8 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
 .brand-sub{font-size:12px;color:var(--ink-3);margin-top:2px;font-variant-numeric:tabular-nums}
 .status-pill{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;
   background:var(--surface);border:1px solid var(--border);font-size:12px;font-weight:500;color:var(--ink-2)}
-.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px rgba(52,211,153,.55)}
-.dot.offline{background:var(--danger);box-shadow:none}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.dot.offline{background:var(--danger)}
 .tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 0 16px;scrollbar-width:none}
 .tabs::-webkit-scrollbar{display:none}
 .tab{flex:0 0 auto;border:1px solid var(--border);background:var(--surface);color:var(--ink-2);
@@ -66,7 +63,7 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
 .banner{display:none;padding:13px 15px;border-radius:14px;margin-bottom:14px;font-size:13px;line-height:1.45;
   border:1px solid rgba(248,113,113,.38);background:rgba(248,113,113,.12);color:#FFE4E6}
 .banner.show{display:block}
-.banner.info{border-color:rgba(125,211,252,.35);background:rgba(56,189,248,.11);color:#E0F2FE}
+.banner.info{border-color:var(--border-hi);background:rgba(255,255,255,.07);color:#fff}
 .section{display:none;flex-direction:column;gap:14px}
 .section.active{display:flex}
 .panel{background:var(--surface-card);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);
@@ -84,7 +81,6 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
   transition:transform 150ms var(--ease),background 160ms ease,opacity 160ms ease}
 .btn.primary{background:#fff;color:var(--ink-dark);border-color:#fff}
 .btn.danger{border-color:rgba(248,113,113,.38);background:rgba(248,113,113,.12);color:#FCA5A5}
-.btn.simkl{background:linear-gradient(90deg,#fff,#D8F3FF,#7DD3FC);color:var(--ink-dark);border:none}
 .btn.sm{min-height:36px;padding:0 13px;font-size:12.5px}
 .btn:disabled{opacity:.42;cursor:not-allowed}
 .list{display:flex;flex-direction:column}
@@ -103,7 +99,7 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
   background:rgba(255,255,255,.08);border:1px solid var(--border);color:var(--ink-2)}
 .chip.add{background:rgba(52,211,153,.14);border-color:rgba(52,211,153,.35);color:#6EE7B7}
 .chip.rem{background:rgba(248,113,113,.14);border-color:rgba(248,113,113,.35);color:#FCA5A5}
-.chip.upd{background:rgba(125,211,252,.14);border-color:rgba(125,211,252,.35);color:#BAE6FD}
+.chip.upd{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.32);color:#fff}
 .switch{position:relative;width:48px;height:28px;border-radius:999px;background:rgba(255,255,255,.10);
   border:1px solid var(--border);cursor:pointer;transition:background 180ms ease;flex-shrink:0}
 .switch::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;
@@ -116,7 +112,7 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
 .seg-btn.active{background:#fff;color:var(--ink-dark);border-color:#fff;font-weight:600}
 .empty{padding:20px 8px;text-align:center;font-size:13px;color:var(--ink-3)}
 .dock{position:fixed;left:0;right:0;bottom:0;z-index:20;padding:12px 16px calc(14px + env(safe-area-inset-bottom));
-  background:rgba(11,12,18,.90);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);
+  background:rgba(9,9,13,.94);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);
   border-top:1px solid var(--border);transform:translateY(115%);opacity:0;pointer-events:none;
   transition:transform 220ms var(--ease),opacity 180ms ease}
 .dock.show{transform:translateY(0);opacity:1;pointer-events:auto}
@@ -124,10 +120,10 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
 .dock-info{font-size:13.5px;font-weight:600;font-variant-numeric:tabular-nums}
 .dock-sub{font-size:12px;color:var(--ink-3);margin-top:2px}
 .dock-actions{display:flex;gap:8px;align-items:center}
-.overlay{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.72);backdrop-filter:blur(12px);
+.overlay{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.76);backdrop-filter:blur(12px);
   display:none;align-items:center;justify-content:center;padding:20px}
 .overlay.show{display:flex}
-.modal{width:100%;max-width:440px;background:#11131D;border:1px solid var(--border-hi);border-radius:24px;
+.modal{width:100%;max-width:440px;background:#0D0E14;border:1px solid var(--border-hi);border-radius:24px;
   padding:24px;display:flex;flex-direction:column;gap:14px}
 .modal h2{margin:0;font-size:19px;font-weight:600;letter-spacing:-.02em}
 .modal p{margin:0;font-size:13.5px;line-height:1.5;color:var(--ink-2)}
@@ -137,13 +133,24 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
 .spinner{width:22px;height:22px;border:2.5px solid rgba(255,255,255,.22);border-top-color:#fff;
   border-radius:50%;animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-.file-drop{border:1px dashed var(--border-hi);border-radius:14px;padding:18px;text-align:center;
+.file-drop{display:block;border:1px dashed var(--border-hi);border-radius:14px;padding:18px;text-align:center;
   background:rgba(255,255,255,.03);cursor:pointer}
 .err-list{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 .err-item{font-size:12.5px;color:#FCA5A5;background:rgba(248,113,113,.10);border:1px solid rgba(248,113,113,.28);
   padding:8px 11px;border-radius:10px}
 .search-hero{display:flex;flex-direction:column;gap:14px}
-.quick-chips{display:flex;flex-wrap:wrap;gap:8px}
+.profile-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.profile-chip{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;
+  border:1px solid var(--border);background:var(--surface);color:var(--ink-2);font-size:13px;font-weight:500;cursor:pointer}
+.profile-chip.active{background:#fff;color:var(--ink-dark);border-color:#fff;font-weight:600}
+.profile-chip img{width:24px;height:24px;border-radius:50%;object-fit:cover;background:#16171F}
+.avatar-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.avatar-tile{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 6px;border-radius:14px;
+  border:1px solid var(--border);background:rgba(255,255,255,.035);cursor:pointer;color:var(--ink-2);font-size:11.5px}
+.avatar-tile.active{border-color:#fff;background:rgba(255,255,255,.14);color:#fff;font-weight:600}
+.avatar-tile img{width:56px;height:56px;border-radius:50%;object-fit:cover;background:#16171F}
+.avatar-preview-row{display:flex;align-items:center;gap:14px;margin-top:12px}
+.avatar-preview-img{width:64px;height:64px;border-radius:50%;object-fit:cover;border:1px solid var(--border-hi);background:#16171F}
 </style>
 </head>
 <body>
@@ -240,12 +247,28 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
     <div class="panel" id="debridKeysPanel"></div>
   </section>
 
+  <section class="section" id="sec-trakt">
+    <div class="panel">
+      <h2 class="panel-title">Trakt.tv Tracking</h2>
+      <p class="panel-desc" id="traktStatusCopy">Authorize on Trakt.tv in your phone browser, then paste the redirect link or authorization code below.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px">
+        <button class="btn primary" id="traktAuthBtn" type="button">Authorize on Trakt.tv</button>
+        <button class="btn danger sm" id="traktDisconnectBtn" type="button" style="display:none">Stage Disconnect</button>
+      </div>
+      <div class="field-row">
+        <input class="input" id="traktCodeInput" type="text" placeholder="Paste Trakt redirect URL or code..." autocomplete="off">
+        <button class="btn primary" id="stageTraktTokenBtn" type="button">Stage</button>
+      </div>
+      <div class="list" id="traktTogglesList" style="margin-top:12px"></div>
+    </div>
+  </section>
+
   <section class="section" id="sec-simkl">
     <div class="panel">
       <h2 class="panel-title">Simkl Watchlist &amp; History</h2>
       <p class="panel-desc" id="simklStatusCopy">Authorize on Simkl in your phone browser, then paste the redirect link or token below.</p>
       <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px">
-        <button class="btn simkl" id="simklAuthBtn" type="button">Authorize on Simkl.com</button>
+        <button class="btn primary" id="simklAuthBtn" type="button">Authorize on Simkl.com</button>
         <button class="btn danger sm" id="simklDisconnectBtn" type="button" style="display:none">Stage Disconnect</button>
       </div>
       <div class="field-row">
@@ -253,6 +276,48 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
         <button class="btn primary" id="stageSimklTokenBtn" type="button">Stage</button>
       </div>
       <div class="list" id="simklTogglesList" style="margin-top:12px"></div>
+    </div>
+  </section>
+
+  <section class="section" id="sec-google">
+    <div class="panel">
+      <h2 class="panel-title">Google Cloud Sync</h2>
+      <p class="panel-desc" id="googleStatusCopy">Sign in with Google on your phone browser, copy the resulting redirect link (or Supabase refresh token), and paste below to sync your TV.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px">
+        <button class="btn primary" id="googleAuthBtn" type="button">Continue with Google</button>
+        <button class="btn danger sm" id="googleSignOutBtn" type="button" style="display:none">Stage Sign Out</button>
+      </div>
+      <div class="field-row">
+        <input class="input" id="googleTokenInput" type="text" placeholder="Paste redirect URL, refresh_token, or session JSON..." autocomplete="off">
+        <button class="btn primary" id="stageGoogleTokenBtn" type="button">Stage</button>
+      </div>
+      <div class="list" id="googleTogglesList" style="margin-top:12px"></div>
+    </div>
+  </section>
+
+  <section class="section" id="sec-avatar">
+    <div class="panel">
+      <h2 class="panel-title">Profile Avatar</h2>
+      <p class="panel-desc">Choose a TV profile, pick a preset avatar, or upload a custom PNG/JPEG photo from your phone.</p>
+      <div class="profile-chips" id="avatarProfileRow"></div>
+      <div class="avatar-grid" id="avatarPresetGrid"></div>
+    </div>
+    <div class="panel">
+      <h2 class="panel-title">Upload Custom Photo</h2>
+      <p class="panel-desc">Automatically cropped to a crisp circular avatar (PNG/JPEG, 512 KB max) and saved directly on your TV.</p>
+      <label class="file-drop" for="avatarFileInput" id="avatarDropLabel">
+        <div style="font-weight:600;font-size:14px">Tap to choose a PNG or JPEG photo</div>
+        <div class="row-sub" id="avatarFileStatus" style="margin-top:4px">Maximum size 512 KB after optimization</div>
+      </label>
+      <input type="file" id="avatarFileInput" accept="image/png,image/jpeg" style="display:none">
+      <div class="avatar-preview-row" id="avatarPreviewRow" style="display:none">
+        <img class="avatar-preview-img" id="avatarCustomPreview" alt="Custom avatar preview">
+        <div class="row-meta">
+          <div class="row-title" id="avatarCustomTitle">Custom photo staged</div>
+          <div class="row-sub" id="avatarCustomSub">Ready to commit to TV</div>
+        </div>
+        <button class="btn sm" id="avatarCustomClearBtn" type="button">Undo</button>
+      </div>
     </div>
   </section>
 
@@ -315,7 +380,7 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
   const HEADERS = {"Content-Type":"application/json","X-Session-Token":TOKEN};
 
   let tvState = null;
-  let activeTab = INITIAL_SECTION;
+  let activeTab = INITIAL_SECTION === "profiles" ? "avatar" : INITIAL_SECTION;
   let pollTimer = null;
   let searchDebounce = null;
 
@@ -331,9 +396,19 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
     debridEnabled: null,
     debridProvider: null,
     debridKeys: { realDebridKey: null, allDebridKey: null, torBoxKey: null },
+    traktCode: null,
+    traktDisconnect: false,
+    traktToggles: {},
     simklCode: null,
     simklDisconnect: false,
     simklToggles: {},
+    googleToken: null,
+    googleSignOut: false,
+    googleToggles: {},
+    avatarProfileId: null,
+    avatarPresetId: null,
+    avatarCustomBase64: null,
+    avatarCustomSizeKb: 0,
     backupJson: null,
     backupSummary: null
   };
@@ -366,13 +441,26 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
     draft.debridEnabled = null;
     draft.debridProvider = null;
     draft.debridKeys = { realDebridKey: null, allDebridKey: null, torBoxKey: null };
+    draft.traktCode = null;
+    draft.traktDisconnect = false;
+    draft.traktToggles = {};
     draft.simklCode = null;
     draft.simklDisconnect = false;
     draft.simklToggles = {};
+    draft.googleToken = null;
+    draft.googleSignOut = false;
+    draft.googleToggles = {};
+    draft.avatarPresetId = null;
+    draft.avatarCustomBase64 = null;
+    draft.avatarCustomSizeKb = 0;
     draft.backupJson = null;
     draft.backupSummary = null;
     document.getElementById("backupFileStatus").textContent = "Maximum size 15 MB";
     document.getElementById("simklCodeInput").value = "";
+    document.getElementById("traktCodeInput").value = "";
+    document.getElementById("googleTokenInput").value = "";
+    document.getElementById("avatarFileStatus").textContent = "Maximum size 512 KB after optimization";
+    document.getElementById("avatarPreviewRow").style.display = "none";
   }
 
   function countPendingChanges(){
@@ -384,11 +472,26 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
     if(draft.debridEnabled !== null && draft.debridEnabled !== tvState.debrid.enabled) c++;
     if(draft.debridProvider !== null && draft.debridProvider !== tvState.debrid.activeProvider) c++;
     ["realDebridKey","allDebridKey","torBoxKey"].forEach(k => { if(draft.debridKeys[k] !== null) c++; });
+    if(tvState.trakt){
+      if(draft.traktDisconnect && tvState.trakt.connected) c++;
+      if(draft.traktCode) c++;
+      Object.keys(draft.traktToggles).forEach(k => {
+        if(draft.traktToggles[k] !== tvState.trakt[k]) c++;
+      });
+    }
     if(draft.simklDisconnect && tvState.simkl.connected) c++;
     if(draft.simklCode) c++;
     Object.keys(draft.simklToggles).forEach(k => {
       if(draft.simklToggles[k] !== tvState.simkl[k]) c++;
     });
+    if(tvState.google){
+      if(draft.googleSignOut && tvState.google.connected) c++;
+      if(draft.googleToken) c++;
+      Object.keys(draft.googleToggles).forEach(k => {
+        if(draft.googleToggles[k] !== tvState.google[k]) c++;
+      });
+    }
+    if(draft.avatarCustomBase64 || draft.avatarPresetId) c++;
     if(draft.backupJson) c++;
     return c;
   }
@@ -405,9 +508,19 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
   }
 
   function buildTabs(){
+    const baseTabs = [
+      {id:"plugins",label:"Plugins"},
+      {id:"addons",label:"Addons"},
+      {id:"debrid",label:"Debrid"},
+      {id:"trakt",label:"Trakt"},
+      {id:"simkl",label:"Simkl"},
+      {id:"google",label:"Cloud Sync"},
+      {id:"avatar",label:"Avatar"},
+      {id:"backup",label:"Backup"}
+    ];
     const tabs = activeTab === "search"
-      ? [{id:"search",label:"TV Search"},{id:"plugins",label:"Plugins"},{id:"addons",label:"Addons"},{id:"debrid",label:"Debrid"},{id:"simkl",label:"Simkl"},{id:"backup",label:"Backup"}]
-      : [{id:"plugins",label:"Plugins"},{id:"addons",label:"Addons"},{id:"debrid",label:"Debrid"},{id:"simkl",label:"Simkl"},{id:"backup",label:"Backup"}];
+      ? [{id:"search",label:"TV Search"}].concat(baseTabs)
+      : baseTabs;
     const bar = document.getElementById("tabBar");
     clearNode(bar);
     tabs.forEach(t => {
@@ -433,7 +546,10 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
     renderPlugins();
     renderAddons();
     renderDebrid();
+    renderTrakt();
     renderSimkl();
+    renderGoogle();
+    renderAvatar();
     renderBackup();
     updateDock();
   }
@@ -650,6 +766,49 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
     });
   }
 
+  function renderTrakt(){
+    if(!tvState.trakt) return;
+    const connected = tvState.trakt.connected && !draft.traktDisconnect;
+    const uname = tvState.trakt.username || "Trakt User";
+    document.getElementById("traktStatusCopy").textContent = draft.traktDisconnect
+      ? "Staged to disconnect Trakt.tv on commit."
+      : draft.traktCode
+        ? "New Trakt code/token staged. Tap Commit to verify and link on TV."
+        : connected
+          ? "Linked to " + uname + " on your TV. Adjust sync toggles below or disconnect."
+          : "Tap Authorize to sign in on Trakt.tv in your phone browser, then paste the redirect link or code below.";
+
+    const discBtn = document.getElementById("traktDisconnectBtn");
+    discBtn.style.display = tvState.trakt.connected ? "inline-flex" : "none";
+    discBtn.textContent = draft.traktDisconnect ? "Undo Disconnect" : "Stage Disconnect";
+
+    const list = document.getElementById("traktTogglesList");
+    clearNode(list);
+    if(connected || draft.traktCode){
+      [
+        {k:"scrobbleEnabled", t:"Auto-scrobble playback", d:"Broadcast live playback and 85% completion to Trakt"},
+        {k:"syncWatchlist", t:"Sync watchlist", d:"Keep Trakt watchlist aligned with Library"},
+        {k:"syncPlayback", t:"Sync playback progress", d:"Resume movies and episodes across Trakt apps"},
+        {k:"syncHistory", t:"Sync watched history", d:"Import & export completed movies and episodes"}
+      ].forEach(item => {
+        const cur = draft.traktToggles[item.k] !== undefined ? draft.traktToggles[item.k] : tvState.trakt[item.k];
+        const r = el("div", "row");
+        const m = el("div", "row-meta");
+        m.appendChild(el("div", "row-title", item.t));
+        m.appendChild(el("div", "row-sub", item.d));
+        const sw = el("button", "switch" + (cur ? " on" : ""));
+        sw.type = "button";
+        sw.onclick = () => {
+          const next = !cur;
+          if(next === tvState.trakt[item.k]) delete draft.traktToggles[item.k]; else draft.traktToggles[item.k] = next;
+          renderTrakt(); updateDock();
+        };
+        r.appendChild(m); r.appendChild(sw);
+        list.appendChild(r);
+      });
+    }
+  }
+
   function renderSimkl(){
     const connected = tvState.simkl.connected && !draft.simklDisconnect;
     document.getElementById("simklStatusCopy").textContent = draft.simklDisconnect
@@ -690,6 +849,108 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
     }
   }
 
+  function renderGoogle(){
+    if(!tvState.google) return;
+    const connected = tvState.google.connected && !draft.googleSignOut;
+    const label = tvState.google.email || tvState.google.displayName || "Cloud Account";
+    document.getElementById("googleStatusCopy").textContent = draft.googleSignOut
+      ? "Staged to sign out of Google Cloud Sync on commit."
+      : draft.googleToken
+        ? "Cloud credential staged. Tap Commit to verify and restore your cloud sync on TV."
+        : connected
+          ? "Signed in as " + label + ". Toggle synced categories below or sign out."
+          : "Tap Continue with Google on your phone browser, then copy the resulting redirect link (or paste a Supabase refresh token) below.";
+
+    const authBtn = document.getElementById("googleAuthBtn");
+    authBtn.disabled = !tvState.google.oauthConfigured;
+    const outBtn = document.getElementById("googleSignOutBtn");
+    outBtn.style.display = tvState.google.connected ? "inline-flex" : "none";
+    outBtn.textContent = draft.googleSignOut ? "Undo Sign Out" : "Stage Sign Out";
+
+    const list = document.getElementById("googleTogglesList");
+    clearNode(list);
+    if(connected || draft.googleToken){
+      [
+        {k:"syncPlayback", t:"Watch progress & history", d:"Sync Continue Watching across Mobile & TV"},
+        {k:"syncWatchlist", t:"Watchlist & bookmarks", d:"Keep saved movies and shows synced"},
+        {k:"syncPlaylists", t:"Custom playlists", d:"Sync custom collections across devices"},
+        {k:"syncSettings", t:"Preferences", d:"Sync subtitle styling, quality, and display settings"},
+        {k:"syncAddons", t:"Repos & Stremio addons", d:"Keep sources synchronized across devices"}
+      ].forEach(item => {
+        const cur = draft.googleToggles[item.k] !== undefined ? draft.googleToggles[item.k] : tvState.google[item.k];
+        const r = el("div", "row");
+        const m = el("div", "row-meta");
+        m.appendChild(el("div", "row-title", item.t));
+        m.appendChild(el("div", "row-sub", item.d));
+        const sw = el("button", "switch" + (cur ? " on" : ""));
+        sw.type = "button";
+        sw.onclick = () => {
+          const next = !cur;
+          if(next === tvState.google[item.k]) delete draft.googleToggles[item.k]; else draft.googleToggles[item.k] = next;
+          renderGoogle(); updateDock();
+        };
+        r.appendChild(m); r.appendChild(sw);
+        list.appendChild(r);
+      });
+    }
+  }
+
+  function avatarImageUrl(avatarId){
+    return "/api/avatar/image?id=" + encodeURIComponent(avatarId) + "&token=" + encodeURIComponent(TOKEN);
+  }
+
+  function renderAvatar(){
+    if(!tvState.avatar) return;
+    const av = tvState.avatar;
+    if(!draft.avatarProfileId || !av.profiles.some(p => p.id === draft.avatarProfileId)){
+      draft.avatarProfileId = av.targetProfileId || av.activeProfileId;
+    }
+
+    const profRow = document.getElementById("avatarProfileRow");
+    clearNode(profRow);
+    av.profiles.forEach(p => {
+      const chip = el("button", "profile-chip" + (draft.avatarProfileId === p.id ? " active" : ""));
+      chip.type = "button";
+      const img = document.createElement("img");
+      img.src = avatarImageUrl(p.avatarId);
+      img.alt = p.name;
+      chip.appendChild(img);
+      chip.appendChild(el("span", "", p.name));
+      chip.onclick = () => {
+        draft.avatarProfileId = p.id;
+        renderAvatar();
+      };
+      profRow.appendChild(chip);
+    });
+
+    const activeProf = av.profiles.find(p => p.id === draft.avatarProfileId);
+    const currentId = draft.avatarPresetId || (activeProf ? activeProf.avatarId : "");
+
+    const grid = document.getElementById("avatarPresetGrid");
+    clearNode(grid);
+    const options = av.presets.concat(
+      (av.recentCustomAvatars || []).map((cid, idx) => ({ id: cid, label: "Recent " + (idx + 1) }))
+    );
+    options.forEach(opt => {
+      const selected = !draft.avatarCustomBase64 && currentId === opt.id;
+      const tile = el("button", "avatar-tile" + (selected ? " active" : ""));
+      tile.type = "button";
+      const img = document.createElement("img");
+      img.src = avatarImageUrl(opt.id);
+      img.alt = opt.label;
+      tile.appendChild(img);
+      tile.appendChild(el("span", "", opt.label));
+      tile.onclick = () => {
+        draft.avatarCustomBase64 = null;
+        draft.avatarCustomSizeKb = 0;
+        document.getElementById("avatarPreviewRow").style.display = "none";
+        draft.avatarPresetId = (activeProf && opt.id === activeProf.avatarId) ? null : opt.id;
+        renderAvatar(); updateDock();
+      };
+      grid.appendChild(tile);
+    });
+  }
+
   function renderBackup(){
     const s = tvState.backupStats;
     document.getElementById("backupStatsText").textContent =
@@ -703,6 +964,12 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
       document.getElementById("statusText").textContent = "Ended";
       showBanner("TV session closed or expired. Scan a fresh QR code on your TV to reconnect.", false);
       throw new Error("Session expired");
+    }
+    if(res.status === 429){
+      const errBody = await res.json().catch(() => ({}));
+      const msg = errBody.error || "Too many attempts. Wait 60s and reopen the QR portal on your TV.";
+      showBanner(msg, false);
+      throw new Error(msg);
     }
     return res;
   }
@@ -822,7 +1089,10 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
       || draft.debridKeys.allDebridKey !== null
       || draft.debridKeys.torBoxKey !== null;
 
+    const traktHasDiff = !!tvState.trakt && (draft.traktDisconnect || !!draft.traktCode || Object.keys(draft.traktToggles).length > 0);
     const simklHasDiff = draft.simklDisconnect || !!draft.simklCode || Object.keys(draft.simklToggles).length > 0;
+    const googleHasDiff = !!tvState.google && (draft.googleSignOut || !!draft.googleToken || Object.keys(draft.googleToggles).length > 0);
+    const avatarHasDiff = !!(draft.avatarCustomBase64 || draft.avatarPresetId);
 
     const payload = {
       repositoriesToAdd: draft.reposAdd,
@@ -840,12 +1110,34 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
         allDebridKey: draft.debridKeys.allDebridKey,
         torBoxKey: draft.debridKeys.torBoxKey
       } : null,
+      traktChanges: traktHasDiff ? {
+        codeOrToken: draft.traktCode,
+        disconnect: draft.traktDisconnect,
+        scrobbleEnabled: draft.traktToggles.scrobbleEnabled ?? null,
+        syncWatchlist: draft.traktToggles.syncWatchlist ?? null,
+        syncPlayback: draft.traktToggles.syncPlayback ?? null,
+        syncHistory: draft.traktToggles.syncHistory ?? null
+      } : null,
       simklChanges: simklHasDiff ? {
         codeOrToken: draft.simklCode,
         disconnect: draft.simklDisconnect,
         scrobbleEnabled: draft.simklToggles.scrobbleEnabled ?? null,
         syncWatchlist: draft.simklToggles.syncWatchlist ?? null,
         syncHistory: draft.simklToggles.syncHistory ?? null
+      } : null,
+      googleChanges: googleHasDiff ? {
+        tokenOrRedirectUrl: draft.googleToken,
+        signOut: draft.googleSignOut,
+        syncPlayback: draft.googleToggles.syncPlayback ?? null,
+        syncWatchlist: draft.googleToggles.syncWatchlist ?? null,
+        syncPlaylists: draft.googleToggles.syncPlaylists ?? null,
+        syncSettings: draft.googleToggles.syncSettings ?? null,
+        syncAddons: draft.googleToggles.syncAddons ?? null
+      } : null,
+      avatarChanges: avatarHasDiff ? {
+        profileId: draft.avatarProfileId,
+        presetOrRecentAvatarId: draft.avatarCustomBase64 ? null : draft.avatarPresetId,
+        customImageBase64: draft.avatarCustomBase64
       } : null,
       backupRestoreJson: draft.backupJson
     };
@@ -864,6 +1156,44 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
     }
   }
 
+  function encodeImageForAvatar(file){
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Could not read image file"));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("Unsupported or corrupt image"));
+        img.onload = () => {
+          const size = 256;
+          const canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          let dataUrl = canvas.toDataURL("image/png");
+          if(dataUrl.length > 680000){
+            dataUrl = canvas.toDataURL("image/jpeg", 0.90);
+          }
+          const b64Len = Math.floor((dataUrl.split(",")[1] || "").length * 0.75);
+          if(b64Len > 512 * 1024){
+            dataUrl = canvas.toDataURL("image/jpeg", 0.76);
+          }
+          const finalBytes = Math.floor((dataUrl.split(",")[1] || "").length * 0.75);
+          if(finalBytes > 512 * 1024){
+            reject(new Error("Image remains over 512 KB after optimization"));
+            return;
+          }
+          resolve({ dataUrl, kb: Math.max(1, Math.round(finalBytes / 1024)) });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   function wireEvents(){
     document.getElementById("repoUrlInput").onkeydown = (e) => {
       if(e.key === "Enter"){ e.preventDefault(); document.getElementById("stageRepoBtn").click(); }
@@ -871,9 +1201,16 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
     document.getElementById("addonUrlInput").onkeydown = (e) => {
       if(e.key === "Enter"){ e.preventDefault(); document.getElementById("stageAddonBtn").click(); }
     };
+    document.getElementById("traktCodeInput").onkeydown = (e) => {
+      if(e.key === "Enter"){ e.preventDefault(); document.getElementById("stageTraktTokenBtn").click(); }
+    };
     document.getElementById("simklCodeInput").onkeydown = (e) => {
       if(e.key === "Enter"){ e.preventDefault(); document.getElementById("stageSimklTokenBtn").click(); }
     };
+    document.getElementById("googleTokenInput").onkeydown = (e) => {
+      if(e.key === "Enter"){ e.preventDefault(); document.getElementById("stageGoogleTokenBtn").click(); }
+    };
+
     document.getElementById("stageRepoBtn").onclick = () => {
       const inp = document.getElementById("repoUrlInput");
       const val = inp.value.trim();
@@ -908,6 +1245,27 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
       renderDebrid(); updateDock();
     };
 
+    document.getElementById("traktAuthBtn").onclick = async () => {
+      try{
+        const res = await apiFetch("/api/trakt-auth");
+        const data = await res.json();
+        if(data.authUrl) window.open(data.authUrl, "_blank", "noopener");
+      }catch(e){ showBanner("Could not start Trakt authorization: " + e.message, false); }
+    };
+    document.getElementById("stageTraktTokenBtn").onclick = () => {
+      const val = document.getElementById("traktCodeInput").value.trim();
+      if(!val){ showBanner("Paste the Trakt redirect URL or authorization code first.", false); return; }
+      draft.traktCode = val;
+      draft.traktDisconnect = false;
+      showBanner("", false);
+      renderTrakt(); updateDock();
+    };
+    document.getElementById("traktDisconnectBtn").onclick = () => {
+      draft.traktDisconnect = !draft.traktDisconnect;
+      if(draft.traktDisconnect) draft.traktCode = null;
+      renderTrakt(); updateDock();
+    };
+
     document.getElementById("simklAuthBtn").onclick = async () => {
       try{
         const res = await apiFetch("/api/simkl/auth-url");
@@ -927,6 +1285,61 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
       draft.simklDisconnect = !draft.simklDisconnect;
       if(draft.simklDisconnect) draft.simklCode = null;
       renderSimkl(); updateDock();
+    };
+
+    document.getElementById("googleAuthBtn").onclick = async () => {
+      try{
+        const res = await apiFetch("/api/google/auth-url");
+        const data = await res.json();
+        if(data.configured && data.authUrl){
+          window.open(data.authUrl, "_blank", "noopener");
+        } else {
+          showBanner("Supabase Cloud Sync is not configured in this build.", false);
+        }
+      }catch(e){ showBanner("Could not start Google Cloud sign-in: " + e.message, false); }
+    };
+    document.getElementById("stageGoogleTokenBtn").onclick = () => {
+      const val = document.getElementById("googleTokenInput").value.trim();
+      if(!val){ showBanner("Paste your Google/Supabase redirect URL or refresh token first.", false); return; }
+      draft.googleToken = val;
+      draft.googleSignOut = false;
+      showBanner("", false);
+      renderGoogle(); updateDock();
+    };
+    document.getElementById("googleSignOutBtn").onclick = () => {
+      draft.googleSignOut = !draft.googleSignOut;
+      if(draft.googleSignOut) draft.googleToken = null;
+      renderGoogle(); updateDock();
+    };
+
+    document.getElementById("avatarFileInput").onchange = async (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if(!file) return;
+      if(!/^image\/(png|jpeg|jpg)$/i.test(file.type)){
+        showBanner("Please choose a PNG or JPEG image.", false); return;
+      }
+      try{
+        const result = await encodeImageForAvatar(file);
+        draft.avatarCustomBase64 = result.dataUrl;
+        draft.avatarCustomSizeKb = result.kb;
+        draft.avatarPresetId = null;
+        document.getElementById("avatarCustomPreview").src = result.dataUrl;
+        document.getElementById("avatarCustomTitle").textContent = file.name;
+        document.getElementById("avatarCustomSub").textContent = result.kb + " KB PNG/JPEG staged · Tap Commit";
+        document.getElementById("avatarPreviewRow").style.display = "flex";
+        document.getElementById("avatarFileStatus").textContent = file.name + " (" + result.kb + " KB)";
+        showBanner("", false);
+        renderAvatar(); updateDock();
+      }catch(e){
+        showBanner(e.message || "Could not process selected photo.", false);
+      }
+    };
+    document.getElementById("avatarCustomClearBtn").onclick = () => {
+      draft.avatarCustomBase64 = null;
+      draft.avatarCustomSizeKb = 0;
+      document.getElementById("avatarPreviewRow").style.display = "none";
+      document.getElementById("avatarFileStatus").textContent = "Maximum size 512 KB after optimization";
+      renderAvatar(); updateDock();
     };
 
     document.getElementById("exportBackupBtn").onclick = () => {

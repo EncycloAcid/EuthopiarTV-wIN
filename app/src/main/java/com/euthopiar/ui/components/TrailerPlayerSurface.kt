@@ -12,7 +12,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,14 +37,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.Replay10
-import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material.icons.rounded.Close
 import com.euthopiar.ui.icons.LucideIcons
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -58,8 +49,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -102,8 +95,9 @@ import com.euthopiar.core.trailer.TrailerExtractionPlatform
 import com.euthopiar.core.trailer.TrailerPlaybackResolver
 import com.euthopiar.core.trailer.TrailerPlaybackSource
 import com.euthopiar.ui.details.YoutubeChunkedDataSourceFactory
-import com.euthopiar.ui.longpress.ImageTopScrim
 import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.HairlineWidth
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
 import com.euthopiar.ui.theme.ShapeFull
@@ -111,7 +105,9 @@ import com.euthopiar.ui.theme.heroMoodGlassSurface
 import com.euthopiar.ui.theme.pressable
 import com.euthopiar.ui.theme.rememberHeroMoodGlassColor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -156,6 +152,7 @@ fun TrailerPlayerSurface(
     val lifecycleOwner = LocalLifecycleOwner.current
     val reduceMotion = LocalReduceMotion.current
     val isAmoled = LocalAmoledMode.current
+    val coroutineScope = rememberCoroutineScope()
 
     val latestOnControlsVisibilityChanged = rememberUpdatedState(onControlsVisibilityChanged)
     val latestOnPlaybackFailure = rememberUpdatedState(onPlaybackFailure)
@@ -170,6 +167,8 @@ fun TrailerPlayerSurface(
     var playerContainer by remember { mutableStateOf<TrailerTextureContainer?>(null) }
     var positionMs by remember(trailerUrl) { mutableLongStateOf(0L) }
     var durationMs by remember(trailerUrl) { mutableLongStateOf(0L) }
+    var pendingSeekTargetMs by remember(trailerUrl) { mutableStateOf<Long?>(null) }
+    var seekDebounceJob by remember(trailerUrl) { mutableStateOf<Job?>(null) }
 
     var controlsVisible by remember { mutableStateOf(true) }
     var interactionTick by remember { mutableIntStateOf(0) }
@@ -328,6 +327,9 @@ fun TrailerPlayerSurface(
         lifecycleOwner.lifecycle.addObserver(observer)
 
         onDispose {
+            seekDebounceJob?.cancel()
+            seekDebounceJob = null
+            pendingSeekTargetMs = null
             lifecycleOwner.lifecycle.removeObserver(observer)
             exoPlayer?.removeListener(listener)
             detachVideoSurface()
@@ -346,10 +348,38 @@ fun TrailerPlayerSurface(
     LaunchedEffect(exoPlayer, controlsVisible, isPlaying) {
         val player = exoPlayer ?: return@LaunchedEffect
         while (controlsVisible || !isPlaying) {
-            positionMs = player.currentPosition.coerceAtLeast(0L)
+            if (pendingSeekTargetMs == null) {
+                positionMs = player.currentPosition.coerceAtLeast(0L)
+            }
             durationMs = player.duration.takeIf { it > 0L } ?: 0L
             delay(250L)
         }
+    }
+
+    fun seekTrailerBy(deltaMs: Long) {
+        val player = exoPlayer ?: return
+        val effectiveDuration = player.duration.takeIf { it > 0L } ?: durationMs
+        val anchor = pendingSeekTargetMs ?: player.currentPosition.coerceAtLeast(0L)
+        val rawTarget = anchor + deltaMs
+        val clamped = if (effectiveDuration > 0L) {
+            rawTarget.coerceIn(0L, effectiveDuration)
+        } else {
+            rawTarget.coerceAtLeast(0L)
+        }
+        pendingSeekTargetMs = clamped
+        positionMs = clamped
+        if (effectiveDuration > 0L) {
+            durationMs = effectiveDuration
+        }
+        seekDebounceJob?.cancel()
+        seekDebounceJob = coroutineScope.launch {
+            delay(220L)
+            val commitTarget = pendingSeekTargetMs ?: clamped
+            player.seekTo(commitTarget)
+            pendingSeekTargetMs = null
+        }
+        controlsVisible = true
+        interactionTick++
     }
 
     val hudVisible = controlsVisible || !isPlaying || isBuffering
@@ -358,11 +388,14 @@ fun TrailerPlayerSurface(
     val trailerHostFocusRequester = remember { FocusRequester() }
     LaunchedEffect(enableTvRemoteControls, hudVisible) {
         if (!enableTvRemoteControls) return@LaunchedEffect
-        if (hudVisible) {
-            delay(40)
-            runCatching { resolvedPlayFocusRequester.requestFocus() }
-        } else {
-            runCatching { trailerHostFocusRequester.requestFocus() }
+        val target = if (hudVisible) resolvedPlayFocusRequester else trailerHostFocusRequester
+        for (attempt in 0 until 6) {
+            withFrameNanos { }
+            val focused = runCatching {
+                target.requestFocus()
+                true
+            }.getOrDefault(false)
+            if (focused) break
         }
     }
 
@@ -382,84 +415,102 @@ fun TrailerPlayerSurface(
                     Modifier
                         .focusGroup()
                         .onPreviewKeyEvent { event ->
-                        if ((event.key == Key.Back || event.key == Key.Escape) && onCloseVideo != null) {
-                            return@onPreviewKeyEvent when (event.type) {
-                                KeyEventType.KeyDown -> {
-                                    if (event.nativeKeyEvent.repeatCount == 0) {
-                                        trailerBackArmed = true
+                            val nativeKeyCode = event.nativeKeyEvent.keyCode
+                            val isBackKey = event.key == Key.Back ||
+                                event.key == Key.Escape ||
+                                nativeKeyCode == android.view.KeyEvent.KEYCODE_BACK ||
+                                nativeKeyCode == android.view.KeyEvent.KEYCODE_ESCAPE
+                            if (isBackKey && onCloseVideo != null) {
+                                return@onPreviewKeyEvent when (event.type) {
+                                    KeyEventType.KeyDown -> {
+                                        if (event.nativeKeyEvent.repeatCount == 0) {
+                                            trailerBackArmed = true
+                                        }
+                                        true
                                     }
+                                    KeyEventType.KeyUp -> {
+                                        val wasArmed = trailerBackArmed
+                                        trailerBackArmed = false
+                                        if (wasArmed && !event.nativeKeyEvent.isCanceled) {
+                                            exoPlayer?.pause()
+                                            onCloseVideo()
+                                        }
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when {
+                                event.key == Key.MediaPlayPause ||
+                                    event.key == Key.Spacebar ||
+                                    nativeKeyCode == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+                                    nativeKeyCode == android.view.KeyEvent.KEYCODE_SPACE ||
+                                    nativeKeyCode == android.view.KeyEvent.KEYCODE_HEADSETHOOK -> {
+                                    exoPlayer?.let { player ->
+                                        if (player.isPlaying) player.pause() else player.play()
+                                    }
+                                    controlsVisible = true
+                                    interactionTick++
                                     true
                                 }
-                                KeyEventType.KeyUp -> {
-                                    val wasArmed = trailerBackArmed
-                                    trailerBackArmed = false
-                                    if (wasArmed && !event.nativeKeyEvent.isCanceled) {
-                                        exoPlayer?.pause()
-                                        onCloseVideo()
-                                    }
+                                event.key == Key.MediaPlay ||
+                                    nativeKeyCode == android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                                    exoPlayer?.play()
+                                    controlsVisible = true
+                                    interactionTick++
+                                    true
+                                }
+                                event.key == Key.MediaPause ||
+                                    nativeKeyCode == android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                                    exoPlayer?.pause()
+                                    controlsVisible = true
+                                    interactionTick++
+                                    true
+                                }
+                                event.key == Key.MediaRewind ||
+                                    nativeKeyCode == android.view.KeyEvent.KEYCODE_MEDIA_REWIND ||
+                                    nativeKeyCode == android.view.KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD -> {
+                                    seekTrailerBy(-10_000L)
+                                    true
+                                }
+                                event.key == Key.MediaFastForward ||
+                                    nativeKeyCode == android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD ||
+                                    nativeKeyCode == android.view.KeyEvent.KEYCODE_MEDIA_STEP_FORWARD -> {
+                                    seekTrailerBy(10_000L)
+                                    true
+                                }
+                                event.key == Key.VolumeMute || event.key == Key.M -> {
+                                    isMuted = !isMuted
+                                    controlsVisible = true
+                                    interactionTick++
+                                    true
+                                }
+                                !hudVisible && (event.key == Key.DirectionLeft ||
+                                    nativeKeyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT) -> {
+                                    seekTrailerBy(-10_000L)
+                                    true
+                                }
+                                !hudVisible && (event.key == Key.DirectionRight ||
+                                    nativeKeyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) -> {
+                                    seekTrailerBy(10_000L)
+                                    true
+                                }
+                                !hudVisible && (event.key == Key.DirectionUp ||
+                                    event.key == Key.DirectionDown ||
+                                    event.key == Key.DirectionCenter ||
+                                    event.key == Key.Enter ||
+                                    event.key == Key.NumPadEnter ||
+                                    nativeKeyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+                                    nativeKeyCode == android.view.KeyEvent.KEYCODE_ENTER ||
+                                    nativeKeyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) -> {
+                                    controlsVisible = true
+                                    interactionTick++
                                     true
                                 }
                                 else -> false
                             }
                         }
-                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (event.key) {
-                            Key.MediaPlayPause, Key.Spacebar -> {
-                                exoPlayer?.let { player ->
-                                    if (player.isPlaying) player.pause() else player.play()
-                                }
-                                controlsVisible = true
-                                interactionTick++
-                                true
-                            }
-                            Key.MediaPlay -> {
-                                exoPlayer?.play()
-                                controlsVisible = true
-                                interactionTick++
-                                true
-                            }
-                            Key.MediaPause -> {
-                                exoPlayer?.pause()
-                                controlsVisible = true
-                                interactionTick++
-                                true
-                            }
-                            Key.MediaRewind -> {
-                                exoPlayer?.let { player ->
-                                    player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
-                                    positionMs = player.currentPosition.coerceAtLeast(0L)
-                                }
-                                controlsVisible = true
-                                interactionTick++
-                                true
-                            }
-                            Key.MediaFastForward -> {
-                                exoPlayer?.let { player ->
-                                    val dur = player.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
-                                    player.seekTo((player.currentPosition + 10_000L).coerceAtMost(dur))
-                                    positionMs = player.currentPosition.coerceAtLeast(0L)
-                                }
-                                controlsVisible = true
-                                interactionTick++
-                                true
-                            }
-                            Key.VolumeMute, Key.M -> {
-                                isMuted = !isMuted
-                                controlsVisible = true
-                                interactionTick++
-                                true
-                            }
-                            else -> {
-                                if (!hudVisible && (event.key == Key.DirectionUp || event.key == Key.DirectionDown || event.key == Key.DirectionLeft || event.key == Key.DirectionRight || event.key == Key.DirectionCenter || event.key == Key.Enter)) {
-                                    controlsVisible = true
-                                    interactionTick++
-                                    true
-                                } else {
-                                    false
-                                }
-                            }
-                        }
-                    }
                 } else Modifier
             )
     ) {
@@ -525,8 +576,21 @@ fun TrailerPlayerSurface(
         }
 
         if (showBuiltInTopChrome) {
-            // 3. Top gradient scrim so native overlay buttons remain legible
-            ImageTopScrim(modifier = Modifier.align(Alignment.TopCenter))
+            // Top gradient scrim so native overlay buttons remain legible
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.35f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
 
             // 4. Center Loading spinner while initializing/buffering
             AnimatedVisibility(
@@ -616,7 +680,7 @@ fun TrailerPlayerSurface(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = LucideIcons.Close,
                             contentDescription = "Close trailer",
                             tint = Color.White,
                             modifier = Modifier.size(18.dp)
@@ -745,7 +809,7 @@ fun TrailerPlayerSurface(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 TvTrailerDockButton(
-                                    icon = Icons.Filled.Replay10,
+                                    icon = LucideIcons.Replay10,
                                     label = null,
                                     contentDescription = "Rewind 10 seconds",
                                     moodColor = heroMoodColor,
@@ -753,13 +817,7 @@ fun TrailerPlayerSurface(
                                         .focusRequester(rewindFocus)
                                         .then(neighborModifiers(0)),
                                     onFocus = { interactionTick++ },
-                                    onClick = {
-                                        exoPlayer?.let { p ->
-                                            p.seekTo((p.currentPosition - 10_000L).coerceAtLeast(0L))
-                                            positionMs = p.currentPosition.coerceAtLeast(0L)
-                                        }
-                                        interactionTick++
-                                    }
+                                    onClick = { seekTrailerBy(-10_000L) }
                                 )
 
                                 TvTrailerDockButton(
@@ -781,7 +839,7 @@ fun TrailerPlayerSurface(
                                 )
 
                                 TvTrailerDockButton(
-                                    icon = Icons.Filled.Forward10,
+                                    icon = LucideIcons.Forward10,
                                     label = null,
                                     contentDescription = "Forward 10 seconds",
                                     moodColor = heroMoodColor,
@@ -789,14 +847,7 @@ fun TrailerPlayerSurface(
                                         .focusRequester(forwardFocus)
                                         .then(neighborModifiers(2)),
                                     onFocus = { interactionTick++ },
-                                    onClick = {
-                                        exoPlayer?.let { p ->
-                                            val dur = p.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
-                                            p.seekTo((p.currentPosition + 10_000L).coerceAtMost(dur))
-                                            positionMs = p.currentPosition.coerceAtLeast(0L)
-                                        }
-                                        interactionTick++
-                                    }
+                                    onClick = { seekTrailerBy(10_000L) }
                                 )
 
                                 TvTrailerDockButton(
@@ -823,7 +874,7 @@ fun TrailerPlayerSurface(
                                 if (onOpenExternal != null) {
                                     val idx = utilityIdx++
                                     TvTrailerDockButton(
-                                        icon = Icons.Outlined.OpenInNew,
+                                        icon = LucideIcons.OpenInNew,
                                         label = "External",
                                         contentDescription = "Open trailer externally",
                                         moodColor = heroMoodColor,
@@ -840,7 +891,7 @@ fun TrailerPlayerSurface(
                                 if (onCloseVideo != null) {
                                     val idx = utilityIdx
                                     TvTrailerDockButton(
-                                        icon = Icons.Rounded.Close,
+                                        icon = LucideIcons.Close,
                                         label = "Close",
                                         contentDescription = "Close trailer",
                                         moodColor = heroMoodColor,
@@ -1030,8 +1081,8 @@ private fun TvTrailerDockButton(
             .zIndex(if (isFocused) 2f else 0f)
             .tvClickable(
                 shape = buttonShape,
-                focusedScale = 1.08f,
-                pressScale = 0.96f,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 focusedBorderWidth = 0.dp,
                 focusedElevation = 12.dp,
                 onFocusChange = { focused ->
@@ -1047,7 +1098,7 @@ private fun TvTrailerDockButton(
                 isAmoled = isAmoled,
                 hazeState = null,
                 blurRadius = 12.dp,
-                borderWidth = if (isPrimary) 0.9.dp else 0.75.dp,
+                borderWidth = HairlineWidth,
                 topLightAlpha = if (isPrimary) 0.24f else 0.13f,
                 catchlightAlpha = if (isPrimary) 0.56f else 0.44f,
                 useWindowBlurTranslucentFill = !isAmoled
@@ -1090,7 +1141,7 @@ private fun TvTrailerDockButton(
                     text = label,
                     style = TextStyle(
                         fontFamily = AppFontFamily,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                         fontWeight = if (isFocused || isPrimary) FontWeight.SemiBold else FontWeight.Medium,
                         color = contentTint,
                         platformStyle = PlatformTextStyle(includeFontPadding = false)
@@ -1124,7 +1175,7 @@ private fun TrailerCinemaProgressSection(
                 text = formatTrailerTimeMs(positionMs),
                 style = TextStyle(
                     fontFamily = AppFontFamily,
-                    fontSize = 13.5.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     fontFeatureSettings = "tnum",
                     color = Color.White.copy(alpha = 0.92f),
@@ -1135,7 +1186,7 @@ private fun TrailerCinemaProgressSection(
                 text = if (durationMs > 0L) formatTrailerTimeMs(durationMs) else "--:--",
                 style = TextStyle(
                     fontFamily = AppFontFamily,
-                    fontSize = 13.5.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     fontFeatureSettings = "tnum",
                     color = Color.White.copy(alpha = 0.56f),

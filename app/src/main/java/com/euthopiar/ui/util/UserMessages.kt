@@ -60,7 +60,7 @@ fun Throwable.toUserError(): UserError {
 @StringRes
 fun UserError.title(): Int = when (this) {
     is UserError.Offline -> R.string.error_offline_title
-    is UserError.Timeout -> R.string.error_generic_title
+    is UserError.Timeout -> R.string.error_timeout_title
     is UserError.SourceUnavailable -> R.string.error_source_failed_title
     is UserError.NoSources -> R.string.error_no_sources_title
     is UserError.NoResults -> if (query.isNotBlank()) R.string.error_no_results_query_title else R.string.error_no_results_title
@@ -73,7 +73,7 @@ fun UserError.title(): Int = when (this) {
 @StringRes
 fun UserError.hint(): Int = when (this) {
     is UserError.Offline -> R.string.error_offline_hint
-    is UserError.Timeout -> R.string.error_generic_hint
+    is UserError.Timeout -> R.string.error_timeout_hint
     is UserError.SourceUnavailable -> R.string.error_source_failed_hint
     is UserError.NoSources -> R.string.error_no_sources_hint
     is UserError.NoResults -> R.string.error_no_results_hint

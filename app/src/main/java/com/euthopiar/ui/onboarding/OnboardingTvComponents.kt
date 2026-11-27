@@ -45,22 +45,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,13 +61,11 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -114,14 +103,23 @@ import coil3.request.fallback
 import com.euthopiar.R
 import com.euthopiar.core.model.ContentRegionPreset
 import com.euthopiar.data.preferences.CardScaleMode
+import com.euthopiar.data.profile.ProfileAvatarPreset
 import com.euthopiar.data.profile.ProfileType
 import com.euthopiar.data.profile.defaultAvatarPresets
+import com.euthopiar.tv.ecosystem.TvEcosystemBridge
 import com.euthopiar.ui.components.tvClickable
 import com.euthopiar.ui.components.tvToggleable
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.profile.ProfileAvatarImage
 import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.AppTypography
+import com.euthopiar.ui.theme.Background
+import com.euthopiar.ui.theme.Dimens
 import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.HairlineWidth
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.SurfaceLow
+import com.euthopiar.ui.theme.TextSecondary
 import com.euthopiar.ui.theme.heroMoodGlassSurface
 import com.euthopiar.ui.theme.rememberHeroMoodGlassColor
 import dev.chrisbanes.haze.HazeState
@@ -157,14 +155,14 @@ fun OnboardingTvTopHeader(
             .padding(
                 start = horizontalMargin,
                 end = horizontalMargin,
-                top = 14.dp,
+                top = 12.dp,
                 bottom = 6.dp,
             ),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.heightIn(min = 44.dp),
+            modifier = Modifier.heightIn(min = Dimens.minTouchTarget),
             contentAlignment = Alignment.CenterStart,
         ) {
             AnimatedContent(
@@ -207,7 +205,8 @@ private fun TvHeaderBackButton(
 
     Row(
         modifier = Modifier
-            .height(40.dp)
+            .defaultMinSize(minHeight = Dimens.buttonHeight)
+            .height(Dimens.buttonHeight)
             .then(if (backFocusRequester != null) Modifier.focusRequester(backFocusRequester) else Modifier)
             .focusProperties {
                 up = FocusRequester.Cancel
@@ -217,37 +216,37 @@ private fun TvHeaderBackButton(
             }
             .tvClickable(
                 shape = OnboardingControlShape,
-                focusedScale = 1.02f,
-                pressScale = 0.98f,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 unfocusedBorderWidth = 0.dp,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderWidth = 0.dp,
                 focusedElevation = 0.dp,
                 onFocusChange = { isFocused = it },
+                onClickLabel = "Back",
                 onClick = onBack,
             )
             .clip(OnboardingControlShape)
             .background(bg)
             .then(
-                if (!isFocused) Modifier.border(0.5.dp, Color.White.copy(alpha = 0.14f), OnboardingControlShape)
+                if (!isFocused) Modifier.border(HairlineWidth, Color.White.copy(alpha = 0.16f), OnboardingControlShape)
                 else Modifier
             )
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+            imageVector = LucideIcons.ArrowBack,
             contentDescription = "Back",
             tint = fg,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(18.dp),
         )
         Text(
             text = "Back",
-            style = TextStyle(
-                fontFamily = AppFontFamily,
+            style = AppTypography.labelLarge.copy(
                 fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 14.sp,
+                fontSize = 16.sp,
                 color = fg,
             ),
         )
@@ -257,7 +256,7 @@ private fun TvHeaderBackButton(
 @Composable
 private fun TvHeaderWordmark() {
     Row(
-        modifier = Modifier.height(40.dp),
+        modifier = Modifier.height(Dimens.buttonHeight),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -271,7 +270,7 @@ private fun TvHeaderWordmark() {
             style = TextStyle(
                 fontFamily = AppFontFamily,
                 fontWeight = FontWeight.Medium,
-                fontSize = 17.sp,
+                fontSize = 18.sp,
                 color = Color.White,
             ),
         )
@@ -279,8 +278,8 @@ private fun TvHeaderWordmark() {
             modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
                 .background(Color.White.copy(alpha = 0.12f))
-                .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+                .border(HairlineWidth, Color.White.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 7.dp, vertical = 2.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -288,7 +287,7 @@ private fun TvHeaderWordmark() {
                 style = TextStyle(
                     fontFamily = AppFontFamily,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp,
+                    fontSize = 16.sp,
                     color = Color.White.copy(alpha = 0.88f),
                 ),
             )
@@ -311,7 +310,7 @@ private fun TvHeaderStepRail(
             style = TextStyle(
                 fontFamily = AppFontFamily,
                 fontWeight = FontWeight.Medium,
-                fontSize = 13.5.sp,
+                fontSize = 16.sp,
                 fontFeatureSettings = "tnum",
                 color = Color.White.copy(alpha = 0.72f),
             ),
@@ -325,7 +324,7 @@ private fun TvHeaderStepRail(
                 val isDone = step < currentStep
                 val width by animateDpAsState(
                     targetValue = if (isActive) 32.dp else 16.dp,
-                    animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.80f, stiffness = 420f),
+                    animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.90f, stiffness = 420f),
                     label = "tvStepSegmentW_$step",
                 )
                 val alpha by animateFloatAsState(
@@ -350,7 +349,7 @@ private fun TvHeaderStepRail(
 }
 
 /**
- * Crisp 10 dp 10-foot action button adhering to the strict Single-White-Focus law.
+ * Crisp 48 dp 10-foot action button adhering to the Single-White-Focus law.
  */
 @Composable
 fun OnboardingTvWhitePillButton(
@@ -360,13 +359,14 @@ fun OnboardingTvWhitePillButton(
     enabled: Boolean = true,
     isLoading: Boolean = false,
     isSecondary: Boolean = false,
+    icon: ImageVector? = null,
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val bg = when {
         !enabled -> Color.White.copy(alpha = 0.08f)
         isFocused -> Color.White
         isSecondary -> Color.White.copy(alpha = 0.08f)
-        else -> Color.White.copy(alpha = 0.16f)
+        else -> Color.White.copy(alpha = 0.18f)
     }
     val fg = when {
         !enabled -> Color.White.copy(alpha = 0.40f)
@@ -375,36 +375,40 @@ fun OnboardingTvWhitePillButton(
     }
     val borderAlpha = when {
         !enabled || isFocused -> 0f
-        isSecondary -> 0.14f
-        else -> 0.24f
+        isSecondary -> 0.16f
+        else -> 0.26f
     }
 
     Box(
         modifier = modifier
-            .height(46.dp)
-            .defaultMinSize(minWidth = if (isSecondary) 128.dp else 184.dp)
+            .defaultMinSize(
+                minWidth = if (isSecondary) 128.dp else 184.dp,
+                minHeight = Dimens.buttonHeight
+            )
+            .height(Dimens.buttonHeight)
             .tvClickable(
                 shape = OnboardingControlShape,
                 enabled = enabled && !isLoading,
-                focusedScale = 1.02f,
-                pressScale = 0.98f,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 unfocusedBorderWidth = 0.dp,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderWidth = 0.dp,
                 focusedElevation = 0.dp,
                 onFocusChange = { isFocused = it },
+                onClickLabel = text,
                 onClick = onClick,
             )
             .clip(OnboardingControlShape)
             .background(bg)
             .then(
                 if (borderAlpha > 0f) {
-                    Modifier.border(0.5.dp, Color.White.copy(alpha = borderAlpha), OnboardingControlShape)
+                    Modifier.border(HairlineWidth, Color.White.copy(alpha = borderAlpha), OnboardingControlShape)
                 } else {
                     Modifier
                 }
             )
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (isLoading) {
@@ -414,23 +418,35 @@ fun OnboardingTvWhitePillButton(
                 strokeWidth = 2.dp,
             )
         } else {
-            Text(
-                text = text,
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = if (isFocused || !isSecondary) FontWeight.SemiBold else FontWeight.Medium,
-                    fontSize = 15.sp,
-                    color = fg,
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = fg,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Text(
+                    text = text,
+                    style = AppTypography.labelLarge.copy(
+                        fontWeight = if (isFocused || !isSecondary) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 16.sp,
+                        color = fg,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
 
 /**
- * Frosted Google Sign-In 10 dp button aligned with TV Settings action geometry.
+ * Frosted Google Sign-In 48 dp button aligned with TV Settings action geometry.
  */
 @Composable
 fun OnboardingTvGoogleButton(
@@ -446,26 +462,28 @@ fun OnboardingTvGoogleButton(
 
     Box(
         modifier = modifier
-            .height(46.dp)
+            .defaultMinSize(minHeight = Dimens.buttonHeight)
+            .height(Dimens.buttonHeight)
             .tvClickable(
                 shape = OnboardingControlShape,
                 enabled = !isLoading,
-                focusedScale = 1.02f,
-                pressScale = 0.98f,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 unfocusedBorderWidth = 0.dp,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderWidth = 0.dp,
                 focusedElevation = 0.dp,
                 onFocusChange = { isFocused = it },
+                onClickLabel = "Sign in with Google",
                 onClick = onClick,
             )
             .clip(OnboardingControlShape)
             .background(bg)
             .then(
-                if (!isFocused) Modifier.border(0.5.dp, Color.White.copy(alpha = 0.16f), OnboardingControlShape)
+                if (!isFocused) Modifier.border(HairlineWidth, Color.White.copy(alpha = 0.16f), OnboardingControlShape)
                 else Modifier
             )
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (isLoading) {
@@ -486,10 +504,9 @@ fun OnboardingTvGoogleButton(
                 )
                 Text(
                     text = "Sign in with Google",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
+                    style = AppTypography.labelLarge.copy(
                         fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                         color = fg,
                     ),
                     maxLines = 1,
@@ -533,7 +550,7 @@ fun <T> OnboardingTvSegmentedControl(
             .fillMaxWidth()
             .clip(OnboardingTrackShape)
             .background(Color.White.copy(alpha = 0.055f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.10f), OnboardingTrackShape)
+            .border(HairlineWidth, Color.White.copy(alpha = 0.12f), OnboardingTrackShape)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -597,12 +614,13 @@ private fun OnboardingTvSegmentCell(
 
     Box(
         modifier = modifier
-            .height(38.dp)
+            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+            .height(Dimens.minTouchTarget)
             .tvClickable(
                 shape = OnboardingSegmentShape,
                 role = role,
-                focusedScale = 1.015f,
-                pressScale = 0.98f,
+                focusedScale = 1.02f,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 unfocusedBorderWidth = 0.dp,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderWidth = 0.dp,
@@ -611,25 +629,26 @@ private fun OnboardingTvSegmentCell(
                     isFocused = focused
                     if (focused) onFocused()
                 },
+                onClickLabel = label,
                 onClick = onClick,
             )
             .clip(OnboardingSegmentShape)
             .background(bg)
             .then(
                 if (isSelected && !isFocused) {
-                    Modifier.border(0.5.dp, Color.White.copy(alpha = 0.22f), OnboardingSegmentShape)
+                    Modifier.border(HairlineWidth, Color.White.copy(alpha = 0.24f), OnboardingSegmentShape)
                 } else {
                     Modifier
                 }
-            ),
+            )
+            .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            style = TextStyle(
-                fontFamily = AppFontFamily,
+            style = AppTypography.labelLarge.copy(
                 fontWeight = if (isSelected || isFocused) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 14.sp,
+                fontSize = 16.sp,
                 color = fg,
             ),
             maxLines = 1,
@@ -639,7 +658,7 @@ private fun OnboardingTvSegmentCell(
 }
 
 /**
- * TV Stage 1: Widescreen Cinema Split Hero + Drifting 3-Column Poster Wall.
+ * TV Stage 1: Widescreen Cinema Split Hero + Drifting 3-Column Poster Wall + Skip CTA.
  */
 @Composable
 fun OnboardingTvWelcomeStage(
@@ -652,6 +671,7 @@ fun OnboardingTvWelcomeStage(
     onGoogleSignIn: () -> Unit,
     onContinueAsGuest: () -> Unit,
     horizontalMargin: Dp,
+    onSkip: () -> Unit = {},
 ) {
     val primaryFocusRequester = remember { FocusRequester() }
 
@@ -684,6 +704,7 @@ fun OnboardingTvWelcomeStage(
             horizontalMargin = horizontalMargin,
             onContinueAsGuest = onContinueAsGuest,
             onGoogleSignIn = onGoogleSignIn,
+            onSkip = onSkip,
             modifier = Modifier
                 .fillMaxHeight()
                 .fillMaxWidth(0.52f)
@@ -702,11 +723,15 @@ private fun TvWelcomeHeroColumn(
     horizontalMargin: Dp,
     onContinueAsGuest: () -> Unit,
     onGoogleSignIn: () -> Unit,
+    onSkip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val googleFocus = remember { FocusRequester() }
+    val skipFocus = remember { FocusRequester() }
+
     Column(
         modifier = modifier
-            .padding(start = horizontalMargin, end = 24.dp, bottom = 28.dp)
+            .padding(start = horizontalMargin, end = 24.dp, bottom = 20.dp)
             .focusGroup(),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.Start,
@@ -728,22 +753,20 @@ private fun TvWelcomeHeroColumn(
 
         Text(
             text = "Movies, series, and anime from all your sources, with automatic fallback when one goes down.",
-            style = TextStyle(
-                fontFamily = AppFontFamily,
+            style = AppTypography.bodyLarge.copy(
                 fontWeight = FontWeight.Normal,
                 fontSize = 17.sp,
                 lineHeight = 25.sp,
-                color = Color.White.copy(alpha = 0.68f),
+                color = Color.White.copy(alpha = 0.72f),
             ),
             modifier = Modifier.widthIn(max = 440.dp),
         )
 
-        Spacer(modifier = Modifier.height(30.dp))
+        Spacer(modifier = Modifier.height(26.dp))
 
-        val googleFocus = remember { FocusRequester() }
         Column(
             modifier = Modifier.width(340.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             OnboardingTvWhitePillButton(
                 text = "Continue as Guest",
@@ -772,6 +795,22 @@ private fun TvWelcomeHeroColumn(
                         up = primaryFocusRequester
                         left = FocusRequester.Cancel
                         right = FocusRequester.Cancel
+                        down = skipFocus
+                    },
+            )
+
+            OnboardingTvWhitePillButton(
+                text = "Skip",
+                onClick = onSkip,
+                isSecondary = true,
+                enabled = !isSigningIn,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(skipFocus)
+                    .focusProperties {
+                        up = googleFocus
+                        left = FocusRequester.Cancel
+                        right = FocusRequester.Cancel
                         down = FocusRequester.Cancel
                     },
             )
@@ -780,20 +819,18 @@ private fun TvWelcomeHeroColumn(
         AnimatedVisibility(visible = !authErrorMessage.isNullOrBlank()) {
             Box(
                 modifier = Modifier
-                    .padding(top = 16.dp)
+                    .padding(top = 14.dp)
                     .widthIn(max = 420.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color.White.copy(alpha = 0.08f))
-                    .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+                    .border(HairlineWidth, Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
                 Text(
                     text = authErrorMessage.orEmpty(),
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
+                    style = AppTypography.bodyMedium.copy(
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
                         color = Color.White.copy(alpha = 0.88f),
                     ),
                 )
@@ -809,6 +846,7 @@ private data class TvProfileFocusHandles(
     val pinRow: FocusRequester,
     val changePin: FocusRequester,
     val continueBtn: FocusRequester,
+    val qrAvatarBtn: FocusRequester,
     val headerBack: FocusRequester?,
     val lastAvatar: FocusRequester,
     val lastForm: FocusRequester,
@@ -821,7 +859,7 @@ private data class TvProfileFocusHandles(
 fun OnboardingTvProfileStage(
     avatarId: String,
     onAvatarChange: (String) -> Unit,
-    onPickCustomAvatar: () -> Unit,
+    onPickCustomAvatar: () -> Unit = {},
     profileName: String,
     onNameChange: (String) -> Unit,
     role: ProfileType,
@@ -831,7 +869,7 @@ fun OnboardingTvProfileStage(
     onRemovePin: () -> Unit,
     validationError: String?,
     validationErrorTick: Int = 0,
-    customAvatarHint: String?,
+    customAvatarHint: String? = null,
     onContinue: () -> Unit,
     hazeState: HazeState?,
     isAmoled: Boolean,
@@ -841,6 +879,8 @@ fun OnboardingTvProfileStage(
     pinDialogDismissTick: Int = 0,
     headerBackFocus: FocusRequester? = null,
     onUpdateBackReturnFocus: (FocusRequester) -> Unit = {},
+    onCustomizeViaPhoneQr: (() -> Unit)? = null,
+    avatarQrDismissTick: Int = 0,
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
     val moodColor = rememberHeroMoodGlassColor(label = "tvOnboardingProfileMood")
@@ -854,6 +894,7 @@ fun OnboardingTvProfileStage(
     var isEditingName by remember { mutableStateOf(false) }
     var pendingReturnToNameRow by remember { mutableStateOf(false) }
     var isAvatarPaneFocused by remember { mutableStateOf(false) }
+    var armedEditEscapeDown by remember { mutableStateOf(false) }
 
     val focusHandles = TvProfileFocusHandles(
         nameRow = entryFocusRequester,
@@ -862,6 +903,7 @@ fun OnboardingTvProfileStage(
         pinRow = remember { FocusRequester() },
         changePin = remember { FocusRequester() },
         continueBtn = remember { FocusRequester() },
+        qrAvatarBtn = remember { FocusRequester() },
         headerBack = headerBackFocus,
         lastAvatar = lastAvatarFocus,
         lastForm = lastFormFocus,
@@ -869,6 +911,7 @@ fun OnboardingTvProfileStage(
 
     fun exitNameEditing(returnFocusToRow: Boolean = true) {
         isEditingName = false
+        armedEditEscapeDown = false
         keyboardController?.hide()
         if (returnFocusToRow) pendingReturnToNameRow = true
     }
@@ -879,15 +922,21 @@ fun OnboardingTvProfileStage(
         pendingReturnToNameRow = pendingReturnToNameRow,
         validationErrorTick = validationErrorTick,
         pinDialogDismissTick = pinDialogDismissTick,
+        avatarQrDismissTick = avatarQrDismissTick,
         pinLaunchFromChangeButton = pinLaunchFromChangeButton,
         hasPin = pinHash != null,
         focusHandles = focusHandles,
         onClearPendingReturn = { pendingReturnToNameRow = false },
-        onStopEditing = { isEditingName = false },
+        onStopEditing = {
+            isEditingName = false
+            armedEditEscapeDown = false
+        },
         onClearPinLaunchSource = { pinLaunchFromChangeButton = false },
     )
 
-    BackHandler(enabled = isEditingName) { exitNameEditing(returnFocusToRow = true) }
+    BackHandler(enabled = isEditingName && !armedEditEscapeDown) {
+        exitNameEditing(returnFocusToRow = true)
+    }
 
     TvOnboardingProfileSplitContent(
         avatarId = avatarId,
@@ -895,6 +944,8 @@ fun OnboardingTvProfileStage(
         role = role,
         pinHash = pinHash,
         isEditingName = isEditingName,
+        armedEditEscapeDown = armedEditEscapeDown,
+        onArmedEditEscapeChange = { armedEditEscapeDown = it },
         isAvatarPaneFocused = isAvatarPaneFocused,
         validationError = validationError,
         moodColor = moodColor,
@@ -904,6 +955,7 @@ fun OnboardingTvProfileStage(
         avatarRequesters = avatarRequesters,
         focusHandles = focusHandles,
         onAvatarChange = onAvatarChange,
+        onCustomizeViaPhoneQr = onCustomizeViaPhoneQr,
         onNameChange = onNameChange,
         onRoleChange = onRoleChange,
         onRemovePin = onRemovePin,
@@ -913,14 +965,31 @@ fun OnboardingTvProfileStage(
         onClearName = {
             onNameChange("")
             isEditingName = false
+            armedEditEscapeDown = false
             keyboardController?.hide()
             pendingReturnToNameRow = true
         },
-        onFieldLostFocus = { isEditingName = false; keyboardController?.hide() },
-        onOpenPinFromToggle = { pinLaunchFromChangeButton = false; onOpenPinCreator() },
-        onOpenPinFromChangeButton = { pinLaunchFromChangeButton = true; onOpenPinCreator() },
-        onAvatarItemFocused = { req -> lastAvatarFocus = req; onUpdateBackReturnFocus(req) },
-        onFormItemFocused = { req -> lastFormFocus = req; onUpdateBackReturnFocus(req) },
+        onFieldLostFocus = {
+            isEditingName = false
+            armedEditEscapeDown = false
+            keyboardController?.hide()
+        },
+        onOpenPinFromToggle = {
+            pinLaunchFromChangeButton = false
+            onOpenPinCreator()
+        },
+        onOpenPinFromChangeButton = {
+            pinLaunchFromChangeButton = true
+            onOpenPinCreator()
+        },
+        onAvatarItemFocused = { req ->
+            lastAvatarFocus = req
+            onUpdateBackReturnFocus(req)
+        },
+        onFormItemFocused = { req ->
+            lastFormFocus = req
+            onUpdateBackReturnFocus(req)
+        },
         onPaneFocusChange = { isAvatarPaneFocused = it },
     )
 }
@@ -932,6 +1001,8 @@ private fun TvOnboardingProfileSplitContent(
     role: ProfileType,
     pinHash: String?,
     isEditingName: Boolean,
+    armedEditEscapeDown: Boolean,
+    onArmedEditEscapeChange: (Boolean) -> Unit,
     isAvatarPaneFocused: Boolean,
     validationError: String?,
     moodColor: Color,
@@ -941,6 +1012,7 @@ private fun TvOnboardingProfileSplitContent(
     avatarRequesters: List<FocusRequester>,
     focusHandles: TvProfileFocusHandles,
     onAvatarChange: (String) -> Unit,
+    onCustomizeViaPhoneQr: (() -> Unit)?,
     onNameChange: (String) -> Unit,
     onRoleChange: (ProfileType) -> Unit,
     onRemovePin: () -> Unit,
@@ -959,7 +1031,7 @@ private fun TvOnboardingProfileSplitContent(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = horizontalMargin)
-            .padding(top = 6.dp, bottom = 18.dp),
+            .padding(top = 4.dp, bottom = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -973,11 +1045,13 @@ private fun TvOnboardingProfileSplitContent(
             isAmoled = isAmoled,
             hazeState = hazeState,
             avatarRequesters = avatarRequesters,
+            qrButtonFocus = focusHandles.qrAvatarBtn,
             headerBackFocus = focusHandles.headerBack,
             lastFormFocus = focusHandles.lastForm,
             onAvatarItemFocused = onAvatarItemFocused,
             onPaneFocusChange = onPaneFocusChange,
             onAvatarChange = onAvatarChange,
+            onCustomizeViaPhoneQr = onCustomizeViaPhoneQr,
             modifier = Modifier.weight(0.37f),
         )
 
@@ -985,6 +1059,8 @@ private fun TvOnboardingProfileSplitContent(
             profileName = profileName,
             onNameChange = onNameChange,
             isEditingName = isEditingName,
+            armedEditEscapeDown = armedEditEscapeDown,
+            onArmedEditEscapeChange = onArmedEditEscapeChange,
             onStartEditingName = onStartEditingName,
             onExitEditingName = onExitEditingName,
             onClearName = onClearName,
@@ -1015,6 +1091,7 @@ private fun TvOnboardingProfileFocusEffects(
     pendingReturnToNameRow: Boolean,
     validationErrorTick: Int,
     pinDialogDismissTick: Int,
+    avatarQrDismissTick: Int,
     pinLaunchFromChangeButton: Boolean,
     hasPin: Boolean,
     focusHandles: TvProfileFocusHandles,
@@ -1067,6 +1144,14 @@ private fun TvOnboardingProfileFocusEffects(
             runCatching { restoreTarget.requestFocus() }
         }
     }
+
+    LaunchedEffect(avatarQrDismissTick) {
+        if (avatarQrDismissTick > 0) {
+            withFrameNanos { }
+            withFrameNanos { }
+            runCatching { focusHandles.qrAvatarBtn.requestFocus() }
+        }
+    }
 }
 
 @Composable
@@ -1080,11 +1165,13 @@ private fun TvOnboardingAvatarPane(
     isAmoled: Boolean,
     hazeState: HazeState?,
     avatarRequesters: List<FocusRequester>,
+    qrButtonFocus: FocusRequester,
     headerBackFocus: FocusRequester?,
     lastFormFocus: FocusRequester,
     onAvatarItemFocused: (FocusRequester) -> Unit,
     onPaneFocusChange: (Boolean) -> Unit,
     onAvatarChange: (String) -> Unit,
+    onCustomizeViaPhoneQr: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion = LocalReduceMotion.current
@@ -1094,12 +1181,11 @@ private fun TvOnboardingAvatarPane(
         animationSpec = if (reduceMotion) snap() else tween(180),
         label = "tvAvatarPaneAlpha",
     )
-    val borderWidth = if (isActivePane) 1.dp else 0.5.dp
-    val borderColor = Color.White.copy(alpha = if (isActivePane) 0.24f else 0.08f)
+    val borderWidth = if (isActivePane) 1.dp else HairlineWidth
+    val borderColor = Color.White.copy(alpha = if (isActivePane) 0.24f else 0.10f)
 
     Column(
         modifier = modifier
-            .graphicsLayer { alpha = paneAlpha }
             .heroMoodGlassSurface(
                 shape = OnboardingStageShape,
                 moodColor = moodColor,
@@ -1107,12 +1193,13 @@ private fun TvOnboardingAvatarPane(
                 hazeState = hazeState,
                 solidAlpha = 0.88f,
             )
+            .graphicsLayer { alpha = paneAlpha }
             .border(borderWidth, borderColor, OnboardingStageShape)
             .onFocusChanged { onPaneFocusChange(it.hasFocus) }
             .focusGroup()
-            .padding(20.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1121,20 +1208,18 @@ private fun TvOnboardingAvatarPane(
         ) {
             Text(
                 text = "Avatar",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
+                style = AppTypography.labelLarge.copy(
                     fontWeight = FontWeight.Medium,
-                    fontSize = 13.5.sp,
-                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 16.sp,
+                    color = Color.White.copy(alpha = 0.78f),
                 ),
             )
             Text(
-                text = if (isActivePane) "• Active" else "← Choose",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
+                text = if (isActivePane) "Active" else "Choose",
+                style = AppTypography.labelMedium.copy(
                     fontWeight = FontWeight.Medium,
-                    fontSize = 12.sp,
-                    color = Color.White.copy(alpha = if (isActivePane) 0.86f else 0.44f),
+                    fontSize = 16.sp,
+                    color = Color.White.copy(alpha = if (isActivePane) 0.90f else 0.48f),
                 ),
             )
         }
@@ -1146,17 +1231,37 @@ private fun TvOnboardingAvatarPane(
             hasPin = hasPin,
         )
 
-        HorizontalDivider(thickness = 0.5.dp, color = OnboardingHairline)
+        HorizontalDivider(thickness = HairlineWidth, color = OnboardingHairline)
 
         TvOnboardingAvatarPresetGrid(
             rows = rows,
             selectedAvatarId = avatarId,
             avatarRequesters = avatarRequesters,
+            qrButtonFocus = if (onCustomizeViaPhoneQr != null) qrButtonFocus else null,
             headerBackFocus = headerBackFocus,
             lastFormFocus = lastFormFocus,
             onAvatarItemFocused = onAvatarItemFocused,
             onAvatarChange = onAvatarChange,
         )
+
+        if (onCustomizeViaPhoneQr != null) {
+            OnboardingTvWhitePillButton(
+                text = "Customize via Phone QR",
+                icon = LucideIcons.QrCode,
+                isSecondary = true,
+                onClick = onCustomizeViaPhoneQr,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(qrButtonFocus)
+                    .onFocusChanged { if (it.isFocused) onAvatarItemFocused(qrButtonFocus) }
+                    .focusProperties {
+                        up = avatarRequesters[4]
+                        left = FocusRequester.Cancel
+                        right = lastFormFocus
+                        down = FocusRequester.Cancel
+                    },
+            )
+        }
     }
 }
 
@@ -1169,11 +1274,11 @@ private fun TvOnboardingAvatarIdentitySummary(
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         ProfileAvatarImage(
             avatarId = avatarId,
-            size = 72.dp,
+            size = 64.dp,
             modifier = Modifier
                 .clip(CircleShape)
                 .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape),
@@ -1184,13 +1289,13 @@ private fun TvOnboardingAvatarIdentitySummary(
                 fontFamily = AppFontFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = 18.sp,
-                color = if (profileName.isBlank()) Color.White.copy(alpha = 0.52f) else Color.White,
+                color = if (profileName.isBlank()) Color.White.copy(alpha = 0.56f) else Color.White,
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TvOnboardingIdentityChip(text = role.displayName)
@@ -1211,26 +1316,25 @@ private fun TvOnboardingIdentityChip(
         modifier = Modifier
             .clip(chipShape)
             .background(Color.White.copy(alpha = 0.10f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.16f), chipShape)
-            .padding(horizontal = 9.dp, vertical = 3.dp),
+            .border(HairlineWidth, Color.White.copy(alpha = 0.18f), chipShape)
+            .padding(horizontal = 10.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         if (showLock) {
             Icon(
-                imageVector = Icons.Outlined.Lock,
+                imageVector = LucideIcons.Lock,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.80f),
-                modifier = Modifier.size(11.dp),
+                tint = Color.White.copy(alpha = 0.84f),
+                modifier = Modifier.size(13.dp),
             )
         }
         Text(
             text = text,
-            style = TextStyle(
-                fontFamily = AppFontFamily,
+            style = AppTypography.labelMedium.copy(
                 fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.86f),
+                fontSize = 16.sp,
+                color = Color.White.copy(alpha = 0.88f),
             ),
         )
     }
@@ -1238,16 +1342,17 @@ private fun TvOnboardingIdentityChip(
 
 @Composable
 private fun TvOnboardingAvatarPresetGrid(
-    rows: List<List<com.euthopiar.data.profile.ProfileAvatarPreset>>,
+    rows: List<List<ProfileAvatarPreset>>,
     selectedAvatarId: String,
     avatarRequesters: List<FocusRequester>,
+    qrButtonFocus: FocusRequester?,
     headerBackFocus: FocusRequester?,
     lastFormFocus: FocusRequester,
     onAvatarItemFocused: (FocusRequester) -> Unit,
     onAvatarChange: (String) -> Unit,
 ) {
     Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         rows.forEachIndexed { rowIndex, rowPresets ->
@@ -1260,24 +1365,27 @@ private fun TvOnboardingAvatarPresetGrid(
 
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
+                            .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
+                            .size(48.dp)
                             .focusRequester(requester)
                             .focusProperties {
                                 if (rowIndex == 0 && headerBackFocus != null) up = headerBackFocus
                                 if (colIndex == 0) left = FocusRequester.Cancel
                                 if (colIndex == rowPresets.lastIndex) right = lastFormFocus
-                                if (rowIndex == rows.lastIndex) down = FocusRequester.Cancel
+                                if (rowIndex == rows.lastIndex) {
+                                    down = qrButtonFocus ?: FocusRequester.Cancel
+                                }
                             }
                             .clip(CircleShape)
                             .border(
                                 width = if (focused) 2.5.dp else if (isSelected) 1.5.dp else 0.dp,
-                                color = if (focused) Color.White else if (isSelected) Color.White.copy(alpha = 0.58f) else Color.Transparent,
+                                color = if (focused) Color.White else if (isSelected) Color.White.copy(alpha = 0.62f) else Color.Transparent,
                                 shape = CircleShape,
                             )
                             .tvClickable(
                                 shape = CircleShape,
                                 focusedScale = 1.08f,
-                                pressScale = 0.96f,
+                                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                                 unfocusedBorderWidth = 0.dp,
                                 unfocusedBorderColor = Color.Transparent,
                                 focusedBorderWidth = 0.dp,
@@ -1286,6 +1394,7 @@ private fun TvOnboardingAvatarPresetGrid(
                                     focused = isNowFocused
                                     if (isNowFocused) onAvatarItemFocused(requester)
                                 },
+                                onClickLabel = preset.label,
                                 onClick = { onAvatarChange(preset.id) },
                             )
                             .padding(3.dp),
@@ -1293,7 +1402,7 @@ private fun TvOnboardingAvatarPresetGrid(
                     ) {
                         ProfileAvatarImage(
                             avatarId = preset.id,
-                            size = 42.dp,
+                            size = 40.dp,
                             modifier = Modifier.clip(CircleShape),
                         )
                     }
@@ -1308,6 +1417,8 @@ private fun TvOnboardingProfileFormPane(
     profileName: String,
     onNameChange: (String) -> Unit,
     isEditingName: Boolean,
+    armedEditEscapeDown: Boolean,
+    onArmedEditEscapeChange: (Boolean) -> Unit,
     onStartEditingName: () -> Unit,
     onExitEditingName: () -> Unit,
     onClearName: () -> Unit,
@@ -1334,13 +1445,12 @@ private fun TvOnboardingProfileFormPane(
         animationSpec = if (reduceMotion) snap() else tween(180),
         label = "tvFormPaneAlpha",
     )
-    val borderWidth = if (isActivePane) 1.dp else 0.5.dp
-    val borderColor = Color.White.copy(alpha = if (isActivePane) 0.24f else 0.08f)
+    val borderWidth = if (isActivePane) 1.dp else HairlineWidth
+    val borderColor = Color.White.copy(alpha = if (isActivePane) 0.24f else 0.10f)
     val hasPin = pinHash != null
 
     Column(
         modifier = modifier
-            .graphicsLayer { alpha = paneAlpha }
             .heroMoodGlassSurface(
                 shape = OnboardingStageShape,
                 moodColor = moodColor,
@@ -1348,17 +1458,20 @@ private fun TvOnboardingProfileFormPane(
                 hazeState = hazeState,
                 solidAlpha = 0.90f,
             )
+            .graphicsLayer { alpha = paneAlpha }
             .border(borderWidth, borderColor, OnboardingStageShape)
             .focusGroup()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TvOnboardingFormHeader()
-        HorizontalDivider(thickness = 0.5.dp, color = OnboardingHairline)
+        HorizontalDivider(thickness = HairlineWidth, color = OnboardingHairline)
         TvOnboardingNameRow(
             profileName = profileName,
             onNameChange = onNameChange,
             isEditingName = isEditingName,
+            armedEditEscapeDown = armedEditEscapeDown,
+            onArmedEditEscapeChange = onArmedEditEscapeChange,
             validationError = validationError,
             focusHandles = focusHandles,
             onStartEditing = onStartEditingName,
@@ -1367,14 +1480,14 @@ private fun TvOnboardingProfileFormPane(
             onFieldLostFocus = onFieldLostFocus,
             onRowFocused = { onFormItemFocused(focusHandles.nameRow) },
         )
-        HorizontalDivider(thickness = 0.5.dp, color = OnboardingHairline)
+        HorizontalDivider(thickness = HairlineWidth, color = OnboardingHairline)
         TvOnboardingRoleSection(
             role = role,
             onRoleChange = onRoleChange,
             focusHandles = focusHandles,
             onRoleFocused = onFormItemFocused,
         )
-        HorizontalDivider(thickness = 0.5.dp, color = OnboardingHairline)
+        HorizontalDivider(thickness = HairlineWidth, color = OnboardingHairline)
         TvOnboardingPinRow(
             checked = hasPin,
             onCheckedChange = { enabled -> if (enabled) onOpenPinFromToggle() else onRemovePin() },
@@ -1384,7 +1497,7 @@ private fun TvOnboardingProfileFormPane(
             onFocused = { onFormItemFocused(focusHandles.pinRow) },
             modifier = Modifier.focusRequester(focusHandles.pinRow),
         )
-        HorizontalDivider(thickness = 0.5.dp, color = OnboardingHairline)
+        HorizontalDivider(thickness = HairlineWidth, color = OnboardingHairline)
         TvOnboardingFormFooter(
             hasPin = hasPin,
             focusHandles = focusHandles,
@@ -1397,7 +1510,7 @@ private fun TvOnboardingProfileFormPane(
 
 @Composable
 private fun TvOnboardingFormHeader() {
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             text = "Your profile.",
             style = TextStyle(
@@ -1411,12 +1524,13 @@ private fun TvOnboardingFormHeader() {
         )
         Text(
             text = "Pick an avatar and a name for your personal watchlists.",
-            style = TextStyle(
-                fontFamily = AppFontFamily,
+            style = AppTypography.bodyMedium.copy(
                 fontWeight = FontWeight.Normal,
-                fontSize = 14.sp,
-                color = Color.White.copy(alpha = 0.58f),
+                fontSize = 16.sp,
+                color = Color.White.copy(alpha = 0.64f),
             ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -1429,7 +1543,7 @@ private fun TvOnboardingRoleSection(
     onRoleFocused: (FocusRequester) -> Unit,
 ) {
     val roleOptions = remember { ProfileType.entries.map { it to it.displayName } }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1437,20 +1551,18 @@ private fun TvOnboardingRoleSection(
         ) {
             Text(
                 text = "Profile role",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
+                style = AppTypography.labelLarge.copy(
                     fontWeight = FontWeight.Medium,
-                    fontSize = 14.5.sp,
-                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 16.sp,
+                    color = Color.White.copy(alpha = 0.90f),
                 ),
             )
             Text(
                 text = role.description,
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
+                style = AppTypography.bodySmall.copy(
                     fontWeight = FontWeight.Normal,
-                    fontSize = 12.5.sp,
-                    color = Color.White.copy(alpha = 0.54f),
+                    fontSize = 16.sp,
+                    color = Color.White.copy(alpha = 0.58f),
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1525,6 +1637,8 @@ private fun TvOnboardingNameRow(
     profileName: String,
     onNameChange: (String) -> Unit,
     isEditingName: Boolean,
+    armedEditEscapeDown: Boolean,
+    onArmedEditEscapeChange: (Boolean) -> Unit,
     validationError: String?,
     focusHandles: TvProfileFocusHandles,
     onStartEditing: () -> Unit,
@@ -1551,30 +1665,30 @@ private fun TvOnboardingNameRow(
     val subtitleColor = when {
         isHovered -> OnboardingFocusInk.copy(alpha = 0.68f)
         validationError != null -> Color.White
-        else -> Color.White.copy(alpha = 0.52f)
+        else -> Color.White.copy(alpha = 0.56f)
     }
     val valueColor = if (isHovered) OnboardingFocusInk else Color.White
-    val placeholderColor = if (isHovered) OnboardingFocusInk.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.42f)
+    val placeholderColor = if (isHovered) OnboardingFocusInk.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.44f)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 54.dp)
+            .heightIn(min = 56.dp)
             .clip(OnboardingControlShape)
             .background(rowBg)
             .then(
                 if (isEditingName) Modifier.border(1.dp, Color.White.copy(alpha = 0.42f), OnboardingControlShape)
                 else Modifier
             )
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(modifier = Modifier.weight(1f)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 TvOnboardingNameRowLabels(
                     profileNameLength = profileName.length,
@@ -1582,12 +1696,14 @@ private fun TvOnboardingNameRow(
                     isHovered = isHovered,
                     titleColor = titleColor,
                     subtitleColor = subtitleColor,
-                    modifier = Modifier.weight(0.46f),
+                    modifier = Modifier.weight(0.48f),
                 )
 
                 TvOnboardingInlineNameField(
                     profileName = profileName,
                     isEditingName = isEditingName,
+                    armedEditEscapeDown = armedEditEscapeDown,
+                    onArmedEditEscapeChange = onArmedEditEscapeChange,
                     valueColor = valueColor,
                     placeholderColor = placeholderColor,
                     isHovered = isHovered,
@@ -1595,7 +1711,7 @@ private fun TvOnboardingNameRow(
                     onNameChange = onNameChange,
                     onExitEditing = onExitEditing,
                     onFieldLostFocus = onFieldLostFocus,
-                    modifier = Modifier.weight(0.54f),
+                    modifier = Modifier.weight(0.52f),
                 )
             }
 
@@ -1634,15 +1750,15 @@ private fun TvOnboardingNameInputEffect(
     onNameChange: (String) -> Unit,
     onExitEditing: () -> Unit,
 ) {
-    androidx.compose.runtime.DisposableEffect(isActive, isEditingName) {
+    DisposableEffect(isActive, isEditingName) {
         if (isActive) {
-            val token = com.euthopiar.tv.ecosystem.TvEcosystemBridge.registerInputTarget(
+            val token = TvEcosystemBridge.registerInputTarget(
                 hint = "Enter profile name"
             ) { incoming ->
                 onNameChange(incoming.take(20))
                 if (isEditingName) onExitEditing()
             }
-            onDispose { com.euthopiar.tv.ecosystem.TvEcosystemBridge.unregisterInputTarget(token) }
+            onDispose { TvEcosystemBridge.unregisterInputTarget(token) }
         } else {
             onDispose { }
         }
@@ -1660,6 +1776,7 @@ private fun TvOnboardingNameClickOverlay(
 ) {
     Box(
         modifier = modifier
+            .defaultMinSize(minHeight = Dimens.minTouchTarget)
             .focusRequester(focusHandles.nameRow)
             .focusProperties {
                 if (focusHandles.headerBack != null) up = focusHandles.headerBack
@@ -1671,11 +1788,13 @@ private fun TvOnboardingNameClickOverlay(
             .tvClickable(
                 shape = OnboardingControlShape,
                 focusedScale = 1.0f,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 unfocusedBorderWidth = 0.dp,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderWidth = 0.dp,
                 focusedElevation = 0.dp,
                 onFocusChange = onFocusChange,
+                onClickLabel = "Edit profile name",
                 onClick = onClick,
             ),
     )
@@ -1693,19 +1812,17 @@ private fun TvOnboardingNameRowLabels(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             text = "Profile name",
-            style = TextStyle(
-                fontFamily = AppFontFamily,
+            style = AppTypography.labelLarge.copy(
                 fontWeight = if (isHovered) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 14.5.sp,
+                fontSize = 16.sp,
                 color = titleColor,
             ),
         )
         Text(
             text = validationError ?: "$profileNameLength/20 characters",
-            style = TextStyle(
-                fontFamily = AppFontFamily,
+            style = AppTypography.bodySmall.copy(
                 fontWeight = if (validationError != null) FontWeight.Medium else FontWeight.Normal,
-                fontSize = 12.5.sp,
+                fontSize = 16.sp,
                 fontFeatureSettings = "tnum",
                 color = subtitleColor,
             ),
@@ -1719,6 +1836,8 @@ private fun TvOnboardingNameRowLabels(
 private fun TvOnboardingInlineNameField(
     profileName: String,
     isEditingName: Boolean,
+    armedEditEscapeDown: Boolean,
+    onArmedEditEscapeChange: (Boolean) -> Unit,
     valueColor: Color,
     placeholderColor: Color,
     isHovered: Boolean,
@@ -1735,7 +1854,7 @@ private fun TvOnboardingInlineNameField(
         textStyle = TextStyle(
             fontFamily = AppFontFamily,
             fontWeight = if (isHovered || isEditingName) FontWeight.SemiBold else FontWeight.Medium,
-            fontSize = 15.5.sp,
+            fontSize = 16.sp,
             color = valueColor,
         ),
         cursorBrush = SolidColor(valueColor),
@@ -1751,9 +1870,25 @@ private fun TvOnboardingInlineNameField(
                 if (!focusState.isFocused && isEditingName) onFieldLostFocus()
             }
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyUp && (event.key == Key.Escape || event.key == Key.Back)) {
-                    onExitEditing()
-                    true
+                if (isEditingName && (event.key == Key.Escape || event.key == Key.Back)) {
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            if (event.nativeKeyEvent.repeatCount == 0) {
+                                onArmedEditEscapeChange(true)
+                            }
+                            true
+                        }
+                        KeyEventType.KeyUp -> {
+                            if (armedEditEscapeDown) {
+                                onArmedEditEscapeChange(false)
+                                if (!event.nativeKeyEvent.isCanceled) {
+                                    onExitEditing()
+                                }
+                            }
+                            true
+                        }
+                        else -> true
+                    }
                 } else {
                     false
                 }
@@ -1767,7 +1902,7 @@ private fun TvOnboardingInlineNameField(
                         if (isHovered) OnboardingFocusInk.copy(alpha = 0.08f)
                         else Color.White.copy(alpha = 0.06f)
                     )
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (profileName.isEmpty()) {
@@ -1776,7 +1911,7 @@ private fun TvOnboardingInlineNameField(
                         style = TextStyle(
                             fontFamily = AppFontFamily,
                             fontWeight = FontWeight.Normal,
-                            fontSize = 15.5.sp,
+                            fontSize = 16.sp,
                             color = placeholderColor,
                         ),
                     )
@@ -1810,7 +1945,8 @@ private fun TvOnboardingClearNameButton(
 
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
+            .size(Dimens.minTouchTarget)
             .focusRequester(clearFocus)
             .focusProperties {
                 left = leftFocus
@@ -1820,8 +1956,8 @@ private fun TvOnboardingClearNameButton(
             }
             .tvClickable(
                 shape = CircleShape,
-                focusedScale = 1.06f,
-                pressScale = 0.96f,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 unfocusedBorderWidth = 0.dp,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderWidth = 0.dp,
@@ -1835,10 +1971,10 @@ private fun TvOnboardingClearNameButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = Icons.Outlined.Close,
+            imageVector = LucideIcons.Close,
             contentDescription = "Clear name",
             tint = fg,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(18.dp),
         )
     }
 }
@@ -1857,7 +1993,7 @@ private fun TvOnboardingPinRow(
     var isFocused by remember { mutableStateOf(false) }
     val bg = if (isFocused) Color.White else Color.Transparent
     val fg = if (isFocused) OnboardingFocusInk else Color.White
-    val subFg = if (isFocused) OnboardingFocusInk.copy(alpha = 0.68f) else Color.White.copy(alpha = 0.54f)
+    val subFg = if (isFocused) OnboardingFocusInk.copy(alpha = 0.68f) else Color.White.copy(alpha = 0.56f)
     val trackColor by animateColorAsState(
         targetValue = when {
             isFocused && checked -> OnboardingFocusInk
@@ -1883,7 +2019,7 @@ private fun TvOnboardingPinRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .heightIn(min = 56.dp)
             .focusProperties {
                 up = upFocus
                 down = downFocus
@@ -1895,7 +2031,7 @@ private fun TvOnboardingPinRow(
                 onValueChange = onCheckedChange,
                 shape = OnboardingControlShape,
                 focusedScale = 1.015f,
-                pressScale = 0.98f,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 unfocusedBorderWidth = 0.dp,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderWidth = 0.dp,
@@ -1907,26 +2043,24 @@ private fun TvOnboardingPinRow(
             )
             .clip(OnboardingControlShape)
             .background(bg)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = "PIN lock",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
+                style = AppTypography.labelLarge.copy(
                     fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
-                    fontSize = 14.5.sp,
+                    fontSize = 16.sp,
                     color = fg,
                 ),
             )
             Text(
                 text = if (checked) "4-digit PIN active" else "Protect switching with a 4-digit PIN",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
+                style = AppTypography.bodySmall.copy(
                     fontWeight = FontWeight.Normal,
-                    fontSize = 12.5.sp,
+                    fontSize = 16.sp,
                     color = subFg,
                 ),
                 maxLines = 1,
@@ -1955,8 +2089,7 @@ private fun TvOnboardingPinRow(
 
 private data class TvCustomizeFocusHandles(
     val appearanceEntry: FocusRequester,
-    val appearanceEnd: FocusRequester,
-    val scaleStart: FocusRequester,
+    val scaleEntry: FocusRequester,
     val categoryEntry: FocusRequester,
     val regionGridEntry: FocusRequester,
     val enterButton: FocusRequester,
@@ -2024,8 +2157,8 @@ fun OnboardingTvCustomizeStage(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = horizontalMargin)
-            .padding(top = 6.dp, bottom = 18.dp),
-        horizontalArrangement = Arrangement.spacedBy(28.dp),
+            .padding(top = 4.dp, bottom = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(26.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TvCustomizePreviewColumn(
@@ -2082,7 +2215,7 @@ private fun TvCustomizePreviewColumn(
             profileAvatarId = profileAvatarId,
             regionCodeResolver = regionCodeResolver,
         )
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
         Text(
             text = "Make it yours.",
             style = TextStyle(
@@ -2094,15 +2227,14 @@ private fun TvCustomizePreviewColumn(
             ),
             modifier = Modifier.semantics { heading() },
         )
-        Spacer(modifier = Modifier.height(5.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = "Change appearance, poster density, or regional catalog anytime in Settings.",
-            style = TextStyle(
-                fontFamily = AppFontFamily,
+            style = AppTypography.bodyMedium.copy(
                 fontWeight = FontWeight.Normal,
-                fontSize = 14.5.sp,
-                lineHeight = 20.sp,
-                color = Color.White.copy(alpha = 0.62f),
+                fontSize = 16.sp,
+                lineHeight = 22.sp,
+                color = Color.White.copy(alpha = 0.66f),
             ),
         )
     }
@@ -2134,8 +2266,7 @@ private fun TvCustomizeControlsStage(
 
     val focusHandles = TvCustomizeFocusHandles(
         appearanceEntry = entryFocusRequester,
-        appearanceEnd = remember { FocusRequester() },
-        scaleStart = remember { FocusRequester() },
+        scaleEntry = remember { FocusRequester() },
         categoryEntry = remember { FocusRequester() },
         regionGridEntry = remember { FocusRequester() },
         enterButton = remember { FocusRequester() },
@@ -2154,8 +2285,8 @@ private fun TvCustomizeControlsStage(
             )
             .border(1.dp, Color.White.copy(alpha = 0.22f), OnboardingStageShape)
             .focusGroup()
-            .padding(horizontal = 22.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(11.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         TvCustomizeTopControlsRow(
             isAmoled = isAmoled,
@@ -2168,7 +2299,7 @@ private fun TvCustomizeControlsStage(
                 onUpdateBackReturnFocus(req)
             },
         )
-        HorizontalDivider(thickness = 0.5.dp, color = OnboardingHairline)
+        HorizontalDivider(thickness = HairlineWidth, color = OnboardingHairline)
         TvCustomizeRegionHeader(
             selectedRegionPreset = selectedRegionPreset,
             regionCodeResolver = regionCodeResolver,
@@ -2179,7 +2310,7 @@ private fun TvCustomizeControlsStage(
             onSelect = onCategorySelect,
             firstItemFocusRequester = focusHandles.categoryEntry,
             focusSelectedItem = true,
-            upFocus = focusHandles.lastTopControl,
+            upFocus = focusHandles.scaleEntry,
             downFocus = focusHandles.lastRegion ?: focusHandles.regionGridEntry,
             blockLeftEdge = true,
             blockRightEdge = true,
@@ -2194,7 +2325,7 @@ private fun TvCustomizeControlsStage(
             onRegionCellFocused = { lastRegionFocus = it },
             onRegionSelect = onRegionSelect,
         )
-        HorizontalDivider(thickness = 0.5.dp, color = OnboardingHairline)
+        HorizontalDivider(thickness = HairlineWidth, color = OnboardingHairline)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
@@ -2233,52 +2364,50 @@ private fun TvCustomizeTopControlsRow(
             CardScaleMode.FLAGSHIP to "Large",
         )
     }
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "Appearance",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
+                text = "Display theme",
+                style = AppTypography.labelLarge.copy(
                     fontWeight = FontWeight.Medium,
-                    fontSize = 13.5.sp,
-                    color = Color.White.copy(alpha = 0.78f),
+                    fontSize = 16.sp,
+                    color = Color.White.copy(alpha = 0.84f),
                 ),
             )
             OnboardingTvSegmentedControl(
-                options = listOf(false to "Dark", true to "AMOLED"),
+                options = listOf(true to "OLED Pure Black", false to "Ambient Dark"),
                 selected = isAmoled,
                 onSelect = onAmoledChange,
                 firstItemFocusRequester = focusHandles.appearanceEntry,
                 focusSelectedItem = true,
-                endEdgeRequester = focusHandles.appearanceEnd,
                 upFocus = focusHandles.headerBack,
-                downFocus = focusHandles.categoryEntry,
-                rightFocus = focusHandles.scaleStart,
+                downFocus = focusHandles.scaleEntry,
                 blockLeftEdge = true,
+                blockRightEdge = true,
                 onItemFocused = onTopControlFocused,
             )
         }
-        Column(modifier = Modifier.weight(1.35f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = "Poster scale",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
+                style = AppTypography.labelLarge.copy(
                     fontWeight = FontWeight.Medium,
-                    fontSize = 13.5.sp,
-                    color = Color.White.copy(alpha = 0.78f),
+                    fontSize = 16.sp,
+                    color = Color.White.copy(alpha = 0.84f),
                 ),
             )
             OnboardingTvSegmentedControl(
                 options = scaleOptions,
                 selected = selectedCardScale,
                 onSelect = onCardScaleSelect,
-                startEdgeRequester = focusHandles.scaleStart,
-                upFocus = focusHandles.headerBack,
+                firstItemFocusRequester = focusHandles.scaleEntry,
+                focusSelectedItem = true,
+                upFocus = focusHandles.appearanceEntry,
                 downFocus = focusHandles.categoryEntry,
-                leftFocus = focusHandles.appearanceEnd,
+                blockLeftEdge = true,
                 blockRightEdge = true,
                 onItemFocused = onTopControlFocused,
             )
@@ -2298,22 +2427,42 @@ private fun TvCustomizeRegionHeader(
     ) {
         Text(
             text = "Content region",
-            style = TextStyle(
-                fontFamily = AppFontFamily,
+            style = AppTypography.labelLarge.copy(
                 fontWeight = FontWeight.Medium,
-                fontSize = 13.5.sp,
-                color = Color.White.copy(alpha = 0.78f),
+                fontSize = 16.sp,
+                color = Color.White.copy(alpha = 0.84f),
             ),
         )
-        Text(
-            text = "${regionCodeResolver(selectedRegionPreset)} · ${selectedRegionPreset.cleanName}",
-            style = TextStyle(
-                fontFamily = AppFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 13.5.sp,
-                color = Color.White.copy(alpha = 0.92f),
-            ),
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = regionCodeResolver(selectedRegionPreset),
+                    style = AppTypography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
+                        color = Color.White,
+                    ),
+                )
+            }
+            Text(
+                text = selectedRegionPreset.cleanName,
+                style = AppTypography.labelLarge.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 16.sp,
+                    color = Color.White.copy(alpha = 0.94f),
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -2330,7 +2479,7 @@ private fun TvCustomizeRegionGrid(
 ) {
     val gridState = rememberLazyGridState()
     val density = LocalDensity.current
-    val clearancePx = with(density) { 22.dp.toPx() }
+    val clearancePx = with(density) { 18.dp.toPx() }
     val cellRequesters = remember(selectedCategory, presets.size) { List(presets.size) { FocusRequester() } }
     val entryIndex = remember(presets, selectedPreset) {
         val selectedIdx = presets.indexOf(selectedPreset)
@@ -2360,11 +2509,11 @@ private fun TvCustomizeRegionGrid(
             state = gridState,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 128.dp, max = 166.dp)
+                .heightIn(min = 104.dp, max = 108.dp)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
                     drawContent()
-                    val fadePx = 16.dp.toPx()
+                    val fadePx = 14.dp.toPx()
                     if (gridState.canScrollBackward && size.height > fadePx) {
                         drawRect(
                             brush = Brush.verticalGradient(
@@ -2388,7 +2537,7 @@ private fun TvCustomizeRegionGrid(
                 },
             verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
         ) {
             itemsIndexed(presets, key = { _, item -> item.id }) { index, preset ->
                 val isOddCount = presets.size % 2 == 1
@@ -2455,7 +2604,8 @@ private fun TvCustomizeRegionCell(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(46.dp)
+            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+            .height(Dimens.minTouchTarget)
             .focusProperties {
                 if (isLeftColumn) left = FocusRequester.Cancel
                 if (blockRightEdge) right = FocusRequester.Cancel
@@ -2466,7 +2616,7 @@ private fun TvCustomizeRegionCell(
                 shape = OnboardingControlShape,
                 role = Role.RadioButton,
                 focusedScale = 1.02f,
-                pressScale = 0.98f,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 unfocusedBorderWidth = 0.dp,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderWidth = 0.dp,
@@ -2475,44 +2625,43 @@ private fun TvCustomizeRegionCell(
                     isFocused = focused
                     if (focused) onFocused()
                 },
+                onClickLabel = preset.cleanName,
                 onClick = onClick,
             )
             .clip(OnboardingControlShape)
             .background(bg)
             .then(
                 if (isSelected && !isFocused) {
-                    Modifier.border(0.5.dp, Color.White.copy(alpha = 0.22f), OnboardingControlShape)
+                    Modifier.border(HairlineWidth, Color.White.copy(alpha = 0.24f), OnboardingControlShape)
                 } else {
                     Modifier
                 }
             )
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(28.dp)
+                .size(width = 34.dp, height = 28.dp)
                 .clip(RoundedCornerShape(7.dp))
                 .background(badgeBg),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = code,
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
+                style = AppTypography.labelMedium.copy(
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.5.sp,
+                    fontSize = 16.sp,
                     color = badgeFg,
                 ),
             )
         }
         Text(
             text = preset.cleanName,
-            style = TextStyle(
-                fontFamily = AppFontFamily,
+            style = AppTypography.labelLarge.copy(
                 fontWeight = if (isSelected || isFocused) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 13.5.sp,
+                fontSize = 16.sp,
                 color = fg,
             ),
             maxLines = 1,
@@ -2521,18 +2670,18 @@ private fun TvCustomizeRegionCell(
         )
         if (isSelected) {
             Icon(
-                imageVector = Icons.Outlined.Check,
+                imageVector = LucideIcons.Check,
                 contentDescription = "Selected",
                 tint = fg,
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(16.dp),
             )
         }
     }
 }
 
 /**
- * Live 16:9 TV Home Screen preview reflecting Left Glass Rail, Dark vs AMOLED canvas,
- * and dynamic poster column scaling (Compact / Balanced / Large).
+ * Live 16:9 TV theme & card-density preview comparing OLED Pure Black vs Ambient Dark contrast
+ * and showcase card counts (Large 2 / Balanced 3 / Compact 4) without decorative plumes.
  */
 @Composable
 fun OnboardingTvLivePreviewCard(
@@ -2546,16 +2695,27 @@ fun OnboardingTvLivePreviewCard(
 ) {
     val reduceMotion = LocalReduceMotion.current
     val previewShape = RoundedCornerShape(20.dp)
-    val bgTarget = if (isAmoled) OnboardingTokens.AmoledBackground else OnboardingTokens.DarkBackground
+    val bgTarget = if (isAmoled) Color.Black else Background
     val bgColor by animateColorAsState(
         targetValue = bgTarget,
-        animationSpec = if (reduceMotion) snap() else tween(220),
+        animationSpec = if (reduceMotion) snap() else tween(200),
         label = "tvPreviewBg",
+    )
+    val surfaceTarget = if (isAmoled) Color(0xFF0A0A0C) else SurfaceLow
+    val surfaceColor by animateColorAsState(
+        targetValue = surfaceTarget,
+        animationSpec = if (reduceMotion) snap() else tween(200),
+        label = "tvPreviewSurface",
     )
     val visibleCardCount = when (cardScaleMode) {
         CardScaleMode.FLAGSHIP -> 2
         CardScaleMode.BALANCED -> 3
         CardScaleMode.COMPACT -> 4
+    }
+    val densityLabel = when (cardScaleMode) {
+        CardScaleMode.FLAGSHIP -> "Large"
+        CardScaleMode.BALANCED -> "Balanced"
+        CardScaleMode.COMPACT -> "Compact"
     }
     val orderedCards = remember(previewPosters, selectedRegionPreset, visibleCardCount) {
         val base = (if (previewPosters.isNotEmpty()) previewPosters else ShowcaseRowTop) + ShowcaseRowBottom
@@ -2567,176 +2727,44 @@ fun OnboardingTvLivePreviewCard(
         }
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
             .clip(previewShape)
             .background(bgColor)
-            .drawWithCache {
-                val maxDim = maxOf(size.width, size.height).coerceAtLeast(1f)
-                val indigoPlume = Brush.radialGradient(
-                    0.00f to OnboardingTokens.HazeIndigo.copy(alpha = 0.24f),
-                    0.50f to OnboardingTokens.HazeIndigo.copy(alpha = 0.06f),
-                    1.00f to Color.Transparent,
-                    center = Offset(size.width * 0.78f, size.height * 0.22f),
-                    radius = maxDim * 0.75f,
-                )
-                val rosePlume = Brush.radialGradient(
-                    0.00f to OnboardingTokens.HazeRose.copy(alpha = 0.16f),
-                    0.50f to OnboardingTokens.HazeRose.copy(alpha = 0.04f),
-                    1.00f to Color.Transparent,
-                    center = Offset(size.width * 0.24f, size.height * 0.85f),
-                    radius = maxDim * 0.65f,
-                )
-                onDrawBehind {
-                    if (!isAmoled) {
-                        drawRect(indigoPlume)
-                        drawRect(rosePlume)
-                    }
-                }
-            }
-            .border(0.5.dp, Color.White.copy(alpha = 0.16f), previewShape)
-            .padding(14.dp),
+            .border(
+                HairlineWidth,
+                Color.White.copy(alpha = if (isAmoled) 0.22f else 0.14f),
+                previewShape
+            )
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TvLivePreviewRail(isAmoled = isAmoled, profileAvatarId = profileAvatarId)
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                TvLivePreviewTelemetryBar(
-                    regionText = "${regionCodeResolver(selectedRegionPreset)} · ${selectedRegionPreset.cleanName}",
-                    isAmoled = isAmoled,
-                )
-                TvLivePreviewBanner(
-                    regionName = selectedRegionPreset.cleanName,
-                    isAmoled = isAmoled,
-                )
-                TvLivePreviewPosterRow(
-                    orderedCards = orderedCards,
-                    cardScaleMode = cardScaleMode,
-                    selectedRegionPreset = selectedRegionPreset,
-                    reduceMotion = reduceMotion,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun TvLivePreviewRail(
-    isAmoled: Boolean,
-    profileAvatarId: String,
-) {
-    val railIcons: List<ImageVector> = remember {
-        listOf(Icons.Outlined.Home, Icons.Outlined.Search, Icons.Outlined.VideoLibrary, Icons.Outlined.Settings)
-    }
-    Column(
-        modifier = Modifier
-            .width(34.dp)
-            .clip(RoundedCornerShape(17.dp))
-            .background(Color.White.copy(alpha = if (isAmoled) 0.06f else 0.09f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(17.dp))
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        ProfileAvatarImage(avatarId = profileAvatarId, size = 19.dp)
-        railIcons.forEachIndexed { index, icon ->
-            val isHome = index == 0
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(if (isHome) Color.White.copy(alpha = 0.22f) else Color.Transparent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (isHome) Color.White else Color.White.copy(alpha = 0.56f),
-                    modifier = Modifier.size(12.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun TvLivePreviewTelemetryBar(
-    regionText: String,
-    isAmoled: Boolean,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = regionText,
-            style = TextStyle(
-                fontFamily = AppFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 11.5.sp,
-                color = Color.White.copy(alpha = 0.82f),
-            ),
-        )
-        Text(
-            text = if (isAmoled) "Pure Black" else "Ambient Dark",
-            style = TextStyle(
-                fontFamily = AppFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 11.5.sp,
-                color = Color.White.copy(alpha = 0.72f),
-            ),
-        )
-    }
-}
-
-@Composable
-private fun TvLivePreviewBanner(
-    regionName: String,
-    isAmoled: Boolean,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(42.dp)
-            .clip(OnboardingControlShape)
-            .background(Color.White.copy(alpha = if (isAmoled) 0.05f else 0.07f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.12f), OnboardingControlShape)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Movie,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.72f),
-                    modifier = Modifier.size(12.dp),
+                Text(
+                    text = if (isAmoled) "OLED Pure Black" else "Ambient Dark",
+                    style = AppTypography.labelLarge.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
+                        color = Color.White,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "Featured in $regionName",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 11.5.sp,
-                        color = Color.White,
+                    text = "${regionCodeResolver(selectedRegionPreset)} ${selectedRegionPreset.cleanName}",
+                    style = AppTypography.bodySmall.copy(
+                        fontSize = 16.sp,
+                        color = TextSecondary,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -2744,28 +2772,36 @@ private fun TvLivePreviewBanner(
             }
             Box(
                 modifier = Modifier
-                    .width(92.dp)
-                    .height(3.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.20f)),
-            )
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(surfaceColor)
+                    .border(HairlineWidth, Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = densityLabel,
+                    style = AppTypography.labelMedium.copy(
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 16.sp,
+                        color = Color.White.copy(alpha = 0.90f),
+                    ),
+                    maxLines = 1,
+                )
+            }
         }
-        Box(
+
+        HorizontalDivider(thickness = HairlineWidth, color = OnboardingHairline)
+
+        TvLivePreviewPosterRow(
+            orderedCards = orderedCards,
+            cardScaleMode = cardScaleMode,
+            selectedRegionPreset = selectedRegionPreset,
+            surfaceColor = surfaceColor,
+            reduceMotion = reduceMotion,
             modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color.White.copy(alpha = 0.16f))
-                .padding(horizontal = 9.dp, vertical = 3.dp),
-        ) {
-            Text(
-                text = "Watch",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 10.5.sp,
-                    color = Color.White,
-                ),
-            )
-        }
+                .fillMaxWidth()
+                .weight(1f),
+        )
     }
 }
 
@@ -2774,6 +2810,7 @@ private fun TvLivePreviewPosterRow(
     orderedCards: List<ShowcasePosterItem>,
     cardScaleMode: CardScaleMode,
     selectedRegionPreset: ContentRegionPreset,
+    surfaceColor: Color,
     reduceMotion: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -2789,7 +2826,7 @@ private fun TvLivePreviewPosterRow(
     ) { _ ->
         Row(
             modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             orderedCards.forEach { card ->
@@ -2797,9 +2834,9 @@ private fun TvLivePreviewPosterRow(
                     modifier = Modifier
                         .weight(1f)
                         .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.White.copy(alpha = 0.06f))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp)),
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(surfaceColor)
+                        .border(HairlineWidth, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
                 ) {
                     AsyncImage(
                         model = ImageRequest.Builder(context)
@@ -2813,6 +2850,31 @@ private fun TvLivePreviewPosterRow(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
+                    if (cardScaleMode == CardScaleMode.FLAGSHIP) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0.35f to Color.Transparent,
+                                        1.0f to Color.Black.copy(alpha = 0.80f),
+                                    )
+                                ),
+                            contentAlignment = Alignment.BottomStart,
+                        ) {
+                            Text(
+                                text = card.title,
+                                style = AppTypography.labelMedium.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 16.sp,
+                                    color = Color.White,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                 }
             }
         }

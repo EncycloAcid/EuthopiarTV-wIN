@@ -4,8 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.foundation.layout.WindowInsets
@@ -14,7 +12,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -66,63 +63,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.VolumeDown
-import androidx.compose.material.icons.automirrored.outlined.VolumeMute
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.filled.AspectRatio
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.DownloadDone
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Forward5
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.NavigateBefore
-import androidx.compose.material.icons.filled.NavigateNext
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PictureInPictureAlt
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Replay30
 import androidx.compose.material.icons.filled.Replay5
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Subtitles
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.outlined.AspectRatio
-import androidx.compose.material.icons.outlined.Cast
-import androidx.compose.material.icons.outlined.ChevronLeft
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.DownloadDone
-import androidx.compose.material.icons.outlined.FastForward
-import androidx.compose.material.icons.outlined.FormatListBulleted
-import androidx.compose.material.icons.outlined.Forward10
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.LockOpen
-import androidx.compose.material.icons.outlined.NavigateBefore
-import androidx.compose.material.icons.outlined.NavigateNext
-import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PictureInPictureAlt
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Replay10
-import androidx.compose.material.icons.outlined.SkipNext
-import androidx.compose.material.icons.outlined.SkipPrevious
-import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.Subtitles
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.VideoLibrary
 import com.euthopiar.ui.icons.LucideIcons
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -154,6 +98,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -170,6 +115,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.transformations
+import coil3.size.Precision
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.TextStyle
@@ -177,10 +125,15 @@ import com.euthopiar.R
 import com.euthopiar.ui.components.SecondaryButton
 import com.euthopiar.ui.components.tvFocusable
 import com.euthopiar.ui.theme.AppTypography
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
 import com.euthopiar.ui.theme.HairlineWidth
+import com.euthopiar.ui.theme.HudEnterEasing
+import com.euthopiar.ui.theme.HudExitEasing
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
 import com.euthopiar.ui.theme.pressScale
 import com.euthopiar.ui.theme.pressable
+import com.euthopiar.ui.util.TrimTransparentTransformation
 import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -216,8 +169,8 @@ fun PlayerTopGradient(
     val reduceMotion = LocalReduceMotion.current
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeInMs else PlayerTokens.ControlsShowDuration, easing = PlayerTokens.EaseOut)),
-        exit = fadeOut(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else PlayerTokens.ControlsHideDuration, easing = PlayerTokens.EaseIn)),
+        enter = fadeIn(if (reduceMotion) snap() else tween(PlayerTokens.ControlsShowDuration, easing = HudEnterEasing)),
+        exit = fadeOut(if (reduceMotion) snap() else tween(Motion.DurationHudExit, easing = HudExitEasing)),
         modifier = modifier
     ) {
         Box(
@@ -241,8 +194,8 @@ fun PlayerBottomGradient(
     val reduceMotion = LocalReduceMotion.current
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeInMs else PlayerTokens.ControlsShowDuration, easing = PlayerTokens.EaseOut)),
-        exit = fadeOut(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else PlayerTokens.ControlsHideDuration, easing = PlayerTokens.EaseIn)),
+        enter = fadeIn(if (reduceMotion) snap() else tween(PlayerTokens.ControlsShowDuration, easing = HudEnterEasing)),
+        exit = fadeOut(if (reduceMotion) snap() else tween(Motion.DurationHudExit, easing = HudExitEasing)),
         modifier = modifier
     ) {
         Box(
@@ -292,31 +245,31 @@ fun PlayerTopBar(
     val reduceMotion = LocalReduceMotion.current
     val scrubAlpha by animateFloatAsState(
         targetValue = if (isScrubbing) 0.04f else 1f,
-        animationSpec = tween(150),
+        animationSpec = if (reduceMotion) snap() else tween(150, easing = HudExitEasing),
         label = "topBarScrubAlpha"
     )
 
     val enterTransition = remember(reduceMotion, density) {
         if (reduceMotion) {
-            fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
+            fadeIn(snap())
         } else {
             val slidePx = with(density) { PlayerTokens.ControlsSlideOffset.roundToPx() }
             slideInVertically(
                 initialOffsetY = { -slidePx },
-                animationSpec = tween(PlayerTokens.ControlsShowDuration, easing = PlayerTokens.EaseOut)
-            ) + fadeIn(tween(PlayerTokens.ControlsShowDuration, easing = PlayerTokens.EaseOut))
+                animationSpec = tween(PlayerTokens.ControlsShowDuration, easing = HudEnterEasing)
+            ) + fadeIn(tween(PlayerTokens.ControlsShowDuration, easing = HudEnterEasing))
         }
     }
 
     val exitTransition = remember(reduceMotion, density) {
         if (reduceMotion) {
-            fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
+            fadeOut(snap())
         } else {
             val slidePx = with(density) { PlayerTokens.ControlsSlideOffset.roundToPx() }
             slideOutVertically(
                 targetOffsetY = { -slidePx },
-                animationSpec = tween(PlayerTokens.ControlsHideDuration, easing = PlayerTokens.EaseIn)
-            ) + fadeOut(tween(PlayerTokens.ControlsHideDuration, easing = PlayerTokens.EaseIn))
+                animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)
+            ) + fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing))
         }
     }
 
@@ -349,7 +302,7 @@ fun PlayerTopBar(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    imageVector = LucideIcons.ArrowBack,
                     contentDescription = "Back",
                     tint = Color.White,
                     modifier = Modifier.size(PlayerTokens.IconBackArrow)
@@ -365,7 +318,7 @@ fun PlayerTopBar(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = title,
-                        style = PlayerTokens.HeaderTitle,
+                        style = PlayerTokens.HeaderTitle.copy(fontSize = 16.sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -381,38 +334,36 @@ fun PlayerTopBar(
                             Text(
                                 text = "LIVE",
                                 color = Color.White,
-                                style = PlayerTokens.TooltipLabel.copy(fontWeight = FontWeight.Bold)
+                                style = PlayerTokens.TooltipLabel.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             )
                         }
                     }
                 }
 
-                // Subtitle: year / S1 · E4 + server + quality
                 val metaParts = mutableListOf<String>()
                 if (isTvSeries) {
                     val s = seasonNumber ?: 1
                     val e = episodeNumber ?: 1
-                    metaParts.add("S$s · E$e")
+                    metaParts.add("S${s}E${e}")
                 }
                 if (!subtitle.isNullOrBlank() && !metaParts.contains(subtitle)) {
                     metaParts.add(subtitle)
                 }
-                selectedServer?.serverName?.let { sName ->
-                    if (sName.isNotBlank() && !metaParts.contains(sName)) {
-                        metaParts.add("Via $sName")
+                if (metaParts.size < 2) {
+                    selectedServer?.resolutionLabel?.takeIf { it.isNotBlank() }?.let { res ->
+                        metaParts.add(res)
+                    } ?: selectedServer?.serverName?.takeIf { it.isNotBlank() && !metaParts.contains(it) }?.let { sName ->
+                        metaParts.add(sName)
                     }
                 }
-                selectedServer?.resolutionLabel?.let { res ->
-                    if (res.isNotBlank()) metaParts.add(res)
-                }
 
-                val subtitleLine = metaParts.joinToString(" · ")
+                val subtitleLine = metaParts.take(2).joinToString(" · ")
                 if (subtitleLine.isNotBlank()) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = subtitleLine,
-                            style = PlayerTokens.HeaderSubtitle,
+                            style = PlayerTokens.HeaderSubtitle.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -426,7 +377,7 @@ fun PlayerTopBar(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
-                                        imageVector = Icons.Outlined.DownloadDone,
+                                        imageVector = LucideIcons.Check,
                                         contentDescription = "Offline playback",
                                         tint = Color.White,
                                         modifier = Modifier.size(12.dp)
@@ -434,7 +385,7 @@ fun PlayerTopBar(
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = "Offline",
-                                        style = PlayerTokens.TooltipLabel,
+                                        style = PlayerTokens.TooltipLabel.copy(fontSize = 14.sp),
                                         color = Color.White
                                     )
                                 }
@@ -538,8 +489,8 @@ fun PlayerFormatBadges(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeInMs else 300)),
-        exit = fadeOut(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else 300)),
+        enter = fadeIn(if (reduceMotion) snap() else tween(220, easing = HudEnterEasing)),
+        exit = fadeOut(if (reduceMotion) snap() else tween(Motion.DurationHudExit, easing = HudExitEasing)),
         modifier = modifier
     ) {
         val badges = remember(formatInfo) {
@@ -563,13 +514,13 @@ fun PlayerFormatBadges(
                         Box(
                             modifier = Modifier
                                 .height(12.dp)
-                                .width(1.dp)
+                                .width(HairlineWidth)
                                 .background(Color.White.copy(alpha = 0.20f))
                         )
                     }
                     Text(
                         text = badge,
-                        style = PlayerTokens.PillText,
+                        style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
                         color = Color.White
                     )
                 }
@@ -620,7 +571,7 @@ fun PlayerCenterCluster(
 
     val scrubAlpha by animateFloatAsState(
         targetValue = if (isScrubbing) 0.04f else 1f,
-        animationSpec = tween(150),
+        animationSpec = if (reduceMotion) snap() else tween(150, easing = HudExitEasing),
         label = "centerScrubAlpha"
     )
 
@@ -637,8 +588,8 @@ fun PlayerCenterCluster(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeInMs else PlayerTokens.ControlsShowDuration)),
-        exit = fadeOut(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else PlayerTokens.ControlsHideDuration)),
+        enter = fadeIn(if (reduceMotion) snap() else tween(PlayerTokens.ControlsShowDuration, easing = HudEnterEasing)),
+        exit = fadeOut(if (reduceMotion) snap() else tween(Motion.DurationHudExit, easing = HudExitEasing)),
         modifier = modifier
     ) {
         Box(
@@ -671,7 +622,7 @@ fun PlayerCenterCluster(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.SkipPrevious,
+                                imageVector = LucideIcons.SkipPrevious,
                                 contentDescription = "Previous Episode",
                                 tint = Color.White,
                                 modifier = Modifier.size(24.dp)
@@ -728,8 +679,13 @@ fun PlayerCenterCluster(
                             AnimatedContent(
                                 targetState = isPlaying,
                                 transitionSpec = {
-                                    (fadeIn(tween(PlayerTokens.PlayPauseCrossfadeMs)) + scaleIn(tween(PlayerTokens.PlayPauseCrossfadeMs), initialScale = 0.90f))
-                                        .togetherWith(fadeOut(tween(PlayerTokens.PlayPauseCrossfadeMs)))
+                                    if (reduceMotion) {
+                                        fadeIn(snap()).togetherWith(fadeOut(snap()))
+                                    } else {
+                                        (fadeIn(tween(PlayerTokens.PlayPauseCrossfadeMs, easing = HudEnterEasing)) +
+                                            scaleIn(tween(PlayerTokens.PlayPauseCrossfadeMs, easing = HudEnterEasing), initialScale = 0.90f))
+                                            .togetherWith(fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing)))
+                                    }
                                 },
                                 label = "PlayPauseMorph"
                             ) { playing ->
@@ -770,7 +726,7 @@ fun PlayerCenterCluster(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.SkipNext,
+                                imageVector = LucideIcons.SkipNext,
                                 contentDescription = "Next Episode",
                                 tint = Color.White,
                                 modifier = Modifier.size(24.dp)
@@ -812,12 +768,12 @@ private fun SeekIntervalButton(
     val icon = when (intervalSeconds) {
         5 -> if (isForward) Icons.Filled.Forward5 else Icons.Filled.Replay5
         30 -> if (isForward) Icons.Filled.Forward30 else Icons.Filled.Replay30
-        else -> if (isForward) Icons.Outlined.Forward10 else Icons.Outlined.Replay10
+        else -> if (isForward) LucideIcons.Forward10 else LucideIcons.Replay10
     }
 
     val alpha by animateFloatAsState(
         targetValue = if (dimmed) 0.40f else 1f,
-        animationSpec = tween(PlayerTokens.BufferingFadeMs),
+        animationSpec = if (reduceMotion) snap() else tween(PlayerTokens.BufferingFadeMs),
         label = "seekDimmedAlpha"
     )
 
@@ -862,16 +818,22 @@ private fun SeekIntervalButton(
 fun BufferingSpinnerArc(
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "bufferingSpinner")
-    val angle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(PlayerTokens.BufferingCycleMs, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "spinnerAngle"
-    )
+    val reduceMotion = LocalReduceMotion.current
+    val angle = if (reduceMotion) {
+        0f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "bufferingSpinner")
+        val animatedAngle by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(PlayerTokens.BufferingCycleMs, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "spinnerAngle"
+        )
+        animatedAngle
+    }
 
     Canvas(modifier = modifier.size(36.dp)) {
         drawArc(
@@ -898,6 +860,7 @@ fun BufferingSpinner(
     p2pDownloadSpeed: Long = 0L,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = LocalReduceMotion.current
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
@@ -908,16 +871,21 @@ fun BufferingSpinner(
                 .videoOverlayGlass(shape = PlayerTokens.RadiusCircle),
             contentAlignment = Alignment.Center
         ) {
-            val infiniteTransition = rememberInfiniteTransition(label = "glassSpinner")
-            val angle by infiniteTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(PlayerTokens.BufferingCycleMs, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "glassSpinnerAngle"
-            )
+            val angle = if (reduceMotion) {
+                0f
+            } else {
+                val infiniteTransition = rememberInfiniteTransition(label = "glassSpinner")
+                val animatedAngle by infiniteTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(PlayerTokens.BufferingCycleMs, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "glassSpinnerAngle"
+                )
+                animatedAngle
+            }
 
             Canvas(modifier = Modifier.size(36.dp)) {
                 drawArc(
@@ -954,7 +922,7 @@ fun P2pSwarmTelemetryBadge(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(Color(0xCC0B0B0F))
-            .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+            .border(HairlineWidth, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -962,19 +930,19 @@ fun P2pSwarmTelemetryBadge(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            val phase = phaseLabel ?: "Searching DHT & trackers for peers..."
+            val phase = phaseLabel ?: "Searching for peers..."
             Text(
                 text = phase,
                 color = Color.White,
-                fontSize = 12.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center
             )
             val speedStr = com.euthopiar.core.p2p.formatP2pSpeed(downloadSpeed)
             Text(
-                text = "$peers Peers · $seeds Seeds · ↓ $speedStr",
-                color = Color.White.copy(alpha = 0.65f),
-                fontSize = 11.sp,
+                text = "$peers peers, $seeds seeds · $speedStr",
+                style = TextStyle(fontSize = 14.sp, fontFeatureSettings = "tnum"),
+                color = Color.White.copy(alpha = 0.72f),
                 fontWeight = FontWeight.Normal,
                 textAlign = TextAlign.Center
             )
@@ -1038,18 +1006,18 @@ fun PlayerScrubber(
     val bufferedFraction = (bufferedPositionMs.toFloat() / effectiveDuration).coerceIn(0f, 1f)
 
     val reduceMotion = LocalReduceMotion.current
-    val trackHeight by animateDpAsState(
-        targetValue = if (isDragging) 5.dp else 3.dp,
+    val trackHeightDp by animateFloatAsState(
+        targetValue = if (isDragging) 5f else 3f,
         animationSpec = if (reduceMotion) snap() else spring(
-            dampingRatio = 0.72f,
+            dampingRatio = 0.90f,
             stiffness = Spring.StiffnessMedium
         ),
         label = "timelineTrackHeight"
     )
-    val knobSize by animateDpAsState(
-        targetValue = if (isDragging) 18.dp else 12.dp,
+    val knobSizeDp by animateFloatAsState(
+        targetValue = if (isDragging) 18f else 12f,
         animationSpec = if (reduceMotion) snap() else spring(
-            dampingRatio = 0.68f,
+            dampingRatio = 0.90f,
             stiffness = Spring.StiffnessMedium
         ),
         label = "timelineKnobSize"
@@ -1067,11 +1035,20 @@ fun PlayerScrubber(
         // Dynamic Floating Seek Bubble: tracks thumb position horizontally
         AnimatedVisibility(
             visible = isDragging && componentWidthPx > 0f,
-            enter = fadeIn(tween(PlayerTokens.ScrubBadgeEnterMs)) + scaleIn(
-                initialScale = 0.85f,
-                animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMedium)
-            ),
-            exit = fadeOut(tween(PlayerTokens.ScrubBadgeExitMs)) + scaleOut(targetScale = 0.85f),
+            enter = if (reduceMotion) {
+                fadeIn(snap())
+            } else {
+                fadeIn(tween(PlayerTokens.ScrubBadgeEnterMs, easing = HudEnterEasing)) + scaleIn(
+                    initialScale = 0.85f,
+                    animationSpec = spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium)
+                )
+            },
+            exit = if (reduceMotion) {
+                fadeOut(snap())
+            } else {
+                fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing)) +
+                    scaleOut(tween(Motion.DurationHudExit, easing = HudExitEasing), targetScale = 0.85f)
+            },
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .graphicsLayer {
@@ -1097,11 +1074,11 @@ fun PlayerScrubber(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = formatTimecode(displayPositionMs, forceHours = hasHours),
-                        style = PlayerTokens.ScrubBadgeTime
+                        style = PlayerTokens.ScrubBadgeTime.copy(fontSize = 16.sp)
                     )
                     Text(
                         text = deltaFormatted,
-                        style = PlayerTokens.ScrubBadgeOffset
+                        style = PlayerTokens.ScrubBadgeOffset.copy(fontSize = 14.sp)
                     )
                 }
             }
@@ -1150,7 +1127,7 @@ fun PlayerScrubber(
         ) {
             val width = size.width
             val centerY = size.height / 2f
-            val h = trackHeight.toPx()
+            val h = trackHeightDp.dp.toPx()
             val radius = CornerRadius(h / 2f, h / 2f)
 
             // Unplayed track (white 18%)
@@ -1183,7 +1160,7 @@ fun PlayerScrubber(
             }
 
             // Knob: 12 dp white circle (grows to 16 dp)
-            val knobR = knobSize.toPx() / 2f
+            val knobR = knobSizeDp.dp.toPx() / 2f
             val knobX = playedWidth.coerceIn(knobR, width - knobR)
             drawCircle(
                 color = Color.White,
@@ -1229,7 +1206,7 @@ fun PlayerActionDock(
     // Chevron rotation 180 degrees via fluid rotational spring
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.80f, stiffness = 420f),
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringFocus,
         label = "dockChevronRotate"
     )
 
@@ -1329,29 +1306,28 @@ fun PlayerActionDock(
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = if (reduceMotion) {
-                    fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
+                    fadeIn(snap())
                 } else {
                     expandHorizontally(
-                        animationSpec = tween(280, easing = FastOutSlowInEasing)
-                    ) + fadeIn(tween(240, easing = FastOutSlowInEasing))
+                        animationSpec = tween(240, easing = HudEnterEasing)
+                    ) + fadeIn(tween(220, easing = HudEnterEasing))
                 },
                 exit = if (reduceMotion) {
-                    fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
+                    fadeOut(snap())
                 } else {
                     shrinkHorizontally(
-                        animationSpec = tween(220, easing = FastOutSlowInEasing)
-                    ) + fadeOut(tween(180, easing = FastOutSlowInEasing))
+                        animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)
+                    ) + fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing))
                 }
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    // Hairline divider: 1 dp by 20 dp, white 14%, 4 dp margin
                     Box(
                         modifier = Modifier
                             .padding(horizontal = 4.dp)
-                            .width(1.dp)
+                            .width(HairlineWidth)
                             .height(20.dp)
                             .background(Color.White.copy(alpha = 0.14f))
                     )
@@ -1389,7 +1365,7 @@ fun PlayerActionDock(
                     // Info (if available)
                     if (onOpenInfo != null) {
                         DockBareIcon(
-                            icon = Icons.Outlined.Info,
+                            icon = LucideIcons.Info,
                             contentDescription = "Info",
                             hasDot = false,
                             onClick = onOpenInfo
@@ -1416,7 +1392,7 @@ fun PlayerActionDock(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.ChevronRight,
+                        imageVector = LucideIcons.ChevronRight,
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier
@@ -1446,18 +1422,18 @@ fun PlayerActionDock(
             ) {
                 Text(
                     text = formatTimecode(currentPositionMs, forceHours = hasHours),
-                    style = PlayerTokens.Timecode,
+                    style = PlayerTokens.Timecode.copy(fontSize = 14.sp),
                     textAlign = TextAlign.End,
                     maxLines = 1
                 )
                 Text(
                     text = " / ",
-                    style = PlayerTokens.Timecode.copy(color = Color.White.copy(alpha = 0.50f)),
+                    style = PlayerTokens.Timecode.copy(fontSize = 14.sp, color = Color.White.copy(alpha = 0.50f)),
                     maxLines = 1
                 )
                 Text(
                     text = if (showRemainingTime) "-${formatTimecode(remainingMs, forceHours = hasHours)}" else formatTimecode(effectiveDuration, forceHours = hasHours),
-                    style = PlayerTokens.Timecode,
+                    style = PlayerTokens.Timecode.copy(fontSize = 14.sp),
                     textAlign = TextAlign.Start,
                     maxLines = 1
                 )
@@ -1615,25 +1591,25 @@ fun PlayerBottomControls(
 
     val enterTransition = remember(reduceMotion, density) {
         if (reduceMotion) {
-            fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
+            fadeIn(snap())
         } else {
             val slidePx = with(density) { PlayerTokens.ControlsSlideOffset.roundToPx() }
             slideInVertically(
                 initialOffsetY = { slidePx },
-                animationSpec = tween(PlayerTokens.ControlsShowDuration, easing = PlayerTokens.EaseOut)
-            ) + fadeIn(tween(PlayerTokens.ControlsShowDuration, easing = PlayerTokens.EaseOut))
+                animationSpec = tween(PlayerTokens.ControlsShowDuration, easing = HudEnterEasing)
+            ) + fadeIn(tween(PlayerTokens.ControlsShowDuration, easing = HudEnterEasing))
         }
     }
 
     val exitTransition = remember(reduceMotion, density) {
         if (reduceMotion) {
-            fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
+            fadeOut(snap())
         } else {
             val slidePx = with(density) { PlayerTokens.ControlsSlideOffset.roundToPx() }
             slideOutVertically(
                 targetOffsetY = { slidePx },
-                animationSpec = tween(PlayerTokens.ControlsHideDuration, easing = PlayerTokens.EaseIn)
-            ) + fadeOut(tween(PlayerTokens.ControlsHideDuration, easing = PlayerTokens.EaseIn))
+                animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)
+            ) + fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing))
         }
     }
 
@@ -1652,7 +1628,7 @@ fun PlayerBottomControls(
         ) {
             val bottomScrubAlpha by animateFloatAsState(
                 targetValue = if (isScrubbing) 0.04f else 1f,
-                animationSpec = tween(150),
+                animationSpec = if (reduceMotion) snap() else tween(150, easing = HudExitEasing),
                 label = "bottomMetadataScrubAlpha"
             )
 
@@ -1679,7 +1655,12 @@ fun PlayerBottomControls(
                         // Title Logo or Typography Fallback (+50% boost)
                         if (!logoUrl.isNullOrBlank()) {
                             AsyncImage(
-                                model = logoUrl,
+                                model = ImageRequest.Builder(LocalContext.current)
+                                    .data(logoUrl)
+                                    .size(480, 140)
+                                    .precision(Precision.INEXACT)
+                                    .transformations(TrimTransparentTransformation.Default)
+                                    .build(),
                                 contentDescription = mediaTitle,
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
@@ -1700,7 +1681,7 @@ fun PlayerBottomControls(
                             )
                         }
 
-                        // Metadata subline: [ContentRating] • ★ Rating • Genres (+50% boost)
+                        // Metadata subline: ContentRating, Rating, Genres
                         val hasRating = !rating.isNullOrBlank()
                         val hasContentRating = !contentRating.isNullOrBlank()
                         val topGenres = genres.filter { it.isNotBlank() }.take(2)
@@ -1716,15 +1697,16 @@ fun PlayerBottomControls(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(4.dp))
-                                            .border(0.5.dp, Color.White.copy(alpha = 0.40f), RoundedCornerShape(4.dp))
+                                            .border(HairlineWidth, Color.White.copy(alpha = 0.40f), RoundedCornerShape(4.dp))
                                             .background(Color.White.copy(alpha = 0.12f))
                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Text(
                                             text = contentRating!!,
                                             style = TextStyle(
-                                                fontSize = 13.sp,
+                                                fontSize = 14.sp,
                                                 fontWeight = FontWeight.Medium,
+                                                fontFeatureSettings = "tnum",
                                                 color = Color.White
                                             )
                                         )
@@ -1757,21 +1739,10 @@ fun PlayerBottomControls(
                                     }
                                 }
 
-                                // Mid-dot separator
-                                if ((hasContentRating || hasRating) && hasGenres) {
-                                    Text(
-                                        text = "•",
-                                        style = TextStyle(
-                                            fontSize = 12.sp,
-                                            color = Color.White.copy(alpha = 0.45f)
-                                        )
-                                    )
-                                }
-
-                                // Top Genres (e.g. "Action • Sci-Fi")
+                                // Top Genres (e.g. "Action, Sci-Fi")
                                 if (hasGenres) {
                                     Text(
-                                        text = topGenres.joinToString(" • "),
+                                        text = topGenres.joinToString(", "),
                                         style = TextStyle(
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Normal,
@@ -1798,7 +1769,7 @@ fun PlayerBottomControls(
                         modifier = Modifier
                             .height(32.dp)
                             .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                            .animateContentSize(tween(durationMillis = 200, easing = PlayerTokens.EaseOut))
+                            .animateContentSize(if (reduceMotion) snap() else tween(durationMillis = 200, easing = HudEnterEasing))
                             .playerPressable(
                                 role = Role.Button,
                                 onClickLabel = "Video Quality: $qBadge",
@@ -1818,7 +1789,7 @@ fun PlayerBottomControls(
                             Text(
                                 text = qBadge,
                                 color = Color.White,
-                                style = PlayerTokens.PillText
+                                style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum")
                             )
                         }
                     }
@@ -1836,7 +1807,7 @@ fun PlayerBottomControls(
                     modifier = Modifier
                         .height(32.dp)
                         .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                        .animateContentSize(tween(durationMillis = 200, easing = PlayerTokens.EaseOut)),
+                        .animateContentSize(if (reduceMotion) snap() else tween(durationMillis = 200, easing = HudEnterEasing)),
                     contentAlignment = Alignment.Center
                 ) {
                     if (isAspectExpanded) {
@@ -1889,6 +1860,8 @@ fun PlayerBottomControls(
                                         text = label,
                                         color = if (isSelected) PlayerTokens.LabelDark else Color.White.copy(alpha = 0.8f),
                                         style = PlayerTokens.PillText.copy(
+                                            fontSize = 14.sp,
+                                            fontFeatureSettings = "tnum",
                                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                                         )
                                     )
@@ -1922,7 +1895,7 @@ fun PlayerBottomControls(
                             Text(
                                 text = aspectLabel,
                                 color = Color.White,
-                                style = PlayerTokens.PillText
+                                style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum")
                             )
                         }
                     }
@@ -1935,7 +1908,7 @@ fun PlayerBottomControls(
                     modifier = Modifier
                         .height(32.dp)
                         .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                        .animateContentSize(tween(durationMillis = 200, easing = PlayerTokens.EaseOut)),
+                        .animateContentSize(if (reduceMotion) snap() else tween(durationMillis = 200, easing = HudEnterEasing)),
                     contentAlignment = Alignment.Center
                 ) {
                     if (isSpeedExpanded) {
@@ -1979,7 +1952,7 @@ fun PlayerBottomControls(
                                     Text(
                                         text = label,
                                         color = Color.White,
-                                        style = PlayerTokens.PillText
+                                        style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum")
                                     )
                                 }
                             }
@@ -2011,7 +1984,7 @@ fun PlayerBottomControls(
                             Text(
                                 text = speedLabel,
                                 color = Color.White,
-                                style = PlayerTokens.PillText
+                                style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum")
                             )
                         }
                     }
@@ -2105,14 +2078,15 @@ fun PlayerUnlockCircle(
     onUnlocked: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     var isUnlockedState by remember { mutableStateOf(false) }
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(PlayerTokens.ControlsShowDuration)),
-        exit = fadeOut(tween(PlayerTokens.ControlsHideDuration)),
+        enter = fadeIn(if (reduceMotion) snap() else tween(PlayerTokens.ControlsShowDuration, easing = HudEnterEasing)),
+        exit = fadeOut(if (reduceMotion) snap() else tween(Motion.DurationHudExit, easing = HudExitEasing)),
         modifier = modifier
     ) {
         Box(
@@ -2169,6 +2143,7 @@ fun PinchAspectBadge(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
+    val reduceMotion = LocalReduceMotion.current
     var currentDisplayLabel by remember { mutableStateOf<String?>(null) }
     val badgeAlpha = remember { Animatable(0.0f) }
     val badgeScale = remember { Animatable(0.92f) }
@@ -2181,35 +2156,38 @@ fun PinchAspectBadge(
             val isFirstEnter = currentDisplayLabel == null
             currentDisplayLabel = label
 
-            if (isFirstEnter) {
+            if (reduceMotion) {
+                badgeAlpha.snapTo(1.0f)
+                badgeScale.snapTo(1.0f)
+                badgeOffsetY.snapTo(0.0f)
+            } else if (isFirstEnter) {
                 badgeAlpha.snapTo(0.0f)
                 badgeScale.snapTo(0.92f)
                 badgeOffsetY.snapTo(-12f)
                 launch {
-                    badgeAlpha.animateTo(1.0f, tween(140, easing = FastOutSlowInEasing))
+                    badgeAlpha.animateTo(1.0f, tween(140, easing = HudEnterEasing))
                 }
                 launch {
                     badgeOffsetY.animateTo(
                         targetValue = 0.0f,
-                        animationSpec = spring(dampingRatio = 0.76f, stiffness = 650f)
+                        animationSpec = EuthopiarMotionTokens.SpringFocus
                     )
                 }
                 launch {
                     badgeScale.animateTo(
                         targetValue = 1.0f,
-                        animationSpec = spring(dampingRatio = 0.76f, stiffness = 650f)
+                        animationSpec = EuthopiarMotionTokens.SpringFocus
                     )
                 }
             } else {
-                // Tactile smooth spring pulse on mode flip (Emil Kowalski physics - no hard snapping!)
                 launch {
                     badgeScale.animateTo(
                         targetValue = 1.04f,
-                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 750f)
+                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 750f)
                     )
                     badgeScale.animateTo(
                         targetValue = 1.0f,
-                        animationSpec = spring(dampingRatio = 0.76f, stiffness = 650f)
+                        animationSpec = EuthopiarMotionTokens.SpringFocus
                     )
                 }
             }
@@ -2224,35 +2202,38 @@ fun PinchAspectBadge(
                 else -> PlayerMotionMath.BADGE_DEBOUNCE_HOLD_MS
             }
 
-            // Hold timer before graceful exit
             dismissJob = launch {
                 delay(holdDuration)
                 try {
-                    launch {
-                        badgeScale.animateTo(
-                            targetValue = 0.92f,
+                    if (reduceMotion) {
+                        badgeAlpha.snapTo(0.0f)
+                    } else {
+                        launch {
+                            badgeScale.animateTo(
+                                targetValue = 0.92f,
+                                animationSpec = tween(
+                                    durationMillis = Motion.DurationHudExit,
+                                    easing = HudExitEasing
+                                )
+                            )
+                        }
+                        launch {
+                            badgeOffsetY.animateTo(
+                                targetValue = -6f,
+                                animationSpec = tween(
+                                    durationMillis = Motion.DurationHudExit,
+                                    easing = HudExitEasing
+                                )
+                            )
+                        }
+                        badgeAlpha.animateTo(
+                            targetValue = 0.0f,
                             animationSpec = tween(
-                                durationMillis = 200,
-                                easing = CubicBezierEasing(0.40f, 0.0f, 1.0f, 1.0f)
+                                durationMillis = Motion.DurationHudExit,
+                                easing = HudExitEasing
                             )
                         )
                     }
-                    launch {
-                        badgeOffsetY.animateTo(
-                            targetValue = -6f,
-                            animationSpec = tween(
-                                durationMillis = 200,
-                                easing = CubicBezierEasing(0.40f, 0.0f, 1.0f, 1.0f)
-                            )
-                        )
-                    }
-                    badgeAlpha.animateTo(
-                        targetValue = 0.0f,
-                        animationSpec = tween(
-                            durationMillis = 200,
-                            easing = CubicBezierEasing(0.40f, 0.0f, 1.0f, 1.0f)
-                        )
-                    )
                 } finally {
                     withContext(NonCancellable) {
                         badgeAlpha.snapTo(0.0f)
@@ -2262,17 +2243,20 @@ fun PinchAspectBadge(
                 }
             }
         } else {
-            // Label cleared externally
             dismissJob?.cancel()
             if (badgeAlpha.value > 0.01f) {
                 try {
-                    badgeAlpha.animateTo(
-                        targetValue = 0.0f,
-                        animationSpec = tween(
-                            durationMillis = 160,
-                            easing = CubicBezierEasing(0.40f, 0.0f, 1.0f, 1.0f)
+                    if (reduceMotion) {
+                        badgeAlpha.snapTo(0.0f)
+                    } else {
+                        badgeAlpha.animateTo(
+                            targetValue = 0.0f,
+                            animationSpec = tween(
+                                durationMillis = Motion.DurationHudExit,
+                                easing = HudExitEasing
+                            )
                         )
-                    )
+                    }
                 } finally {
                     withContext(NonCancellable) {
                         badgeAlpha.snapTo(0.0f)
@@ -2299,17 +2283,12 @@ fun PinchAspectBadge(
         val baseTopPx = with(density) {
             maxOf(windowInsets.getTop(density), statusInsets.getTop(density), (16.dp).roundToPx())
         }
-        val targetTopDp = with(density) {
-            if (controlsVisible) {
-                baseTopPx.toDp() + 74.dp
-            } else {
-                baseTopPx.toDp() + 16.dp
-            }
-        }
-        val animatedTopInsetDp by animateDpAsState(
-            targetValue = targetTopDp,
-            animationSpec = spring(stiffness = 650f, dampingRatio = 0.76f),
-            label = "badgeTopOffset"
+        val baseTopInsetDp = with(density) { baseTopPx.toDp() + 16.dp }
+        val targetTopShiftPx = with(density) { if (controlsVisible) 58.dp.toPx() else 0f }
+        val animatedTopShiftPx by animateFloatAsState(
+            targetValue = targetTopShiftPx,
+            animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringFocus,
+            label = "badgeTopShift"
         )
         val horizontalShiftDp = with(density) {
             PlayerMotionMath.calculateBadgeCenterHorizontalShift(
@@ -2362,7 +2341,8 @@ fun PinchAspectBadge(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .padding(top = animatedTopInsetDp),
+                .padding(top = baseTopInsetDp)
+                .graphicsLayer { translationY = animatedTopShiftPx },
             contentAlignment = Alignment.TopCenter
         ) {
             Box(
@@ -2382,12 +2362,16 @@ fun PinchAspectBadge(
                 AnimatedContent(
                     targetState = formattedLabel,
                     transitionSpec = {
-                        (fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing)) +
-                         scaleIn(initialScale = 0.94f, animationSpec = tween(140, easing = FastOutSlowInEasing)))
-                            .togetherWith(
-                                fadeOut(animationSpec = tween(100, easing = LinearEasing)) +
-                                scaleOut(targetScale = 0.94f, animationSpec = tween(100, easing = LinearEasing))
-                            )
+                        if (reduceMotion) {
+                            fadeIn(snap()).togetherWith(fadeOut(snap()))
+                        } else {
+                            (fadeIn(animationSpec = tween(140, easing = HudEnterEasing)) +
+                             scaleIn(initialScale = 0.94f, animationSpec = tween(140, easing = HudEnterEasing)))
+                                .togetherWith(
+                                    fadeOut(animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)) +
+                                    scaleOut(targetScale = 0.94f, animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing))
+                                )
+                        }
                     },
                     label = "UnifiedHudBadgeContent"
                 ) { textLabel ->
@@ -2404,6 +2388,7 @@ fun PinchAspectBadge(
                         Text(
                             text = textLabel,
                             style = PlayerTokens.AspectPillText.copy(
+                                fontSize = 14.sp,
                                 letterSpacing = 0.25.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -2424,10 +2409,13 @@ fun ResumeNoticeSnackbar(
     onStartOver: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = LocalReduceMotion.current
     AnimatedVisibility(
         visible = resumeNotice != null,
-        enter = fadeIn(tween(PlayerTokens.ControlsShowDuration)) + slideInVertically(tween(PlayerTokens.ControlsShowDuration)) { it / 2 },
-        exit = fadeOut(tween(PlayerTokens.ControlsHideDuration)) + slideOutVertically(tween(PlayerTokens.ControlsHideDuration)) { it / 2 },
+        enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(PlayerTokens.ControlsShowDuration, easing = HudEnterEasing)) +
+            slideInVertically(tween(PlayerTokens.ControlsShowDuration, easing = HudEnterEasing)) { it / 2 },
+        exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing)) +
+            slideOutVertically(tween(Motion.DurationHudExit, easing = HudExitEasing)) { it / 2 },
         modifier = modifier
     ) {
         Row(
@@ -2438,7 +2426,7 @@ fun ResumeNoticeSnackbar(
         ) {
             Text(
                 text = resumeNotice ?: "",
-                style = PlayerTokens.RowTitle.copy(fontSize = 13.sp),
+                style = PlayerTokens.RowTitle.copy(fontSize = 16.sp),
                 color = Color.White
             )
             Spacer(Modifier.width(12.dp))
@@ -2456,7 +2444,7 @@ fun ResumeNoticeSnackbar(
             ) {
                 Text(
                     text = "Start Over",
-                    style = PlayerTokens.PillText,
+                    style = PlayerTokens.PillText.copy(fontSize = 14.sp),
                     color = PlayerTokens.LabelDark
                 )
             }
@@ -2487,10 +2475,12 @@ fun QuickSourceSwitchPopover(
         }
     }
 
+    val reduceMotion = LocalReduceMotion.current
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.95f),
-        exit = fadeOut(tween(150)),
+        enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(180, easing = HudEnterEasing)) +
+            scaleIn(tween(180, easing = HudEnterEasing), initialScale = 0.95f),
+        exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing)),
         modifier = modifier
     ) {
         Box(
@@ -2507,7 +2497,7 @@ fun QuickSourceSwitchPopover(
                 ) {
                     Text(
                         text = "Sources",
-                        style = PlayerTokens.RowTitle
+                        style = PlayerTokens.RowTitle.copy(fontSize = 16.sp)
                     )
                     Box(
                         modifier = Modifier
@@ -2517,7 +2507,7 @@ fun QuickSourceSwitchPopover(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = LucideIcons.Close,
                             contentDescription = "Close",
                             tint = Color.White,
                             modifier = Modifier.size(16.dp)
@@ -2549,7 +2539,7 @@ fun QuickSourceSwitchPopover(
                         ) {
                             Text(
                                 text = chip,
-                                style = PlayerTokens.PillText,
+                                style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
                                 color = if (isSelected) PlayerTokens.LabelDark else Color.White
                             )
                         }
@@ -2576,7 +2566,7 @@ fun QuickSourceSwitchPopover(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(text = srv.serverName, style = PlayerTokens.RowTitle)
+                            Text(text = srv.serverName, style = PlayerTokens.RowTitle.copy(fontSize = 16.sp))
                             if (isSelected) {
                                 Box(
                                     modifier = Modifier
@@ -2586,7 +2576,7 @@ fun QuickSourceSwitchPopover(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Close,
+                                        imageVector = LucideIcons.Check,
                                         contentDescription = "Selected",
                                         tint = PlayerTokens.LabelDark,
                                         modifier = Modifier.size(12.dp)

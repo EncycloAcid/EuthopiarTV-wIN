@@ -6,6 +6,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,15 +32,14 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Subtitles
+import com.euthopiar.ui.icons.LucideIcons
+import com.euthopiar.ui.theme.HudEnterEasing
+import com.euthopiar.ui.theme.HudExitEasing
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -76,7 +76,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
-import com.euthopiar.ui.details.downloads.DownloadTokens
 import java.util.Locale
 
 /**
@@ -101,7 +100,7 @@ fun ServerHealthBadge(
     ) {
         Text(
             text = displayText,
-            style = PlayerTokens.TooltipLabel,
+            style = PlayerTokens.TooltipLabel.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
             color = Color.White.copy(alpha = 0.75f)
         )
     }
@@ -171,12 +170,12 @@ fun SourcesQualityDropdown(
                     Text(
                         text = selectedFilter.label,
                         color = Color.White,
-                        style = PlayerTokens.PillText.copy(fontSize = 12.sp)
+                        style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum")
                     )
                 }
 
                 Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    imageVector = LucideIcons.ChevronDown,
                     contentDescription = null,
                     tint = Color.White.copy(alpha = 0.70f),
                     modifier = Modifier
@@ -235,7 +234,7 @@ fun SourcesQualityDropdown(
                                     Text(
                                         text = filter.label,
                                         color = Color.White,
-                                        style = PlayerTokens.RowTitle.copy(fontSize = 12.sp)
+                                        style = PlayerTokens.RowTitle.copy(fontSize = 14.sp, fontFeatureSettings = "tnum")
                                     )
                                 }
 
@@ -248,7 +247,7 @@ fun SourcesQualityDropdown(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.Check,
+                                            imageVector = LucideIcons.Check,
                                             contentDescription = "Selected",
                                             tint = PlayerTokens.LabelDark,
                                             modifier = Modifier.size(11.dp)
@@ -274,8 +273,8 @@ enum class SourceSortOption(val label: String) {
 
 enum class StreamCategoryFilter(val label: String) {
     ALL("All"),
-    DEBRID("⚡ Debrid"),
-    P2P("👥 P2P"),
+    DEBRID("Debrid"),
+    P2P("P2P"),
     Q_4K("4K"),
     Q_1080P("1080p"),
     Q_720P("720p")
@@ -349,10 +348,10 @@ fun getDebridStatusLabel(server: ServerSourceOption): String {
     val text = "${server.serverName} ${server.streamSource.serverName} ${server.streamSource.url} ${server.addonNames.joinToString(" ")}"
     val upper = text.uppercase(Locale.US)
     return when {
-        upper.contains("TORBOX") || upper.contains("TB+") -> "⚡ TB+"
-        upper.contains("ALLDEBRID") || upper.contains("AD+") -> "⚡ AD+"
-        upper.contains("PREMIUMIZE") || upper.contains("PM+") -> "⚡ PM+"
-        else -> "⚡ RD+"
+        upper.contains("TORBOX") || upper.contains("TB+") -> "TB+"
+        upper.contains("ALLDEBRID") || upper.contains("AD+") -> "AD+"
+        upper.contains("PREMIUMIZE") || upper.contains("PM+") -> "PM+"
+        else -> "RD+"
     }
 }
 
@@ -434,7 +433,11 @@ fun StreamBadgePill(
     ) {
         Text(
             text = text,
-            style = PlayerTokens.TooltipLabel.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+            style = PlayerTokens.TooltipLabel.copy(
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = "tnum"
+            ),
             color = textColor,
             maxLines = 1
         )
@@ -478,10 +481,10 @@ fun SourceSortDropdown(
                 Text(
                     text = "Sort: ${selectedSort.label}",
                     color = Color.White,
-                    style = PlayerTokens.PillText.copy(fontSize = 12.sp)
+                    style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum")
                 )
                 Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    imageVector = LucideIcons.ChevronDown,
                     contentDescription = null,
                     tint = Color.White.copy(alpha = 0.70f),
                     modifier = Modifier
@@ -529,7 +532,7 @@ fun SourceSortDropdown(
                                 Text(
                                     text = sortOpt.label,
                                     color = Color.White,
-                                    style = PlayerTokens.RowTitle.copy(fontSize = 12.sp)
+                                    style = PlayerTokens.RowTitle.copy(fontSize = 14.sp)
                                 )
                                 if (isSelected) {
                                     Box(
@@ -540,7 +543,7 @@ fun SourceSortDropdown(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.Check,
+                                            imageVector = LucideIcons.Check,
                                             contentDescription = "Selected",
                                             tint = PlayerTokens.LabelDark,
                                             modifier = Modifier.size(11.dp)
@@ -613,9 +616,10 @@ fun StreamHeroCard(
                     Text(
                         text = badgeLabel,
                         style = PlayerTokens.TooltipLabel.copy(
-                            fontSize = 10.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            letterSpacing = 0.8.sp
+                            letterSpacing = 0.6.sp,
+                            fontFeatureSettings = "tnum"
                         ),
                         color = if (isSelected) PlayerTokens.LabelDark else Color.White.copy(alpha = 0.90f)
                     )
@@ -632,9 +636,10 @@ fun StreamHeroCard(
                         Text(
                             text = "NOW PLAYING",
                             style = PlayerTokens.TooltipLabel.copy(
-                                fontSize = 10.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
-                                letterSpacing = 0.6.sp
+                                letterSpacing = 0.4.sp,
+                                fontFeatureSettings = "tnum"
                             ),
                             color = Color.White
                         )
@@ -651,7 +656,7 @@ fun StreamHeroCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Check,
+                        imageVector = LucideIcons.Check,
                         contentDescription = "Selected",
                         tint = PlayerTokens.LabelDark,
                         modifier = Modifier.size(PlayerTokens.IconCheck)
@@ -663,81 +668,110 @@ fun StreamHeroCard(
         Spacer(modifier = Modifier.height(10.dp))
 
         Text(
-            text = cleanReleaseTitle(server.serverName),
-            style = PlayerTokens.RowTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+            text = formatTvServerPrimaryTitle(server),
+            style = PlayerTokens.RowTitle.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            formatResolutionBadge(server)?.let { res ->
-                StreamBadgePill(
-                    text = res,
-                    textColor = Color.White,
-                    backgroundColor = Color.White.copy(alpha = 0.16f),
-                    borderColor = Color.White.copy(alpha = 0.30f)
-                )
-            }
-            if (!server.hdrType.isNullOrBlank()) {
-                StreamBadgePill(
-                    text = server.hdrType,
-                    textColor = Color(0xFFFFD54F),
-                    borderColor = Color(0xFFFFD54F).copy(alpha = 0.35f)
-                )
-            }
-            if (!server.codec.isNullOrBlank()) {
-                StreamBadgePill(text = server.codec)
-            }
-            if (!server.audioBadge.isNullOrBlank()) {
-                StreamBadgePill(text = server.audioBadge)
-            }
-            if (!server.size.isNullOrBlank()) {
-                StreamBadgePill(text = server.size)
-            }
-            if (isDebridStream(server)) {
-                StreamBadgePill(
-                    text = getDebridStatusLabel(server),
-                    textColor = Color(0xFF00E5FF),
-                    backgroundColor = Color(0xFF00E5FF).copy(alpha = 0.12f),
-                    borderColor = Color(0xFF00E5FF).copy(alpha = 0.35f)
-                )
-            } else if (server.isTorrent || server.streamSource.infoHash != null || server.streamSource.url.startsWith("magnet:", ignoreCase = true) || server.streamSource.url.startsWith("torrent:", ignoreCase = true) || server.streamSource.url.startsWith("torrent://", ignoreCase = true) || (server.seeders ?: 0) > 0 || (server.streamSource.seeders ?: 0) > 0 || com.euthopiar.core.p2p.extractP2pStreamRequest(server.streamSource.url, server.streamSource.infoHash) != null) {
-                val seeds = server.seeders ?: server.streamSource.seeders ?: 0
-                val seedColor = DownloadTokens.getHealthTierColor(seeds, isDirect = false)
-                StreamBadgePill(
-                    text = "👤 $seeds",
-                    textColor = seedColor,
-                    borderColor = seedColor.copy(alpha = 0.30f)
-                )
-            }
-            server.addonNames.forEach { addon ->
-                StreamBadgePill(
-                    text = addon,
-                    textColor = Color(0xFFA78BFA),
-                    backgroundColor = Color(0xFF8B5CF6).copy(alpha = 0.10f),
-                    borderColor = Color(0xFF8B5CF6).copy(alpha = 0.30f)
-                )
-            }
-            server.latencyMs?.let { latency ->
-                if (latency > 0) {
-                    val dot = when {
-                        latency < 100L -> "🟢"
-                        latency < 300L -> "🟡"
-                        else -> "🔴"
-                    }
-                    StreamBadgePill(
-                        text = "$dot ${latency}ms",
-                        textColor = Color.White.copy(alpha = 0.90f),
-                        backgroundColor = PlayerTokens.VideoOverlayGlassBase,
-                        borderColor = PlayerTokens.VideoOverlayGlassBorder
-                    )
+        StreamSourceBadgeGroup(
+            server = server,
+            resolutionAlpha = 0.16f,
+            resolutionBorderAlpha = 0.30f,
+            maxAddons = Int.MAX_VALUE
+        )
+    }
+}
+
+@Composable
+private fun StreamSourceBadgeGroup(
+    server: ServerSourceOption,
+    resolutionAlpha: Float,
+    resolutionBorderAlpha: Float,
+    maxAddons: Int
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        formatResolutionBadge(server)?.let { res ->
+            StreamBadgePill(
+                text = res,
+                textColor = Color.White,
+                backgroundColor = Color.White.copy(alpha = resolutionAlpha),
+                borderColor = Color.White.copy(alpha = resolutionBorderAlpha)
+            )
+        }
+        server.streamTypeBadge?.takeIf { it.isNotBlank() }?.let { st ->
+            StreamBadgePill(text = st)
+        }
+        server.languageBadge?.takeIf { it.isNotBlank() }?.let { lang ->
+            StreamBadgePill(text = lang)
+        }
+        server.sourceType?.takeIf { it.isNotBlank() }?.let { srcType ->
+            StreamBadgePill(text = srcType)
+        }
+        if (!server.hdrType.isNullOrBlank()) {
+            StreamBadgePill(
+                text = server.hdrType,
+                textColor = Color(0xFFFFD54F),
+                borderColor = Color(0xFFFFD54F).copy(alpha = 0.35f)
+            )
+        }
+        if (!server.codec.isNullOrBlank()) {
+            StreamBadgePill(text = server.codec)
+        }
+        val audioText = server.audioFormat?.takeIf { it.isNotBlank() }
+            ?: if (server.languageBadge.isNullOrBlank()) server.audioBadge else null
+        if (!audioText.isNullOrBlank()) {
+            StreamBadgePill(text = audioText)
+        }
+        server.technicalTags.take(2).forEach { tag ->
+            StreamBadgePill(text = tag)
+        }
+        if (!server.size.isNullOrBlank()) {
+            StreamBadgePill(text = server.size)
+        }
+        if (isDebridStream(server)) {
+            StreamBadgePill(
+                text = getDebridStatusLabel(server),
+                textColor = Color(0xFF00E5FF),
+                backgroundColor = Color(0xFF00E5FF).copy(alpha = 0.12f),
+                borderColor = Color(0xFF00E5FF).copy(alpha = 0.35f)
+            )
+        } else if (server.isTorrent || server.streamSource.infoHash != null || server.streamSource.url.startsWith("magnet:", ignoreCase = true) || server.streamSource.url.startsWith("torrent:", ignoreCase = true) || server.streamSource.url.startsWith("torrent://", ignoreCase = true) || (server.seeders ?: 0) > 0 || (server.streamSource.seeders ?: 0) > 0 || com.euthopiar.core.p2p.extractP2pStreamRequest(server.streamSource.url, server.streamSource.infoHash) != null) {
+            val seeds = server.seeders ?: server.streamSource.seeders ?: 0
+            val seedColor = StreamMetadataFormatter.getHealthTierColor(seeds, isDirect = false)
+            StreamBadgePill(
+                text = "$seeds seeds",
+                textColor = seedColor,
+                borderColor = seedColor.copy(alpha = 0.30f)
+            )
+        }
+        server.addonNames.take(maxAddons).forEach { addon ->
+            StreamBadgePill(
+                text = addon,
+                textColor = Color(0xFFA78BFA),
+                backgroundColor = Color(0xFF8B5CF6).copy(alpha = 0.10f),
+                borderColor = Color(0xFF8B5CF6).copy(alpha = 0.30f)
+            )
+        }
+        server.latencyMs?.let { latency ->
+            if (latency > 0) {
+                val latencyTint = when {
+                    latency < 100L -> Color(0xFF86EFAC)
+                    latency < 300L -> Color(0xFFFDE047)
+                    else -> Color(0xFFFCA5A5)
                 }
+                StreamBadgePill(
+                    text = "${latency}ms",
+                    textColor = latencyTint,
+                    backgroundColor = PlayerTokens.VideoOverlayGlassBase,
+                    borderColor = latencyTint.copy(alpha = 0.30f)
+                )
             }
         }
     }
@@ -786,8 +820,8 @@ fun SourceItemRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = cleanReleaseTitle(server.serverName),
-                        style = PlayerTokens.RowTitle,
+                        text = formatTvServerPrimaryTitle(server),
+                        style = PlayerTokens.RowTitle.copy(fontSize = 16.sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -801,7 +835,11 @@ fun SourceItemRow(
                         ) {
                             Text(
                                 text = "NOW PLAYING",
-                                style = PlayerTokens.TooltipLabel.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium),
+                                style = PlayerTokens.TooltipLabel.copy(
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 color = Color.White
                             )
                         }
@@ -810,74 +848,12 @@ fun SourceItemRow(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    formatResolutionBadge(server)?.let { res ->
-                        StreamBadgePill(
-                            text = res,
-                            textColor = Color.White,
-                            backgroundColor = Color.White.copy(alpha = 0.12f),
-                            borderColor = Color.White.copy(alpha = 0.25f)
-                        )
-                    }
-                    if (!server.hdrType.isNullOrBlank()) {
-                        StreamBadgePill(
-                            text = server.hdrType,
-                            textColor = Color(0xFFFFD54F),
-                            borderColor = Color(0xFFFFD54F).copy(alpha = 0.35f)
-                        )
-                    }
-                    if (!server.codec.isNullOrBlank()) {
-                        StreamBadgePill(text = server.codec)
-                    }
-                    if (!server.audioBadge.isNullOrBlank()) {
-                        StreamBadgePill(text = server.audioBadge)
-                    }
-                    if (!server.size.isNullOrBlank()) {
-                        StreamBadgePill(text = server.size)
-                    }
-                    if (isDebridStream(server)) {
-                        StreamBadgePill(
-                            text = getDebridStatusLabel(server),
-                            textColor = Color(0xFF00E5FF),
-                            backgroundColor = Color(0xFF00E5FF).copy(alpha = 0.12f),
-                            borderColor = Color(0xFF00E5FF).copy(alpha = 0.35f)
-                        )
-                    } else if (server.isTorrent || server.streamSource.infoHash != null || server.streamSource.url.startsWith("magnet:", ignoreCase = true) || server.streamSource.url.startsWith("torrent:", ignoreCase = true) || server.streamSource.url.startsWith("torrent://", ignoreCase = true) || (server.seeders ?: 0) > 0 || (server.streamSource.seeders ?: 0) > 0 || com.euthopiar.core.p2p.extractP2pStreamRequest(server.streamSource.url, server.streamSource.infoHash) != null) {
-                        val seeds = server.seeders ?: server.streamSource.seeders ?: 0
-                        val seedColor = DownloadTokens.getHealthTierColor(seeds, isDirect = false)
-                        StreamBadgePill(
-                            text = "👤 $seeds",
-                            textColor = seedColor,
-                            borderColor = seedColor.copy(alpha = 0.30f)
-                        )
-                    }
-                    server.addonNames.take(2).forEach { addon ->
-                        StreamBadgePill(
-                            text = addon,
-                            textColor = Color(0xFFA78BFA),
-                            backgroundColor = Color(0xFF8B5CF6).copy(alpha = 0.10f),
-                            borderColor = Color(0xFF8B5CF6).copy(alpha = 0.30f)
-                        )
-                    }
-                    server.latencyMs?.let { latency ->
-                        if (latency > 0) {
-                            val dot = when {
-                                latency < 100L -> "🟢"
-                                latency < 300L -> "🟡"
-                                else -> "🔴"
-                            }
-                            StreamBadgePill(
-                                text = "$dot ${latency}ms",
-                                textColor = Color.White.copy(alpha = 0.90f),
-                                backgroundColor = PlayerTokens.VideoOverlayGlassBase,
-                                borderColor = PlayerTokens.VideoOverlayGlassBorder
-                            )
-                        }
-                    }
-                }
+                StreamSourceBadgeGroup(
+                    server = server,
+                    resolutionAlpha = 0.12f,
+                    resolutionBorderAlpha = 0.25f,
+                    maxAddons = 2
+                )
             }
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -895,7 +871,7 @@ fun SourceItemRow(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Check,
+                            imageVector = LucideIcons.Check,
                             contentDescription = "Selected",
                             tint = PlayerTokens.LabelDark,
                             modifier = Modifier.size(PlayerTokens.IconCheck)
@@ -933,12 +909,6 @@ fun SourcesListContent(
     var selectedSort by remember { mutableStateOf(SourceSortOption.BEST_MATCH) }
 
     val hasActiveDebrid = remember { com.euthopiar.core.debrid.DebridManager.hasActiveDebrid() }
-    val categoryCounts = remember(servers, hasActiveDebrid) {
-        StreamCategoryFilter.values().associateWith { filter ->
-            servers.count { matchesCategory(it, filter, hasActiveDebrid) }
-        }
-    }
-
     val filteredServers = remember(servers, selectedCategory, hasActiveDebrid) {
         if (selectedCategory == StreamCategoryFilter.ALL) {
             servers
@@ -975,21 +945,26 @@ fun SourcesListContent(
         if (sortedServers.size > 1) sortedServers.drop(1).distinctBy { it.id } else emptyList()
     }
 
+    val reduceMotion = LocalReduceMotion.current
+
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        // Category Pills (All, ⚡ Debrid, 👥 P2P, 4K, 1080p, 720p) with live counts
-        item(key = "category_filter_row") {
+        // Category Pills (All, Debrid, P2P, 4K, 1080p, 720p)
+        item(key = "category_filter_row", contentType = "filter_row") {
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(StreamCategoryFilter.values()) { filter ->
+                items(
+                    items = StreamCategoryFilter.values(),
+                    key = { it.name },
+                    contentType = { "category_pill" }
+                ) { filter ->
                     val isSelected = filter == selectedCategory
-                    val count = categoryCounts[filter] ?: 0
                     Box(
                         modifier = Modifier
                             .clip(PlayerTokens.RadiusPill)
@@ -1003,8 +978,8 @@ fun SourcesListContent(
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = "${filter.label} ($count)",
-                            style = PlayerTokens.PillText.copy(fontSize = 11.sp),
+                            text = filter.label,
+                            style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
                             color = if (isSelected) PlayerTokens.LabelDark else Color.White
                         )
                     }
@@ -1012,8 +987,8 @@ fun SourcesListContent(
             }
         }
 
-        // Header with count & Sort Dropdown
-        item(key = "sort_header_row") {
+        // Header with Sort Dropdown
+        item(key = "sort_header_row", contentType = "sort_header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1021,10 +996,9 @@ fun SourcesListContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val countText = if (sortedServers.size == 1) "1 source" else "${sortedServers.size} sources"
                 Text(
-                    text = countText.uppercase(Locale.US),
-                    style = PlayerTokens.SectionLabel,
+                    text = "SOURCES",
+                    style = PlayerTokens.SectionLabel.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
                     color = Color.White.copy(alpha = 0.60f)
                 )
 
@@ -1037,7 +1011,7 @@ fun SourcesListContent(
 
         // Empty state
         if (sortedServers.isEmpty()) {
-            item(key = "empty_sources_state") {
+            item(key = "empty_sources_state", contentType = "empty_state") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1046,7 +1020,7 @@ fun SourcesListContent(
                 ) {
                     Text(
                         text = "No sources found for ${selectedCategory.label}",
-                        style = PlayerTokens.SheetSubtitle,
+                        style = PlayerTokens.SheetSubtitle.copy(fontSize = 16.sp),
                         color = Color.White.copy(alpha = 0.60f)
                     )
                 }
@@ -1054,7 +1028,7 @@ fun SourcesListContent(
         } else {
             // Hero / Recommended Stream Card at top
             if (heroServer != null) {
-                item(key = "hero_stream_${heroServer.id}") {
+                item(key = "hero_stream_${heroServer.id}", contentType = "hero_card") {
                     val isSelected = heroServer.id == selectedServer?.id
                     Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                         StreamHeroCard(
@@ -1068,7 +1042,11 @@ fun SourcesListContent(
             }
 
             // Remaining Streams
-            items(remainingServers, key = { it.id }) { server ->
+            items(
+                items = remainingServers,
+                key = { it.id },
+                contentType = { "source_row" }
+            ) { server ->
                 val isSelected = server.id == selectedServer?.id
                 SourceItemRow(
                     server = server,
@@ -1079,11 +1057,12 @@ fun SourcesListContent(
         }
 
         // STILL SEARCHING Footer
-        item(key = "searching_footer") {
+        item(key = "searching_footer", contentType = "searching_footer") {
             AnimatedVisibility(
                 visible = isSearching,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(PlayerTokens.SourcesFooterFadeMs)) + shrinkVertically(tween(PlayerTokens.SourcesFooterCollapseMs, easing = PlayerTokens.EaseIn))
+                enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(150, easing = HudEnterEasing)),
+                exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing)) +
+                    shrinkVertically(tween(PlayerTokens.SourcesFooterCollapseMs, easing = HudExitEasing))
             ) {
                 SearchingFooter(count = servers.size)
             }
@@ -1099,16 +1078,22 @@ fun SourcesListContent(
  */
 @Composable
 fun SearchingFooter(count: Int) {
-    val infiniteTransition = rememberInfiniteTransition(label = "searchWave")
-    val waveProgress by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(PlayerTokens.SourcesFooterWaveCycleMs.toInt(), easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "waveProgress"
-    )
+    val reduceMotion = LocalReduceMotion.current
+    val waveProgress = if (reduceMotion) {
+        0.5f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "searchWave")
+        val animatedWave by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(PlayerTokens.SourcesFooterWaveCycleMs.toInt(), easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "waveProgress"
+        )
+        animatedWave
+    }
 
     Row(
         modifier = Modifier
@@ -1123,8 +1108,12 @@ fun SearchingFooter(count: Int) {
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             repeat(3) { idx ->
-                val offset = (waveProgress - (idx * 0.166f)).let { if (it < 0f) it + 1f else it }
-                val alpha = 0.30f + 0.70f * (0.5f + 0.5f * kotlin.math.sin(offset * 2 * Math.PI.toFloat()))
+                val alpha = if (reduceMotion) {
+                    0.6f
+                } else {
+                    val offset = (waveProgress - (idx * 0.166f)).let { if (it < 0f) it + 1f else it }
+                    0.30f + 0.70f * (0.5f + 0.5f * kotlin.math.sin(offset * 2 * Math.PI.toFloat()))
+                }
                 Box(
                     modifier = Modifier
                         .size(PlayerTokens.SizeActiveDot)
@@ -1135,13 +1124,13 @@ fun SearchingFooter(count: Int) {
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = "Finding more sources",
-                style = PlayerTokens.SheetSubtitle
+                style = PlayerTokens.SheetSubtitle.copy(fontSize = 14.sp)
             )
         }
 
         Text(
             text = "$count found",
-            style = PlayerTokens.Timecode.copy(fontSize = 12.sp)
+            style = PlayerTokens.Timecode.copy(fontSize = 14.sp)
         )
     }
 }
@@ -1232,7 +1221,7 @@ fun ServerBottomSheet(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Close,
+                            imageVector = LucideIcons.Close,
                             contentDescription = "Close",
                             tint = Color.White,
                             modifier = Modifier.size(18.dp)
@@ -1320,7 +1309,11 @@ fun StreamAndAudioSheet(
                 )
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(displayTracks, key = { it.id }) { track ->
+                    itemsIndexed(
+                        items = displayTracks,
+                        key = { idx, track -> "audio_${track.id}_$idx" },
+                        contentType = { _, _ -> "audio_chip" }
+                    ) { _, track ->
                         val isSelected = track.isSelected
                         Box(
                             modifier = Modifier
@@ -1336,7 +1329,7 @@ fun StreamAndAudioSheet(
                         ) {
                             Text(
                                 text = track.displayName,
-                                style = PlayerTokens.PillText,
+                                style = PlayerTokens.PillText.copy(fontSize = 14.sp),
                                 color = if (isSelected) PlayerTokens.LabelDark else Color.White
                             )
                         }
@@ -1356,7 +1349,11 @@ fun StreamAndAudioSheet(
                     .fillMaxWidth()
                     .heightIn(max = 280.dp)
             ) {
-                items(servers, key = { it.id }) { server ->
+                itemsIndexed(
+                    items = servers,
+                    key = { idx, server -> "${server.id}_$idx" },
+                    contentType = { _, _ -> "source_row" }
+                ) { _, server ->
                     val isSelected = server.id == selectedServer?.id
                     SourceItemRow(
                         server = server,
@@ -1413,7 +1410,11 @@ fun QualityBottomSheet(
             Spacer(modifier = Modifier.height(10.dp))
 
             LazyColumn {
-                items(qualities, key = { it.id }) { q ->
+                itemsIndexed(
+                    items = qualities,
+                    key = { idx, q -> "q_${q.id}_$idx" },
+                    contentType = { _, _ -> "quality_row" }
+                ) { _, q ->
                     val isSelected = q.id == selectedQuality.id
                     Column(
                         modifier = Modifier
@@ -1435,7 +1436,7 @@ fun QualityBottomSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(text = q.label, style = PlayerTokens.RowTitle)
+                            Text(text = q.label, style = PlayerTokens.RowTitle.copy(fontSize = 16.sp))
                             if (isSelected) {
                                 Box(
                                     modifier = Modifier
@@ -1445,7 +1446,7 @@ fun QualityBottomSheet(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Check,
+                                        imageVector = LucideIcons.Check,
                                         contentDescription = "Selected",
                                         tint = PlayerTokens.LabelDark,
                                         modifier = Modifier.size(PlayerTokens.IconCheck)
@@ -1511,7 +1512,11 @@ fun SubtitlesBottomSheet(
             Spacer(modifier = Modifier.height(10.dp))
 
             LazyColumn {
-                items(subtitles, key = { it.id }) { sub ->
+                itemsIndexed(
+                    items = subtitles,
+                    key = { idx, sub -> "sub_${sub.id}_$idx" },
+                    contentType = { _, _ -> "subtitle_row" }
+                ) { _, sub ->
                     val isSelected = sub.id == selectedSubtitle.id
                     Column(
                         modifier = Modifier
@@ -1533,7 +1538,7 @@ fun SubtitlesBottomSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(text = sub.label, style = PlayerTokens.RowTitle)
+                            Text(text = sub.label, style = PlayerTokens.RowTitle.copy(fontSize = 16.sp))
                             if (isSelected) {
                                 Box(
                                     modifier = Modifier
@@ -1543,7 +1548,7 @@ fun SubtitlesBottomSheet(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Check,
+                                        imageVector = LucideIcons.Check,
                                         contentDescription = "Selected",
                                         tint = PlayerTokens.LabelDark,
                                         modifier = Modifier.size(PlayerTokens.IconCheck)
@@ -1609,7 +1614,11 @@ fun AudioBottomSheet(
             Spacer(modifier = Modifier.height(10.dp))
 
             LazyColumn {
-                items(audioTracks, key = { it.id }) { track ->
+                itemsIndexed(
+                    items = audioTracks,
+                    key = { idx, track -> "audio_${track.id}_$idx" },
+                    contentType = { _, _ -> "audio_row" }
+                ) { _, track ->
                     val isSelected = track.id == selectedAudioTrack.id
                     Column(
                         modifier = Modifier
@@ -1631,7 +1640,7 @@ fun AudioBottomSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(text = track.displayName, style = PlayerTokens.RowTitle)
+                            Text(text = track.displayName, style = PlayerTokens.RowTitle.copy(fontSize = 16.sp))
                             if (isSelected) {
                                 Box(
                                     modifier = Modifier
@@ -1641,7 +1650,7 @@ fun AudioBottomSheet(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Check,
+                                        imageVector = LucideIcons.Check,
                                         contentDescription = "Selected",
                                         tint = PlayerTokens.LabelDark,
                                         modifier = Modifier.size(PlayerTokens.IconCheck)

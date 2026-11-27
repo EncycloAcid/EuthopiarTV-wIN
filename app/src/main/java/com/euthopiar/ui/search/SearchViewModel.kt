@@ -115,11 +115,21 @@ class SearchViewModel(
     }
 
     fun setGenreFilter(genre: String?) {
-        selectedGenreFilter.value = if (genre == "All genres" || genre == "All") null else genre
+        val normalized = genre?.trim()?.takeIf {
+            it.isNotEmpty() &&
+                !it.equals("All genres", ignoreCase = true) &&
+                !it.equals("All", ignoreCase = true)
+        }
+        selectedGenreFilter.value = normalized
     }
 
     fun setYearFilter(year: String?) {
-        selectedYearFilter.value = if (year == "Any year" || year == "All") null else year
+        val normalized = year?.trim()?.takeIf {
+            it.isNotEmpty() &&
+                !it.equals("Any year", ignoreCase = true) &&
+                !it.equals("All", ignoreCase = true)
+        }
+        selectedYearFilter.value = normalized
     }
 
     fun setSort(sort: SearchSortOption) {
@@ -199,9 +209,21 @@ class SearchViewModel(
             try {
                 val catalog = repository.getHomeCatalog()
                 val trendingItems = catalog.firstOrNull()?.items ?: emptyList()
-                _cachedTrendingItems.value = trendingItems
-                if (currentQuery.value.isBlank() || !isResultsActive.value) {
-                    _uiState.value = SearchUiState.Trending(items = trendingItems, isLoading = false)
+                if (trendingItems.isNotEmpty()) {
+                    _cachedTrendingItems.value = trendingItems
+                    if (currentQuery.value.isBlank() || !isResultsActive.value) {
+                        _uiState.value = SearchUiState.Trending(items = trendingItems, isLoading = false)
+                    }
+                } else if (currentQuery.value.isBlank() || !isResultsActive.value) {
+                    val currentItems = _cachedTrendingItems.value
+                    if (currentItems.isNotEmpty()) {
+                        _uiState.value = SearchUiState.Trending(items = currentItems, isLoading = false)
+                    } else {
+                        _uiState.value = SearchUiState.Error(
+                            error = UserError.SourceUnavailable,
+                            message = ""
+                        )
+                    }
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -241,9 +263,14 @@ class SearchViewModel(
             try {
                 val results = withTimeoutOrNull(15000L) {
                     repository.search(trimmed, isGlobal = true)
-                } ?: emptyList()
+                }
                 isRefining.value = false
-                if (results.isEmpty()) {
+                if (results == null) {
+                    _uiState.value = SearchUiState.Error(
+                        error = UserError.Timeout,
+                        message = ""
+                    )
+                } else if (results.isEmpty()) {
                     _uiState.value = SearchUiState.Empty(trimmed)
                 } else {
                     _uiState.value = SearchUiState.Results(trimmed, results)
@@ -290,9 +317,14 @@ class SearchViewModel(
                 try {
                     val results = withTimeoutOrNull(15000L) {
                         repository.search(clean, isGlobal = true)
-                    } ?: emptyList()
+                    }
                     isRefining.value = false
-                    if (results.isEmpty()) {
+                    if (results == null) {
+                        _uiState.value = SearchUiState.Error(
+                            error = UserError.Timeout,
+                            message = ""
+                        )
+                    } else if (results.isEmpty()) {
                         _uiState.value = SearchUiState.Empty(clean)
                     } else {
                         _uiState.value = SearchUiState.Results(clean, results)

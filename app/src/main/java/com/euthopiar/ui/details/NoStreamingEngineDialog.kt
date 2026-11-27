@@ -39,7 +39,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import com.euthopiar.ui.components.LocalTvContentFocusMemory
 import com.euthopiar.ui.components.tvClickable
-import com.euthopiar.ui.settings.components.settingsPressable
+import com.euthopiar.ui.theme.pressable
 import com.euthopiar.ui.theme.ApplyDialogWindowBlur
 import com.euthopiar.ui.theme.EuthopiarGlassTokens
 import com.euthopiar.ui.theme.LocalAmoledMode
@@ -237,7 +237,7 @@ fun NoStreamingEngineDialog(
                                     Modifier
                                         .clip(CircleShape)
                                         .background(Color.White)
-                                        .settingsPressable(
+                                        .pressable(
                                             onClick = {
                                                 if (!isDismissing) {
                                                     isDismissing = true
@@ -286,7 +286,7 @@ fun NoStreamingEngineDialog(
                                 } else {
                                     Modifier
                                         .clip(RoundedCornerShape(8.dp))
-                                        .settingsPressable(onClick = dismissWithAnim)
+                                        .pressable(onClick = dismissWithAnim)
                                         .padding(horizontal = 16.dp, vertical = 6.dp)
                                 }
                             ),

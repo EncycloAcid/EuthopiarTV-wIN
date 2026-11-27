@@ -39,6 +39,7 @@ import com.euthopiar.data.update.UpdateCheckState
 import com.euthopiar.tv.companion.TvDialogPillButton
 import com.euthopiar.tv.companion.TvStandaloneQrDialog
 import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.HairlineWidth
 import kotlinx.coroutines.launch
 
 @Composable
@@ -84,27 +85,27 @@ fun TvUpdatesSettingsPane() {
             TvSettingsSectionHeader("Update preferences")
             TvSettingsToggleRow(
                 title = "Automatic update checks",
-                subtitle = "Quietly check EuthopiarTV releases on GitHub when the app launches",
+                subtitle = "Check GitHub for updates on launch",
                 checked = autoCheck,
                 onCheckedChange = { en -> scope.launch { prefs.setAutoCheckUpdates(en) } }
             )
             TvSettingsToggleRow(
                 title = "Include pre-release builds",
-                subtitle = "Opt in to beta and release-candidate builds before stable rollout",
+                subtitle = "Include beta and release-candidate builds",
                 checked = includePrereleases,
                 onCheckedChange = { en -> scope.launch { prefs.setIncludePrereleases(en) } }
             )
             if (activeRelease != null) {
                 TvSettingsActionRow(
                     title = "View release notes",
-                    subtitle = "Read changelog for ${activeRelease.tagName}",
+                    subtitle = "Changelog for ${activeRelease.tagName}",
                     valueText = activeRelease.publishedAt.ifBlank { "Notes" },
                     onClick = { changelogRelease = activeRelease }
                 )
             }
             TvSettingsActionRow(
                 title = "GitHub releases (${AppUpdateConfig.GITHUB_OWNER}/${AppUpdateConfig.GITHUB_REPO})",
-                subtitle = "Scan QR to browse all Euthopiar TV releases and changelogs on GitHub",
+                subtitle = "Browse releases and changelogs on GitHub",
                 valueText = "QR Code",
                 showDivider = false,
                 onClick = { releasesQrUrl = activeRelease?.htmlUrl ?: AppUpdateConfig.GITHUB_RELEASES_URL }
@@ -136,9 +137,9 @@ private fun TvUpdateStatusHeroCard(
     val shape = RoundedCornerShape(14.dp)
     val isChecking = updateState is UpdateCheckState.Checking
     val statusLine = when (updateState) {
-        UpdateCheckState.Idle -> "Select Check for Updates to query the latest Euthopiar TV release"
+        UpdateCheckState.Idle -> "Check GitHub for the latest Euthopiar TV release"
         UpdateCheckState.Checking -> "Checking Euthopiar TV releases..."
-        is UpdateCheckState.UpdateAvailable -> "New release ${updateState.release.tagName} is available to download and install"
+        is UpdateCheckState.UpdateAvailable -> "New release ${updateState.release.tagName} is available"
         is UpdateCheckState.UpToDate -> "You are running the latest version (v$currentVersion)"
         is UpdateCheckState.Error -> updateState.message
     }
@@ -148,7 +149,7 @@ private fun TvUpdateStatusHeroCard(
             .fillMaxWidth()
             .clip(shape)
             .background(Color.White.copy(alpha = 0.05f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.10f), shape)
+            .border(HairlineWidth, Color.White.copy(alpha = 0.10f), shape)
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -162,11 +163,11 @@ private fun TvUpdateStatusHeroCard(
             ) {
                 Text(
                     text = if (includePrereleases) "Pre-release channel" else "Stable channel",
-                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, color = Color.White.copy(alpha = 0.72f))
+                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Normal, fontSize = 14.sp, fontFeatureSettings = "tnum", color = Color.White.copy(alpha = 0.72f))
                 )
             }
         }
-        Text(text = statusLine, style = TextStyle(fontFamily = AppFontFamily, fontSize = 14.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.64f)))
+        Text(text = statusLine, style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.64f)))
 
         if (downloadState is ApkDownloadState.Downloading) {
             LinearProgressIndicator(
@@ -176,7 +177,7 @@ private fun TvUpdateStatusHeroCard(
                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape)
             )
         } else if (downloadState is ApkDownloadState.Error) {
-            Text(text = downloadState.message, style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.sp, color = Color(0xFFFCA5A5)))
+            Text(text = downloadState.message, style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color(0xFFFCA5A5)))
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -213,7 +214,7 @@ private fun TvChangelogInlineView(release: ReleaseInfo, onBack: () -> Unit) {
         )
         Text(
             text = release.changelog.ifBlank { "No release notes provided for this build." },
-            style = TextStyle(fontFamily = AppFontFamily, fontSize = 14.5.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.78f)),
+            style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 24.sp, color = Color.White.copy(alpha = 0.78f)),
             modifier = Modifier.padding(horizontal = 4.dp)
         )
     }

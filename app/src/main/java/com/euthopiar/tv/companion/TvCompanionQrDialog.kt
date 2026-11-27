@@ -3,38 +3,26 @@ package com.euthopiar.tv.companion
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.QrCode2
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -49,13 +37,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -64,16 +48,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.euthopiar.R
-import com.euthopiar.ui.components.LocalTvContentFocusMemory
-import com.euthopiar.ui.components.tvClickable
+import com.euthopiar.ui.components.TvModalButtonRow
+import com.euthopiar.ui.components.TvModalGlassContainer
+import com.euthopiar.ui.components.TvModalPillButton
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.theme.AppFontFamily
-import com.euthopiar.ui.theme.ApplyDialogWindowBlur
-import com.euthopiar.ui.theme.LocalAmoledMode
-import com.euthopiar.ui.theme.heroMoodGlassSurface
-import com.euthopiar.ui.theme.rememberHeroMoodGlassColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -83,12 +63,15 @@ fun TvCompanionQrDialog(
     initialSection: PortalSection,
     onDismiss: () -> Unit,
     onChangesApplied: () -> Unit = {},
-    onSearchQueryPushed: ((query: String, submit: Boolean) -> Unit)? = null
+    onSearchQueryPushed: ((query: String, submit: Boolean) -> Unit)? = null,
+    targetProfileId: String? = null,
+    onAvatarApplied: ((avatarId: String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val mainScope = rememberCoroutineScope()
     val latestOnChangesApplied by rememberUpdatedState(onChangesApplied)
     val latestOnSearchQueryPushed by rememberUpdatedState(onSearchQueryPushed)
+    val latestOnAvatarApplied by rememberUpdatedState(onAvatarApplied)
     val controller = remember(context) {
         TvCompanionSessionController(
             context = context.applicationContext,
@@ -97,13 +80,16 @@ fun TvCompanionQrDialog(
             },
             onChangesApplied = {
                 mainScope.launch { latestOnChangesApplied() }
+            },
+            onAvatarApplied = { avatarId ->
+                mainScope.launch { latestOnAvatarApplied?.invoke(avatarId) }
             }
         )
     }
     val sessionState by controller.state.collectAsState()
 
-    DisposableEffect(controller, initialSection) {
-        controller.start(initialSection)
+    DisposableEffect(controller, initialSection, targetProfileId) {
+        controller.start(initialSection, targetProfileId)
         onDispose { controller.stop() }
     }
 
@@ -120,7 +106,7 @@ fun TvCompanionQrDialog(
         TvCompanionQrSessionWindow(
             state = sessionState,
             initialSection = initialSection,
-            onRetry = { controller.start(initialSection) },
+            onRetry = { controller.start(initialSection, targetProfileId) },
             onDismiss = onDismiss
         )
     }
@@ -133,69 +119,44 @@ private fun TvCompanionQrSessionWindow(
     onRetry: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val isAmoled = LocalAmoledMode.current
-    val moodColor = rememberHeroMoodGlassColor(label = "companionQrMood")
     val closeFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(state) {
+    LaunchedEffect(state is TvCompanionSessionState.Active, state is TvCompanionSessionState.Error) {
         withFrameNanos { }
         runCatching { closeFocusRequester.requestFocus() }
     }
 
-    Dialog(
+    TvModalGlassContainer(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true)
-    ) {
-        ApplyDialogWindowBlur()
-        CompositionLocalProvider(LocalTvContentFocusMemory provides null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .onPreviewKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyUp && (event.key == Key.Back || event.key == Key.Escape)) {
-                            onDismiss()
-                            true
-                        } else false
-                    }
-                    .focusGroup(),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .widthIn(min = 580.dp, max = 760.dp)
-                        .heroMoodGlassSurface(
-                            shape = RoundedCornerShape(28.dp),
-                            moodColor = moodColor,
-                            isAmoled = isAmoled,
-                            solidAlpha = 0.92f,
-                            useWindowBlurTranslucentFill = true
-                        )
-                        .padding(28.dp)
-                        .testTag("tv_companion_qr_dialog")
-                ) {
-                    when (state) {
-                        TvCompanionSessionState.Idle, TvCompanionSessionState.Starting -> {
-                            TvCompanionStartingBody(onDismiss = onDismiss, closeFocusRequester = closeFocusRequester)
-                        }
-                        is TvCompanionSessionState.Error -> {
-                            TvCompanionErrorBody(
-                                message = state.message,
-                                onRetry = onRetry,
-                                onDismiss = onDismiss,
-                                primaryFocusRequester = closeFocusRequester
-                            )
-                        }
-                        is TvCompanionSessionState.Active -> {
-                            TvCompanionActiveBody(
-                                state = state,
-                                initialSection = initialSection,
-                                closeFocusRequester = closeFocusRequester,
-                                onDismiss = onDismiss
-                            )
-                        }
-                    }
-                }
+        maxWidth = 760.dp,
+        contentPadding = PaddingValues(28.dp),
+        initialFocusRequester = closeFocusRequester,
+        modifier = Modifier
+            .widthIn(min = 580.dp, max = 760.dp)
+            .testTag("tv_companion_qr_dialog")
+    ) { dismiss ->
+        when (state) {
+            TvCompanionSessionState.Idle, TvCompanionSessionState.Starting -> {
+                TvCompanionStartingBody(
+                    onDismiss = dismiss,
+                    closeFocusRequester = closeFocusRequester
+                )
+            }
+            is TvCompanionSessionState.Error -> {
+                TvCompanionErrorBody(
+                    message = state.message,
+                    onRetry = onRetry,
+                    onDismiss = dismiss,
+                    primaryFocusRequester = closeFocusRequester
+                )
+            }
+            is TvCompanionSessionState.Active -> {
+                TvCompanionActiveBody(
+                    state = state,
+                    initialSection = initialSection,
+                    closeFocusRequester = closeFocusRequester,
+                    onDismiss = dismiss
+                )
             }
         }
     }
@@ -213,6 +174,26 @@ private fun TvCompanionActiveBody(
         qrBitmap = withContext(Dispatchers.Default) {
             QrCodeBitmapGenerator.generate(state.portalUrl, sizePx = 560)
         }
+    }
+
+    val headerTitle = when (initialSection) {
+        PortalSection.SEARCH -> "Type Search from Phone"
+        PortalSection.TRAKT -> "Connect Trakt from Phone"
+        PortalSection.GOOGLE -> "Google Cloud Sync from Phone"
+        PortalSection.AVATAR -> "Update Profile Avatar"
+        else -> "Manage ${initialSection.displayTitle} from Phone"
+    }
+    val bodyDescription = when (initialSection) {
+        PortalSection.SEARCH ->
+            "Scan this QR code with your phone camera on the same Wi-Fi to type and submit searches directly to your TV."
+        PortalSection.TRAKT ->
+            "Scan on your phone (same Wi-Fi) to authorize Trakt in your browser and stage the link for your TV."
+        PortalSection.GOOGLE ->
+            "Scan on your phone (same Wi-Fi) to authorize Google or Supabase Cloud Sync and confirm on your TV."
+        PortalSection.AVATAR ->
+            "Scan on your phone (same Wi-Fi) to pick a preset or crop a photo for your TV profile, then confirm on TV."
+        else ->
+            "Scan on your phone (same Wi-Fi) to edit ${initialSection.displayTitle}, stage changes, and press Commit. Your TV will ask before applying."
     }
 
     Row(
@@ -239,33 +220,42 @@ private fun TvCompanionActiveBody(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TvCompanionStatusChip(phoneConnected = state.phoneConnected)
             Text(
-                text = if (initialSection == PortalSection.SEARCH) "Type Search from Phone" else "Manage from Phone",
+                text = headerTitle,
                 style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, color = Color.White)
             )
             Text(
-                text = if (initialSection == PortalSection.SEARCH) {
-                    "Scan this QR code with your phone camera on the same Wi-Fi to type and submit searches directly to your TV."
-                } else {
-                    "Scan on your phone (same Wi-Fi) to add or remove ${initialSection.displayTitle}, stage changes, and press Commit. Your TV will ask you to confirm before applying."
-                },
-                style = TextStyle(fontFamily = AppFontFamily, fontSize = 15.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.72f))
+                text = bodyDescription,
+                style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 23.sp, color = Color.White.copy(alpha = 0.78f))
             )
             Text(
                 text = state.displayUrl,
-                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, fontFeatureSettings = "tnum", color = Color.White.copy(alpha = 0.54f)),
-                maxLines = 1,
+                style = TextStyle(
+                    fontFamily = AppFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 16.sp,
+                    fontFeatureSettings = "tnum",
+                    color = Color.White.copy(alpha = 0.62f)
+                ),
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             state.lastAppliedMessage?.let { msg ->
                 TvCompanionAppliedBanner(message = msg)
             }
             Spacer(modifier = Modifier.height(4.dp))
-            TvDialogPillButton(
-                text = "Close Session",
-                isPrimary = true,
-                onClick = onDismiss,
-                modifier = Modifier.focusRequester(closeFocusRequester).testTag("tv_companion_close_btn")
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TvModalPillButton(
+                    text = "Done",
+                    isPrimary = true,
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .focusRequester(closeFocusRequester)
+                        .testTag("tv_companion_close_btn")
+                )
+            }
         }
     }
 }
@@ -279,14 +269,14 @@ private fun TvCompanionStatusChip(phoneConnected: Boolean) {
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.08f))
             .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(dotColor))
         Text(
             text = label,
-            style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = Color.White.copy(alpha = 0.88f))
+            style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Color.White.copy(alpha = 0.90f))
         )
     }
 }
@@ -299,14 +289,14 @@ private fun TvCompanionAppliedBanner(message: String) {
             .clip(RoundedCornerShape(12.dp))
             .background(Color(0xFF34D399).copy(alpha = 0.14f))
             .border(0.75.dp, Color(0xFF34D399).copy(alpha = 0.36f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(imageVector = Icons.Outlined.CheckCircle, contentDescription = null, tint = Color(0xFF6EE7B7), modifier = Modifier.size(18.dp))
+        Icon(imageVector = LucideIcons.CheckCircle, contentDescription = null, tint = Color(0xFF6EE7B7), modifier = Modifier.size(20.dp))
         Text(
             text = message,
-            style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = Color.White),
+            style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
@@ -325,7 +315,12 @@ private fun TvCompanionStartingBody(onDismiss: () -> Unit, closeFocusRequester: 
             text = "Starting local companion portal...",
             style = TextStyle(fontFamily = AppFontFamily, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White)
         )
-        TvDialogPillButton(text = "Cancel", isPrimary = false, onClick = onDismiss, modifier = Modifier.focusRequester(closeFocusRequester))
+        TvModalPillButton(
+            text = "Cancel",
+            isPrimary = false,
+            onClick = onDismiss,
+            modifier = Modifier.focusRequester(closeFocusRequester)
+        )
     }
 }
 
@@ -339,21 +334,25 @@ private fun TvCompanionErrorBody(
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Icon(imageVector = Icons.Outlined.WifiOff, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(38.dp))
+        Icon(imageVector = LucideIcons.WifiOff, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(38.dp))
         Text(
             text = "Local Portal Unavailable",
             style = TextStyle(fontFamily = AppFontFamily, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         )
         Text(
             text = message,
-            style = TextStyle(fontFamily = AppFontFamily, fontSize = 15.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.70f))
+            style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 23.sp, color = Color.White.copy(alpha = 0.74f))
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TvDialogPillButton(text = "Retry", isPrimary = true, onClick = onRetry, modifier = Modifier.focusRequester(primaryFocusRequester))
-            TvDialogPillButton(text = "Close", isPrimary = false, onClick = onDismiss)
-        }
+        TvModalButtonRow(
+            confirmText = "Retry",
+            onConfirm = onRetry,
+            dismissText = "Close",
+            onDismiss = onDismiss,
+            confirmFocusRequester = primaryFocusRequester,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
@@ -363,9 +362,8 @@ fun TvCommitConfirmationDialog(
     onApprove: () -> Unit,
     onReject: () -> Unit
 ) {
-    val isAmoled = LocalAmoledMode.current
-    val moodColor = rememberHeroMoodGlassColor(label = "commitConfirmMood")
     val approveFocus = remember { FocusRequester() }
+    val rejectFocus = remember { FocusRequester() }
     val isApplying = commit.status == CommitApprovalStatus.APPLYING
 
     LaunchedEffect(commit.commitId) {
@@ -373,57 +371,48 @@ fun TvCommitConfirmationDialog(
         runCatching { approveFocus.requestFocus() }
     }
 
-    Dialog(
+    TvModalGlassContainer(
         onDismissRequest = { if (!isApplying) onReject() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = !isApplying)
+        maxWidth = 660.dp,
+        contentPadding = PaddingValues(28.dp),
+        dismissOnBackPress = !isApplying,
+        dismissOnClickOutside = !isApplying,
+        initialFocusRequester = approveFocus,
+        modifier = Modifier
+            .widthIn(min = 520.dp, max = 660.dp)
+            .testTag("tv_commit_confirm_dialog")
     ) {
-        ApplyDialogWindowBlur()
-        CompositionLocalProvider(LocalTvContentFocusMemory provides null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.78f))
-                    .onPreviewKeyEvent { ev ->
-                        if (!isApplying && ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
-                            onReject(); true
-                        } else false
-                    }
-                    .focusGroup(),
-                contentAlignment = Alignment.Center
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            TvCommitDialogHeader(count = commit.summary.size, isApplying = isApplying)
+            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
+            TvCommitDiffList(summary = commit.summary, warnings = commit.warnings)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
+                TvModalPillButton(
+                    text = "Reject",
+                    isPrimary = false,
+                    enabled = !isApplying,
+                    onClick = onReject,
                     modifier = Modifier
-                        .widthIn(min = 520.dp, max = 660.dp)
-                        .heroMoodGlassSurface(
-                            shape = RoundedCornerShape(28.dp),
-                            moodColor = moodColor,
-                            isAmoled = isAmoled,
-                            solidAlpha = 0.94f,
-                            useWindowBlurTranslucentFill = true
-                        )
-                        .padding(28.dp)
-                        .testTag("tv_commit_confirm_dialog"),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    TvCommitDialogHeader(count = commit.summary.size, isApplying = isApplying)
-                    HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
-                    TvCommitDiffList(summary = commit.summary, warnings = commit.warnings)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TvDialogPillButton(text = "Reject", isPrimary = false, enabled = !isApplying, onClick = onReject)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        TvDialogPillButton(
-                            text = if (isApplying) "Applying..." else "Apply Changes",
-                            isPrimary = true,
-                            enabled = !isApplying,
-                            onClick = onApprove,
-                            modifier = Modifier.focusRequester(approveFocus).testTag("tv_commit_apply_btn")
-                        )
-                    }
-                }
+                        .focusRequester(rejectFocus)
+                        .focusProperties { right = approveFocus }
+                )
+                TvModalPillButton(
+                    text = if (isApplying) "Applying..." else "Apply Changes",
+                    isPrimary = true,
+                    enabled = !isApplying,
+                    onClick = onApprove,
+                    modifier = Modifier
+                        .focusRequester(approveFocus)
+                        .focusProperties { left = rejectFocus }
+                        .testTag("tv_commit_apply_btn")
+                )
             }
         }
     }
@@ -434,26 +423,26 @@ private fun TvCommitDialogHeader(count: Int, isApplying: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(13.dp))
+                .size(48.dp)
+                .clip(RoundedCornerShape(14.dp))
                 .background(Color.White.copy(alpha = 0.08f))
-                .border(0.75.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(13.dp)),
+                .border(0.75.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center
         ) {
             if (isApplying) {
-                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
             } else {
-                Icon(imageVector = Icons.Outlined.PhoneAndroid, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Icon(imageVector = LucideIcons.Phone, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
             }
         }
         Column {
             Text(
                 text = if (isApplying) "Applying Changes to TV" else "Confirm Changes from Phone",
-                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 21.sp, color = Color.White)
+                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, color = Color.White)
             )
             Text(
                 text = "$count staged ${if (count == 1) "change" else "changes"} ready to save",
-                style = TextStyle(fontFamily = AppFontFamily, fontSize = 14.sp, color = Color.White.copy(alpha = 0.64f))
+                style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, fontFeatureSettings = "tnum", color = Color.White.copy(alpha = 0.68f))
             )
         }
     }
@@ -488,24 +477,24 @@ private fun TvCommitDiffList(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(badgeBg).padding(horizontal = 8.dp, vertical = 3.dp)
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(badgeBg).padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = item.operation.name.lowercase().replaceFirstChar { it.uppercase() },
-                        style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, color = badgeText)
+                        style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = badgeText)
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = item.title,
-                        style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 14.5.sp, color = Color.White),
+                        style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Color.White),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (item.detail.isNotBlank()) {
                         Text(
                             text = item.detail,
-                            style = TextStyle(fontFamily = AppFontFamily, fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.56f)),
+                            style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.64f)),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -516,7 +505,7 @@ private fun TvCommitDiffList(
         if (overflowCount > 0) {
             Text(
                 text = "+$overflowCount more staged ${if (overflowCount == 1) "change" else "changes"}",
-                style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.sp, fontFeatureSettings = "tnum", color = Color.White.copy(alpha = 0.56f)),
+                style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, fontFeatureSettings = "tnum", color = Color.White.copy(alpha = 0.64f)),
                 modifier = Modifier.padding(start = 4.dp, top = 2.dp)
             )
         }
@@ -530,8 +519,8 @@ private fun TvCommitDiffList(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(imageVector = Icons.Outlined.ErrorOutline, contentDescription = null, tint = Color(0xFFFCA5A5), modifier = Modifier.size(16.dp))
-                Text(text = warn, style = TextStyle(fontFamily = AppFontFamily, fontSize = 12.5.sp, color = Color(0xFFFECACA)), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Icon(imageVector = LucideIcons.ErrorOutline, contentDescription = null, tint = Color(0xFFFCA5A5), modifier = Modifier.size(18.dp))
+                Text(text = warn, style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color(0xFFFECACA)), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -545,8 +534,6 @@ fun TvStandaloneQrDialog(
     useDonationDrawable: Boolean = false,
     onDismiss: () -> Unit
 ) {
-    val isAmoled = LocalAmoledMode.current
-    val moodColor = rememberHeroMoodGlassColor(label = "standaloneQrMood")
     val closeFocus = remember { FocusRequester() }
     var qrBitmap by remember(qrUrl) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
 
@@ -558,64 +545,56 @@ fun TvStandaloneQrDialog(
         runCatching { closeFocus.requestFocus() }
     }
 
-    Dialog(
+    TvModalGlassContainer(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true)
-    ) {
-        ApplyDialogWindowBlur()
-        CompositionLocalProvider(LocalTvContentFocusMemory provides null) {
+        maxWidth = 680.dp,
+        contentPadding = PaddingValues(28.dp),
+        initialFocusRequester = closeFocus,
+        modifier = Modifier.widthIn(min = 540.dp, max = 680.dp)
+    ) { dismiss ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(26.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .onPreviewKeyEvent { ev ->
-                        if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
-                            onDismiss(); true
-                        } else false
-                    }
-                    .focusGroup(),
+                    .size(216.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.White)
+                    .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
+                if (useDonationDrawable) {
+                    Image(painter = painterResource(id = R.drawable.qr_donation), contentDescription = title, modifier = Modifier.fillMaxSize())
+                } else if (qrBitmap != null) {
+                    Image(bitmap = qrBitmap!!, contentDescription = title, modifier = Modifier.fillMaxSize())
+                } else {
+                    Icon(imageVector = LucideIcons.QrCode, contentDescription = null, tint = Color(0xFF0B0B0F), modifier = Modifier.size(48.dp))
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(text = title, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 23.sp, color = Color.White))
+                Text(text = subtitle, style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 23.sp, color = Color.White.copy(alpha = 0.76f)))
+                if (!qrUrl.isNullOrBlank()) {
+                    Text(
+                        text = qrUrl,
+                        style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.56f)),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
                 Row(
-                    modifier = Modifier
-                        .widthIn(min = 540.dp, max = 680.dp)
-                        .heroMoodGlassSurface(
-                            shape = RoundedCornerShape(28.dp),
-                            moodColor = moodColor,
-                            isAmoled = isAmoled,
-                            solidAlpha = 0.92f,
-                            useWindowBlurTranslucentFill = true
-                        )
-                        .padding(28.dp),
-                    horizontalArrangement = Arrangement.spacedBy(26.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
                 ) {
-                    Box(
-                        modifier = Modifier.size(216.dp).clip(RoundedCornerShape(20.dp)).background(Color.White).padding(12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (useDonationDrawable) {
-                            Image(painter = painterResource(id = R.drawable.qr_donation), contentDescription = title, modifier = Modifier.fillMaxSize())
-                        } else if (qrBitmap != null) {
-                            Image(bitmap = qrBitmap!!, contentDescription = title, modifier = Modifier.fillMaxSize())
-                        } else {
-                            Icon(imageVector = Icons.Outlined.QrCode2, contentDescription = null, tint = Color(0xFF0B0B0F), modifier = Modifier.size(48.dp))
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(text = title, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 23.sp, color = Color.White))
-                        Text(text = subtitle, style = TextStyle(fontFamily = AppFontFamily, fontSize = 15.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.72f)))
-                        if (!qrUrl.isNullOrBlank()) {
-                            Text(
-                                text = qrUrl,
-                                style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.sp, color = Color.White.copy(alpha = 0.48f)),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        TvDialogPillButton(text = "Done", isPrimary = true, onClick = onDismiss, modifier = Modifier.focusRequester(closeFocus))
-                    }
+                    TvModalPillButton(
+                        text = "Done",
+                        isPrimary = true,
+                        onClick = dismiss,
+                        modifier = Modifier.focusRequester(closeFocus)
+                    )
                 }
             }
         }
@@ -630,52 +609,11 @@ internal fun TvDialogPillButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
-    val bg = when {
-        !enabled -> Color.White.copy(alpha = 0.05f)
-        focused -> Color.White
-        isPrimary -> Color.White.copy(alpha = 0.15f)
-        else -> Color.White.copy(alpha = 0.08f)
-    }
-    val fg = when {
-        !enabled -> Color.White.copy(alpha = 0.34f)
-        focused -> Color(0xFF0B0B0F)
-        isPrimary -> Color.White
-        else -> Color.White.copy(alpha = 0.86f)
-    }
-    val borderAlpha = when {
-        !enabled -> 0.06f
-        focused -> 1f
-        isPrimary -> 0.28f
-        else -> 0.12f
-    }
-    Box(
-        modifier = modifier
-            .height(40.dp)
-            .clip(shape)
-            .background(bg, shape)
-            .border(0.75.dp, Color.White.copy(alpha = borderAlpha), shape)
-            .tvClickable(
-                shape = shape,
-                enabled = enabled,
-                focusedScale = 1.02f,
-                pressScale = 0.98f,
-                unfocusedBorderWidth = 0.dp,
-                unfocusedBorderColor = Color.Transparent,
-                focusedBorderWidth = 0.dp,
-                focusedElevation = 0.dp,
-                onFocusChange = { focused = it },
-                onClick = onClick
-            )
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = fg),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
+    TvModalPillButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        isPrimary = isPrimary,
+        enabled = enabled
+    )
 }

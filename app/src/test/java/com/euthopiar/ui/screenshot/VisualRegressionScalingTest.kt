@@ -248,7 +248,7 @@ class VisualRegressionScalingTest {
 
         composeTestRule.mainClock.advanceTimeBy(1000)
         composeTestRule.onNodeWithText("Dune: Part Two").assertExists()
-        composeTestRule.onNodeWithText("S1 · E4 · Chapter 4: The Arrakis Prophecy").assertExists()
+        composeTestRule.onNodeWithText("S1E4 · Chapter 4: The Arrakis Prophecy").assertExists()
         composeTestRule.onNodeWithContentDescription("Back").assertExists()
         composeTestRule.onNodeWithContentDescription("Pause").assertExists()
     }
@@ -288,7 +288,7 @@ class VisualRegressionScalingTest {
 
         composeTestRule.mainClock.advanceTimeBy(1000)
         composeTestRule.onNodeWithText("Dune: Part Two").assertExists()
-        composeTestRule.onNodeWithText("S1 · E4 · Chapter 4: The Arrakis Prophecy").assertExists()
+        composeTestRule.onNodeWithText("S1E4 · Chapter 4: The Arrakis Prophecy").assertExists()
         composeTestRule.onNodeWithContentDescription("Back").assertExists()
         composeTestRule.onNodeWithContentDescription("Pause").assertExists()
     }

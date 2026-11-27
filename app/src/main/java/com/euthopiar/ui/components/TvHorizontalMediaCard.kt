@@ -4,13 +4,9 @@ import android.graphics.Bitmap
 import android.util.LruCache
 import android.view.KeyEvent
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.TargetBasedAnimation
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -116,7 +112,6 @@ import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.bitmapConfig
-import coil3.request.crossfade
 import coil3.request.transformations
 import coil3.size.Precision
 import com.euthopiar.R
@@ -454,32 +449,6 @@ fun TvCardTopFlushNotchBadge(
     modifier: Modifier = Modifier,
     isFocused: Boolean = false
 ) {
-    val reduceMotion = LocalReduceMotion.current
-
-    var animAlphaState: State<Float>? = null
-    var animScaleState: State<Float>? = null
-    if (isFocused && tag is TvCardNotchTag.InCinemas && !reduceMotion) {
-        val pulse = rememberInfiniteTransition(label = "tvCardInCinemasBeacon")
-        animAlphaState = pulse.animateFloat(
-            initialValue = 0.62f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1100, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "beaconAlpha"
-        )
-        animScaleState = pulse.animateFloat(
-            initialValue = 0.90f,
-            targetValue = 1.18f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1100, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "beaconScale"
-        )
-    }
-
     Box(
         modifier = modifier
             .height(24.dp)
@@ -551,12 +520,6 @@ fun TvCardTopFlushNotchBadge(
                     Box(
                         modifier = Modifier
                             .size(5.dp)
-                            .graphicsLayer {
-                                val s = animScaleState?.value ?: 1f
-                                scaleX = s
-                                scaleY = s
-                                alpha = animAlphaState?.value ?: 1f
-                            }
                             .clip(CircleShape)
                             .background(Color(0xFFFF453A))
                     )
@@ -696,11 +659,11 @@ fun TvCardOverlayLayout(
 class TvCardMotionState(
     initialFocused: Boolean = false,
     initialPressed: Boolean = false,
-    focusedScale: Float = 1.085f,
+    focusedScale: Float = EuthopiarMotionTokens.MediaCardFocusScale,
 ) {
     var scale by mutableFloatStateOf(
         when {
-            initialPressed -> 0.965f
+            initialPressed -> EuthopiarMotionTokens.KeyPressRecoilScale
             initialFocused -> focusedScale
             else -> 1f
         }
@@ -740,7 +703,7 @@ class TvCardMotionState(
         animJob?.cancel()
 
         val targetScale = when {
-            isPressed -> 0.965f
+            isPressed -> EuthopiarMotionTokens.KeyPressRecoilScale
             isFocused -> focusedScale
             else -> 1f
         }
@@ -764,7 +727,7 @@ class TvCardMotionState(
         }
 
         val scaleAnim = TargetBasedAnimation(
-            animationSpec = ScaleSpringSpec,
+            animationSpec = if (isPressed) EuthopiarMotionTokens.SpringPress else EuthopiarMotionTokens.SpringFocus,
             typeConverter = Float.VectorConverter,
             initialValue = scale,
             targetValue = targetScale,
@@ -841,10 +804,9 @@ class TvCardMotionState(
     }
 
     companion object {
-        private val ScaleSpringSpec = spring<Float>(dampingRatio = 0.78f, stiffness = 420f)
         private val FocusTweenSpec = tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
         private val UnderlineAlphaTweenSpec = tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
-        private val UnderlineExpandSpringSpec = spring<Float>(dampingRatio = 0.76f, stiffness = 480f)
+        private val UnderlineExpandSpringSpec = spring<Float>(dampingRatio = 0.90f, stiffness = 480f)
     }
 }
 
@@ -1023,7 +985,7 @@ fun TvHorizontalMediaCard(
     cardWidth: Dp = CardDimensions.tvShowcaseWidth(LocalCardScaleMode.current),
     cardHeight: Dp = CardDimensions.tvShowcaseHeight(LocalCardScaleMode.current),
     cornerRadius: Dp = CardDimensions.tvShowcaseCornerRadius(LocalCardScaleMode.current),
-    focusedScale: Float = 1.085f,
+    focusedScale: Float = EuthopiarMotionTokens.MediaCardFocusScale,
     focusKey: String? = null,
     subtleBottomOutline: Boolean = false,
     leftFocusRequester: FocusRequester? = null,
@@ -1126,7 +1088,6 @@ fun TvHorizontalMediaCard(
                 .size(targetLogoWidthPx, targetLogoHeightPx)
                 .precision(Precision.INEXACT)
                 .transformations(TrimTransparentTransformation.Default)
-                .crossfade(180)
                 .build()
         }
     }
@@ -1432,7 +1393,7 @@ internal fun TvShowcaseCardFrame(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    focusedScale: Float = 1.085f,
+    focusedScale: Float = EuthopiarMotionTokens.MediaCardFocusScale,
     lightBarWidth: Dp = 96.dp,
     focusKey: String? = null,
     subtleBottomOutline: Boolean = false,
@@ -1789,8 +1750,8 @@ internal fun TvContinueWatchingClearAllCard(
                 .height(cardHeight)
                 .tvClickable(
                     shape = cardShape,
-                    focusedScale = 1.06f,
-                    pressScale = 0.965f,
+                    focusedScale = EuthopiarMotionTokens.MediaCardFocusScale,
+                    pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                     focusedBorderWidth = 0.dp,
                     focusedElevation = 8.dp,
                     focusKey = "cw:clear_all",

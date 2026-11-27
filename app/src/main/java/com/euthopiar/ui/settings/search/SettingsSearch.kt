@@ -331,7 +331,7 @@ private val TV_EXCLUDED_SETTING_IDS = setOf(
     "download_directory"
 )
 
-fun getTvSettingsSearchEntries(): List<SettingsSearchEntry> {
+fun getTvSettingsSearchEntries(isKids: Boolean = false): List<SettingsSearchEntry> {
     val filtered = getAllSettingsSearchEntries()
         .filterNot { it.id in TV_EXCLUDED_SETTING_IDS }
         .map { entry ->
@@ -416,11 +416,20 @@ fun getTvSettingsSearchEntries(): List<SettingsSearchEntry> {
             icon = Icons.Outlined.Phonelink
         )
     )
-    return filtered + tvAdditions
+    val allEntries = filtered + tvAdditions
+    return if (isKids) {
+        allEntries.filterNot { entry ->
+            entry.page == SettingsPage.Integrations ||
+                entry.page == SettingsPage.Plugins ||
+                entry.page == SettingsPage.PhoneCompanion
+        }
+    } else {
+        allEntries
+    }
 }
 
-fun searchTvSettings(query: String): List<SettingsSearchEntry> {
-    val entries = getTvSettingsSearchEntries()
+fun searchTvSettings(query: String, isKids: Boolean = false): List<SettingsSearchEntry> {
+    val entries = getTvSettingsSearchEntries(isKids = isKids)
     val tokens = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
     if (tokens.isEmpty()) return entries
     return entries.mapNotNull { entry ->

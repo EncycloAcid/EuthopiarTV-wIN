@@ -1,12 +1,14 @@
 package com.euthopiar.ui.components
 
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -437,7 +439,7 @@ class TvHorizontalCatalogueRailsTest {
     }
 
     @Test
-    fun heroCarousel_autoAdvanceDoesNotStallFourSecondsAfterTvDpadNavigation() {
+    fun heroCarousel_pausesWhileHeroFocusedAndResumesAfterFocusLeavesHero() {
         val slides = listOf(
             MediaItem(
                 id = "slide_1",
@@ -458,37 +460,56 @@ class TvHorizontalCatalogueRailsTest {
         )
         var initialPage = -1
         var latestPage = -1
+        val externalFocusRequester = FocusRequester()
 
         composeTestRule.mainClock.autoAdvance = false
         try {
             composeTestRule.setContent {
                 EuthopiarTheme {
-                    val pagerState = androidx.compose.foundation.pager.rememberPagerState(
-                        initialPage = (1000 / 2) * slides.size,
-                        pageCount = { slides.size * 1000 }
-                    )
-                    if (initialPage < 0) {
-                        initialPage = pagerState.currentPage
+                    Column {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .focusRequester(externalFocusRequester)
+                                .focusable()
+                        )
+                        val pagerState = androidx.compose.foundation.pager.rememberPagerState(
+                            initialPage = (1000 / 2) * slides.size,
+                            pageCount = { slides.size * 1000 }
+                        )
+                        if (initialPage < 0) {
+                            initialPage = pagerState.currentPage
+                        }
+                        latestPage = pagerState.currentPage
+                        HeroCarousel(
+                            items = slides,
+                            pagerState = pagerState,
+                            onPlayClick = { _, _ -> },
+                            onDetailsClick = {},
+                            onBookmarkClick = {}
+                        )
                     }
-                    latestPage = pagerState.currentPage
-                    HeroCarousel(
-                        items = slides,
-                        pagerState = pagerState,
-                        onPlayClick = { _, _ -> },
-                        onDetailsClick = {},
-                        onBookmarkClick = {}
-                    )
                 }
             }
             composeTestRule.mainClock.advanceTimeBy(150L)
 
-            // Simulate D-pad focus movement between Hero actions right after mount
+            // Focus inside Hero must pause auto-advance indefinitely while reading/acting on Hero controls
+            composeTestRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
             composeTestRule.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
-            // Advance 11.5s: past 10s cycle + transition spring, but well before the old 14s (10s + 4s stall)
             composeTestRule.mainClock.advanceTimeBy(11_500L)
 
             assertEquals(
-                "Hero carousel should auto-advance right after the 10s cycle instead of stalling 4s extra after D-pad input",
+                "Hero carousel must pause auto-advance while Hero controls hold focus",
+                initialPage,
+                latestPage
+            )
+
+            // Once focus moves out of Hero controls, auto-advance resumes normally
+            composeTestRule.runOnUiThread { externalFocusRequester.requestFocus() }
+            composeTestRule.mainClock.advanceTimeBy(11_500L)
+
+            assertEquals(
+                "Hero carousel must resume auto-advance after focus leaves Hero controls",
                 initialPage + 1,
                 latestPage
             )

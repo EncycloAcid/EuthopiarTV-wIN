@@ -1,7 +1,6 @@
 package com.euthopiar.ui.navigation
 
 import androidx.compose.animation.*
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
@@ -56,7 +55,7 @@ import com.euthopiar.ui.components.LocalTvContentFocusMemory
 import com.euthopiar.ui.components.LocalTvContentFocusRoute
 import com.euthopiar.ui.components.TvRouteFocusMemory
 import com.euthopiar.ui.profile.DetroitProfileUnlockDialog
-import com.euthopiar.ui.profile.QuickProfileSwitcherDialog
+import com.euthopiar.ui.profile.TvProfileSwitcherDialog
 import com.euthopiar.ui.theme.*
 import com.euthopiar.ui.util.findActivity
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -65,6 +64,9 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import dev.chrisbanes.haze.rememberHazeState
 import dev.chrisbanes.haze.hazeSource
+import androidx.compose.ui.platform.LocalWindowInfo
+import com.euthopiar.ui.icons.LucideIcons
+import com.euthopiar.ui.components.EuthopiarGlassDialog
 
 val LocalNavbarVisible = compositionLocalOf { mutableStateOf(true) }
 
@@ -266,6 +268,7 @@ internal fun isFullscreenDestinationRoute(route: String?): Boolean {
         route.startsWith("settings/")
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun AppNavHost(
     navController: NavHostController = rememberNavController(),
@@ -394,9 +397,11 @@ fun AppNavHost(
                 )
 
                 if (showColdStartSwitcher) {
-                    QuickProfileSwitcherDialog(
-                        onDismissRequest = { showColdStartSwitcher = false },
+                    TvProfileSwitcherDialog(
+                        onDismiss = { showColdStartSwitcher = false },
                         onManageProfilesClick = null,
+                        allowInlineManagement = false,
+                        dismissOnProfileSelect = true,
                         isAmoled = isAmoledMode,
                     )
                 }
@@ -500,6 +505,29 @@ fun AppNavHost(
             }
         }
 
+        val pendingPairApproval by com.euthopiar.tv.ecosystem.TvEcosystemBridge.pendingPairApproval.collectAsState()
+        pendingPairApproval?.let { pairRequest ->
+            val cleanRemote = pairRequest.remoteAddress.takeIf { it.isNotBlank() && it != "unknown" }
+            val requesterLabel = if (cleanRemote != null) {
+                "${pairRequest.deviceName} ($cleanRemote)"
+            } else {
+                pairRequest.deviceName
+            }
+            EuthopiarGlassDialog(
+                title = "Allow device pairing?",
+                message = "$requesterLabel wants to pair with this TV to control playback and sync settings.",
+                confirmText = "Allow",
+                dismissText = "Decline",
+                icon = LucideIcons.Phone,
+                onConfirm = {
+                    com.euthopiar.tv.ecosystem.TvEcosystemBridge.resolvePairApproval(pairRequest.id, true)
+                },
+                onDismiss = {
+                    com.euthopiar.tv.ecosystem.TvEcosystemBridge.resolvePairApproval(pairRequest.id, false)
+                }
+            )
+        }
+
         LaunchedEffect(firstRunCompleted, lastSavedVersion, walkthroughCompletedVersion, activeProfile.isKids, windowDimensions.isTV) {
             if (firstRunCompleted != true) return@LaunchedEffect
             if (windowDimensions.isTV) {
@@ -549,27 +577,36 @@ fun AppNavHost(
             val tvContentFocusMemory = remember(!windowDimensions.isPhone) {
                 if (!windowDimensions.isPhone) TvRouteFocusMemory() else null
             }
+            val normalizedRoute = normalizeNavTabRoute(currentRoute)
+            val isWindowFocused = LocalWindowInfo.current.isWindowFocused
+            val isImeVisible = WindowInsets.isImeVisible
             if (tvContentFocusMemory != null) {
-                tvContentFocusMemory.activeRoute = normalizeNavTabRoute(currentRoute)
+                tvContentFocusMemory.activeRoute = normalizedRoute
             }
             var previousNavRoute by remember { mutableStateOf(currentRoute) }
             val prevWasFullscreen = isFullscreenDestinationRoute(previousNavRoute)
-            val isReturningHomeFromFullscreen = previousNavRoute != currentRoute &&
-                currentRoute == NavTab.HOME.route &&
+            val isRestorableNormalizedRoute = normalizedRoute == NavTab.HOME.route ||
+                normalizedRoute == NavTab.SEARCH.route ||
+                normalizedRoute == NavTab.LIBRARY.route
+            val isReturningFromFullscreen = normalizeNavTabRoute(previousNavRoute) != normalizedRoute &&
+                isRestorableNormalizedRoute &&
                 prevWasFullscreen &&
-                tvContentFocusMemory?.hasSavedFocusTarget(NavTab.HOME.route) == true
-            LaunchedEffect(currentRoute, tvContentFocusMemory) {
+                tvContentFocusMemory?.hasSavedFocusTarget(normalizedRoute) == true
+            val isRailOverlaySuppressed = !navbarVisible.value ||
+                pendingPairApproval != null ||
+                isImeVisible ||
+                !isWindowFocused
+            LaunchedEffect(currentRoute, normalizedRoute, tvContentFocusMemory) {
                 val prev = previousNavRoute
                 if (prev != currentRoute) {
                     previousNavRoute = currentRoute
                     val mem = tvContentFocusMemory ?: return@LaunchedEffect
-                    val isRestorableTab = currentRoute == NavTab.HOME.route ||
-                        currentRoute == NavTab.SEARCH.route ||
-                        currentRoute == NavTab.LIBRARY.route
-                    if (isRestorableTab && mem.hasSavedFocusTarget(currentRoute)) {
-                        mem.markPendingRestore(currentRoute)
-                    } else if (!isRestorableTab) {
+                    if (isRestorableNormalizedRoute && mem.hasSavedFocusTarget(normalizedRoute)) {
+                        mem.markPendingRestore(normalizedRoute)
+                    } else if (!isRestorableNormalizedRoute) {
                         mem.clearPendingRestore(NavTab.HOME.route)
+                        mem.clearPendingRestore(NavTab.SEARCH.route)
+                        mem.clearPendingRestore(NavTab.LIBRARY.route)
                     }
                 }
             }
@@ -584,10 +621,18 @@ fun AppNavHost(
                             .focusRequester(mainContentFocusRequester)
                             .focusRestorer()
                             .focusGroup(),
-                        enterTransition = { fadeIn(animationSpec = tween(150)) },
-                        exitTransition = { fadeOut(animationSpec = tween(150)) },
-                        popEnterTransition = { fadeIn(animationSpec = tween(150)) },
-                        popExitTransition = { fadeOut(animationSpec = tween(150)) }
+                        enterTransition = {
+                            if (reduceMotion) EnterTransition.None else fadeIn(animationSpec = tween(150))
+                        },
+                        exitTransition = {
+                            if (reduceMotion) ExitTransition.None else fadeOut(animationSpec = tween(150))
+                        },
+                        popEnterTransition = {
+                            if (reduceMotion) EnterTransition.None else fadeIn(animationSpec = tween(150))
+                        },
+                        popExitTransition = {
+                            if (reduceMotion) ExitTransition.None else fadeOut(animationSpec = tween(150))
+                        }
                     ) {
             composable(NavTab.HOME.route) {
                 CompositionLocalProvider(LocalTvContentFocusRoute provides NavTab.HOME.route) {
@@ -1042,6 +1087,7 @@ fun AppNavHost(
                     "favorites" -> com.euthopiar.ui.library.LibraryFilter.FAVORITES
                     else -> null
                 }
+                CompositionLocalProvider(LocalTvContentFocusRoute provides NavTab.LIBRARY.route) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1116,6 +1162,7 @@ fun AppNavHost(
                     initialFilter = initialFilter
                     )
                 }
+                }
             }
 
             composable("downloads") {
@@ -1149,6 +1196,7 @@ fun AppNavHost(
             }
 
             composable("settings") {
+                CompositionLocalProvider(LocalTvContentFocusRoute provides NavTab.PROFILE.route) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1164,6 +1212,7 @@ fun AppNavHost(
                             ),
                         onNavigateToPage = { route -> navController.navigateSafely(route) }
                     )
+                }
                 }
             }
 
@@ -1198,7 +1247,7 @@ fun AppNavHost(
                 popExitTransition = {
                     if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
                         targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
+                        animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)
                     ) + fadeOut(animationSpec = tween(140))
                 }
             ) {
@@ -1240,7 +1289,7 @@ fun AppNavHost(
                 popExitTransition = {
                     if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
                         targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
+                        animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)
                     ) + fadeOut(animationSpec = tween(140))
                 }
             ) {
@@ -1282,7 +1331,7 @@ fun AppNavHost(
                 popExitTransition = {
                     if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
                         targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
+                        animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)
                     ) + fadeOut(animationSpec = tween(140))
                 }
             ) {
@@ -1324,7 +1373,7 @@ fun AppNavHost(
                 popExitTransition = {
                     if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
                         targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
+                        animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)
                     ) + fadeOut(animationSpec = tween(140))
                 }
             ) {
@@ -1371,7 +1420,7 @@ fun AppNavHost(
                 popExitTransition = {
                     if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
                         targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
+                        animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)
                     ) + fadeOut(animationSpec = tween(140))
                 }
             ) { backStackEntry ->
@@ -1418,7 +1467,7 @@ fun AppNavHost(
                 popExitTransition = {
                     if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
                         targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
+                        animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)
                     ) + fadeOut(animationSpec = tween(140))
                 }
             ) {
@@ -1460,7 +1509,7 @@ fun AppNavHost(
                 popExitTransition = {
                     if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
                         targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
+                        animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)
                     ) + fadeOut(animationSpec = tween(140))
                 }
             ) {
@@ -1502,7 +1551,7 @@ fun AppNavHost(
                 popExitTransition = {
                     if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
                         targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
+                        animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)
                     ) + fadeOut(animationSpec = tween(140))
                 }
             ) {
@@ -1544,7 +1593,7 @@ fun AppNavHost(
                 popExitTransition = {
                     if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
                         targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
+                        animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)
                     ) + fadeOut(animationSpec = tween(140))
                 }
             ) {
@@ -1636,9 +1685,20 @@ fun AppNavHost(
                     currentRoute = currentRoute,
                     onTabSelected = { tab ->
                         if (tab == NavTab.HOME) {
-                            tvContentFocusMemory?.markPendingRestore(NavTab.HOME.route)
+                            tvContentFocusMemory?.let { mem ->
+                                if (mem.hasSavedFocusTarget(NavTab.HOME.route)) {
+                                    mem.markPendingRestore(NavTab.HOME.route)
+                                }
+                            }
                             navController.popBackStack(NavTab.HOME.route, inclusive = false)
                         } else {
+                            if (tab == NavTab.SEARCH || tab == NavTab.LIBRARY) {
+                                tvContentFocusMemory?.let { mem ->
+                                    if (mem.hasSavedFocusTarget(tab.route)) {
+                                        mem.markPendingRestore(tab.route)
+                                    }
+                                }
+                            }
                             navController.navigate(tab.route) {
                                 popUpTo(navController.graph.startDestinationId) {
                                     saveState = true
@@ -1650,11 +1710,24 @@ fun AppNavHost(
                     },
                     onTabReselected = { tab ->
                         val currentDest = navController.currentDestination?.route
-                        if (currentDest != null && currentDest != tab.route) {
-                            if (tab == NavTab.HOME) {
-                                tvContentFocusMemory?.markPendingRestore(NavTab.HOME.route)
+                        if (currentDest != null && normalizeNavTabRoute(currentDest) != tab.route) {
+                            if (tab == NavTab.HOME || tab == NavTab.SEARCH || tab == NavTab.LIBRARY) {
+                                tvContentFocusMemory?.let { mem ->
+                                    if (mem.hasSavedFocusTarget(tab.route)) {
+                                        mem.markPendingRestore(tab.route)
+                                    }
+                                }
                             }
-                            navController.popBackStack(tab.route, inclusive = false)
+                            val popped = navController.popBackStack(tab.route, inclusive = false)
+                            if (!popped) {
+                                navController.navigate(tab.route) {
+                                    popUpTo(navController.graph.startDestinationId) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            }
                         } else {
                             coroutineScope.launch {
                                 tabReselectionEvents.emit(tab)
@@ -1662,7 +1735,7 @@ fun AppNavHost(
                         }
                     },
                     isVisible = navbarVisible.value,
-                    suppressFocus = isReturningHomeFromFullscreen,
+                    suppressFocus = isReturningFromFullscreen || isRailOverlaySuppressed,
                     contentFocusRequester = mainContentFocusRequester,
                     contentFocusMemory = tvContentFocusMemory,
                     modifier = Modifier.align(Alignment.CenterStart)

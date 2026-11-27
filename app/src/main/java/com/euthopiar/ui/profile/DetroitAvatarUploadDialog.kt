@@ -1,6 +1,7 @@
 package com.euthopiar.ui.profile
 
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,11 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -36,9 +36,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.euthopiar.data.profile.CustomAvatarRepository
+import com.euthopiar.ui.components.LocalTvContentFocusMemory
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.theme.AppFontFamily
 import com.euthopiar.ui.theme.EuthopiarGlassTokens
+import com.euthopiar.ui.theme.GlassDefaults
 import com.euthopiar.ui.theme.LocalAmoledMode
+import com.euthopiar.ui.theme.LocalLowEndDevice
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -56,15 +61,19 @@ fun DetroitAvatarUploadDialog(
 ) {
     val recentAvatars by CustomAvatarRepository.recentAvatars.collectAsState()
     val isAmoled = LocalAmoledMode.current
+    val isLowEndDevice = LocalLowEndDevice.current
 
     val cardShape = RoundedCornerShape(EuthopiarGlassTokens.RadiusDialog)
     val cardFill = EuthopiarGlassTokens.cardFill(isAmoled)
     val fallbackColor = EuthopiarGlassTokens.fallbackFill(isAmoled)
+    val canBlur = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null && !isAmoled
 
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        BackHandler { onDismissRequest() }
+        CompositionLocalProvider(LocalTvContentFocusMemory provides null) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -81,10 +90,12 @@ fun DetroitAvatarUploadDialog(
                     .fillMaxWidth(0.92f)
                     .clip(cardShape)
                     .then(
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                            Modifier.hazeEffect(state = hazeState) {
+                        if (canBlur) {
+                            Modifier.hazeEffect(state = hazeState!!) {
                                 blurRadius = EuthopiarGlassTokens.BlurRadius
+                                inputScale = HazeInputScale.Fixed(0.35f)
                                 tints = listOf(HazeTint(cardFill))
+                                noiseFactor = GlassDefaults.NoiseFactor
                                 fallbackTint = HazeTint(fallbackColor)
                             }
                         } else {
@@ -127,19 +138,25 @@ fun DetroitAvatarUploadDialog(
 
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .border(EuthopiarGlassTokens.HairlineWidth, EuthopiarGlassTokens.HairlineBorder, CircleShape)
+                                .size(48.dp)
                                 .clickable { onDismissRequest() },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "Close",
-                                tint = Color.White.copy(alpha = 0.72f),
-                                modifier = Modifier.size(18.dp),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .border(EuthopiarGlassTokens.HairlineWidth, EuthopiarGlassTokens.HairlineBorder, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = LucideIcons.Close,
+                                    contentDescription = "Close",
+                                    tint = Color.White.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
 
@@ -171,9 +188,10 @@ fun DetroitAvatarUploadDialog(
                                 style = TextStyle(
                                     fontFamily = AppFontFamily,
                                     fontWeight = FontWeight.Medium,
-                                    fontSize = 11.sp,
-                                    lineHeight = 14.sp,
+                                    fontSize = 14.sp,
+                                    lineHeight = 18.sp,
                                     letterSpacing = 0.08.sp,
+                                    fontFeatureSettings = "tnum",
                                     color = ProfileGlassTokens.TextLabel45,
                                 ),
                                 modifier = Modifier.align(Alignment.Start),
@@ -209,6 +227,7 @@ fun DetroitAvatarUploadDialog(
                     }
                 }
             }
+        }
         }
     }
 }

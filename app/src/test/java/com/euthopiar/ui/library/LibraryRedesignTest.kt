@@ -13,6 +13,15 @@ import com.euthopiar.download.DownloadItem
 import com.euthopiar.download.DownloadState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import com.euthopiar.ui.theme.Accent
+import com.euthopiar.ui.theme.AppTypography
+import com.euthopiar.ui.theme.Background
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarGlassTokens
+import com.euthopiar.ui.theme.GoldAccent
+import com.euthopiar.ui.theme.TextPrimary
+import com.euthopiar.ui.theme.TextSecondary
+import com.euthopiar.ui.theme.TextTertiary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -161,21 +170,22 @@ class LibraryRedesignTest {
     }
 
     @Test
-    fun testEditorialTypographyAndColors_conformsToBrief() {
-        assertEquals(30f, LibraryTypography.screenTitle.fontSize.value, 0.01f)
-        assertEquals(54f, LibraryTypography.storageHeroNumeral.fontSize.value, 0.01f)
-        assertEquals(22f, LibraryTypography.rowSizeNumeral.fontSize.value, 0.01f)
-        assertEquals(15f, LibraryTypography.rowTitle.fontSize.value, 0.01f)
-        assertEquals(13f, LibraryTypography.gridTitle.fontSize.value, 0.01f)
-        assertEquals(11f, LibraryTypography.gridSubline.fontSize.value, 0.01f)
-        assertEquals(11f, LibraryTypography.sectionLabel.fontSize.value, 0.01f)
+    fun testEditorialTypographyAndColors_conformsToTvDesignTokens() {
+        assertEquals(42f, AppTypography.displayHero.fontSize.value, 0.01f)
+        assertEquals(24f, AppTypography.titleLarge.fontSize.value, 0.01f)
+        assertEquals(20f, AppTypography.titleMedium.fontSize.value, 0.01f)
+        assertEquals(18f, AppTypography.titleSmall.fontSize.value, 0.01f)
+        assertEquals(16f, AppTypography.bodyMedium.fontSize.value, 0.01f)
+        assertEquals(16f, AppTypography.labelLarge.fontSize.value, 0.01f)
+        assertEquals(16f, AppTypography.labelSmall.fontSize.value, 0.01f)
 
         // Palette verification
-        assertEquals(androidx.compose.ui.graphics.Color(0xFF0B0B0F), LibraryColors.Background)
-        assertEquals(androidx.compose.ui.graphics.Color(0xFFE50914), LibraryColors.Crimson)
-        assertEquals(androidx.compose.ui.graphics.Color(0xFFD4AF37), LibraryColors.Gold)
-        assertEquals(androidx.compose.ui.graphics.Color(0xFF9A9BA8), LibraryColors.TextMutedReadable)
-        assertEquals(androidx.compose.ui.graphics.Color(0xFF6B6C78), LibraryColors.TextMutedDecorative)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF0B0B0F), Background)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFE50914), Accent)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFD4AF37), GoldAccent)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFFFFFFF), TextPrimary)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFB3B3BD), TextSecondary)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFA8AAB4), TextTertiary)
     }
 
     @Test
@@ -327,9 +337,10 @@ class LibraryRedesignTest {
     }
 
     @Test
-    fun testLibraryTokens_bannerHeightIncreased() {
-        assertEquals(210f, LibraryDimens.bannerHeight.value, 0.01f)
-        assertEquals(220f, LibraryDimens.detailMosaicHeight.value, 0.01f)
+    fun testTvOverscanAndRailClearanceTokens() {
+        assertEquals(48f, Dimens.TvOverscanPadding.value, 0.01f)
+        assertEquals(142f, Dimens.tvRailClearanceStart.value, 0.01f)
+        assertEquals(0.75f, Dimens.HairlineWidth.value, 0.01f)
     }
 
     @Test
@@ -393,18 +404,17 @@ class LibraryRedesignTest {
 
     @Test
     fun testFrostedGlassDesignTokens() {
-        assertEquals(34f, LibraryTypography.pageHeadline.fontSize.value)
-        assertEquals(64f, LibraryTypography.storageHeroNumeral64.fontSize.value)
-        assertEquals(18f, LibraryTypography.storageHeroUnit18.fontSize.value)
-        assertEquals(11f, LibraryTypography.sectionLabel11.fontSize.value)
-        assertEquals(15f, LibraryTypography.title15.fontSize.value)
-        assertEquals(14f, LibraryTypography.title14.fontSize.value)
-        assertEquals(11.5f, LibraryTypography.metadata11.fontSize.value)
-        assertEquals(14f, LibraryTypography.tab14Active.fontSize.value)
-        assertEquals(14f, LibraryTypography.tab14Inactive.fontSize.value)
-        assertEquals(2f, LibraryDimens.progressBarHeight.value)
-        assertEquals(34f, LibraryDimens.toggleWidth.value)
-        assertEquals(20f, LibraryDimens.toggleHeight.value)
+        assertEquals(24f, EuthopiarGlassTokens.BlurRadius.value, 0.01f)
+        assertEquals(28f, EuthopiarGlassTokens.RadiusDialog.value, 0.01f)
+        assertEquals(28f, EuthopiarGlassTokens.RadiusSheet.value, 0.01f)
+        assertEquals(24f, EuthopiarGlassTokens.RadiusPill.value, 0.01f)
+        assertEquals(0.75f, EuthopiarGlassTokens.HairlineWidth.value, 0.01f)
+        assertEquals(20f, EuthopiarGlassTokens.HeaderTitle.fontSize.value, 0.01f)
+        assertEquals(16f, EuthopiarGlassTokens.HeaderSubtitle.fontSize.value, 0.01f)
+        assertEquals(18f, EuthopiarGlassTokens.SectionHeader.fontSize.value, 0.01f)
+        assertEquals(16f, EuthopiarGlassTokens.BodyText.fontSize.value, 0.01f)
+        assertEquals(16f, EuthopiarGlassTokens.PrimaryButtonText.fontSize.value, 0.01f)
+        assertEquals(16f, EuthopiarGlassTokens.SecondaryButtonText.fontSize.value, 0.01f)
     }
 
     @Test
@@ -498,11 +508,11 @@ class LibraryRedesignTest {
     }
 
     @Test
-    fun testLibraryDimens_toggleAndIconTileDimensions() {
-        assertEquals(34f, LibraryDimens.toggleWidth.value)
-        assertEquals(20f, LibraryDimens.toggleHeight.value)
-        assertEquals(16f, LibraryDimens.toggleKnobSize.value)
-        assertEquals(14f, LibraryDimens.iconTileRadius.value)
+    fun testLibraryDimens_tvTouchTargetAndPosterDimensions() {
+        assertEquals(48f, Dimens.minTouchTarget.value, 0.01f)
+        assertEquals(48f, Dimens.buttonHeight.value, 0.01f)
+        assertEquals(125f, Dimens.posterWidthCompact.value, 0.01f)
+        assertEquals(2f / 3f, Dimens.posterAspectRatio, 0.001f)
     }
 
     @Test

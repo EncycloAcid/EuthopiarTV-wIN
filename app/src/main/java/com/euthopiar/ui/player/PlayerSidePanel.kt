@@ -3,6 +3,7 @@ package com.euthopiar.ui.player
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.text.TextStyle
@@ -38,9 +39,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
+import com.euthopiar.ui.icons.LucideIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.res.painterResource
@@ -71,7 +70,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import com.euthopiar.ui.theme.HairlineWidth
+import com.euthopiar.ui.theme.HudEnterEasing
+import com.euthopiar.ui.theme.HudExitEasing
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
 
 enum class PlayerSidePanelType {
     NONE,
@@ -206,8 +208,8 @@ fun PlayerSidePanel(
         // Scrim over video (30% black). Tapping scrim dismisses panel.
         AnimatedVisibility(
             visible = activePanel != PlayerSidePanelType.NONE,
-            enter = fadeIn(tween(PlayerTokens.SidePanelScrimFadeMs)),
-            exit = fadeOut(tween(PlayerTokens.SidePanelScrimFadeMs))
+            enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(PlayerTokens.SidePanelScrimFadeMs, easing = HudEnterEasing)),
+            exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing))
         ) {
             Box(
                 modifier = Modifier
@@ -223,20 +225,20 @@ fun PlayerSidePanel(
         AnimatedVisibility(
             visible = activePanel != PlayerSidePanelType.NONE,
             enter = if (reduceMotion) {
-                fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
+                fadeIn(snap())
             } else {
                 slideInHorizontally(
                     initialOffsetX = { it },
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)
-                ) + fadeIn(spring(dampingRatio = 0.85f, stiffness = 420f))
+                    animationSpec = spring(dampingRatio = 0.90f, stiffness = 420f)
+                ) + fadeIn(spring(dampingRatio = 0.90f, stiffness = 420f))
             },
             exit = if (reduceMotion) {
-                fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
+                fadeOut(snap())
             } else {
                 slideOutHorizontally(
                     targetOffsetX = { it },
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)
-                ) + fadeOut(spring(dampingRatio = 0.85f, stiffness = 420f))
+                    animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)
+                ) + fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing))
             },
             modifier = Modifier.align(Alignment.CenterEnd)
         ) {
@@ -292,7 +294,7 @@ fun PlayerSidePanel(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Close,
+                                    imageVector = LucideIcons.Close,
                                     contentDescription = "Close",
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp)
@@ -430,7 +432,7 @@ private fun AudioOnlyTabContent(
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         // Section: AUDIO TRACKS
-        item {
+        item(key = "section_audio", contentType = "section_header") {
             Text(
                 text = "AVAILABLE AUDIO TRACKS",
                 style = PlayerTokens.SectionLabel,
@@ -439,7 +441,7 @@ private fun AudioOnlyTabContent(
         }
         val displayTracks = audioTracks.filter { it.displayName.isNotBlank() && !it.displayName.contains("Track -1", ignoreCase = true) }
         if (displayTracks.isEmpty()) {
-            item {
+            item(key = "empty_audio", contentType = "empty_state") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -448,13 +450,17 @@ private fun AudioOnlyTabContent(
                 ) {
                     Text(
                         text = "No additional audio tracks found",
-                        style = PlayerTokens.SheetSubtitle,
+                        style = PlayerTokens.SheetSubtitle.copy(fontSize = 16.sp),
                         color = Color.White.copy(alpha = 0.60f)
                     )
                 }
             }
         } else {
-            itemsIndexed(displayTracks) { idx, track ->
+            itemsIndexed(
+                items = displayTracks,
+                key = { idx, track -> "audio_${track.id}_$idx" },
+                contentType = { _, _ -> "selection_row" }
+            ) { idx, track ->
                 val isSelected = track.id == selectedAudioTrack.id
                 DrawerSelectionRow(
                     title = track.displayName,
@@ -466,7 +472,7 @@ private fun AudioOnlyTabContent(
         }
 
         // Section: ENHANCEMENTS
-        item {
+        item(key = "section_enhancements", contentType = "section_header") {
             Spacer(modifier = Modifier.height(20.dp))
             Text(
                 text = "AUDIO ENHANCEMENTS",
@@ -475,9 +481,8 @@ private fun AudioOnlyTabContent(
             )
         }
 
-        // Dialogue Boost Selection Row
         // Dialogue Boost Selection Row (Section 3.5)
-        item {
+        item(key = "dialogue_boost", contentType = "dialogue_boost_control") {
             ResponsiveDialogueBoostControl(
                 selectedLevel = dialogueBoostLevel,
                 onSelectLevel = onSelectDialogueBoost
@@ -485,10 +490,10 @@ private fun AudioOnlyTabContent(
         }
 
         // Night Mode DRC Row
-        item {
+        item(key = "night_mode_drc", contentType = "toggle_row") {
             DrawerActionToggleRow(
                 title = "Night Mode DRC",
-                subtitle = "Compresses dynamic range so loud sounds are tempered",
+                subtitle = "Dynamic range compression",
                 checked = isNightModeDrcEnabled,
                 onCheckedChange = onToggleNightModeDrc
             )
@@ -517,7 +522,7 @@ private fun SubtitlesOnlyTabContent(
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         // Section: SUBTITLES
-        item {
+        item(key = "section_subtitles", contentType = "section_header") {
             Text(
                 text = "SUBTITLE TRACKS",
                 style = PlayerTokens.SectionLabel,
@@ -527,17 +532,21 @@ private fun SubtitlesOnlyTabContent(
 
         // First row of subtitles: "Off"
         val isOffSelected = selectedSubtitle.id == "off" || selectedSubtitle.label.equals("Off", ignoreCase = true)
-        item {
+        item(key = "sub_off", contentType = "selection_row") {
             DrawerSelectionRow(
                 title = "Off",
-                meta = "Disable subtitles",
+                meta = null,
                 isSelected = isOffSelected,
                 onClick = { onSelectSubtitle(SubtitleOption("off", "Off")) }
             )
         }
 
         val displaySubs = subtitles.filter { it.id != "off" && !it.label.equals("Off", ignoreCase = true) }
-        itemsIndexed(displaySubs) { idx, sub ->
+        itemsIndexed(
+            items = displaySubs,
+            key = { idx, sub -> "sub_${sub.id}_$idx" },
+            contentType = { _, _ -> "selection_row" }
+        ) { idx, sub ->
             val isSelected = sub.id == selectedSubtitle.id
             DrawerSelectionRow(
                 title = sub.label,
@@ -548,7 +557,7 @@ private fun SubtitlesOnlyTabContent(
         }
 
         // Online Subtitle Search Button
-        item {
+        item(key = "sub_online_search", contentType = "action_button") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -557,7 +566,7 @@ private fun SubtitlesOnlyTabContent(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(48.dp)
                         .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
                         .tvFocusable(shape = PlayerTokens.RadiusPill)
                         .playerPressable(
@@ -582,7 +591,7 @@ private fun SubtitlesOnlyTabContent(
                             )
                             Text(
                                 text = "Search Online Subtitles",
-                                style = PlayerTokens.PillText,
+                                style = PlayerTokens.PillText.copy(fontSize = 16.sp),
                                 color = Color.White
                             )
                         }
@@ -592,7 +601,7 @@ private fun SubtitlesOnlyTabContent(
         }
 
         // Subtitle Sync / Delay Adjustment
-        item {
+        item(key = "sub_sync", contentType = "sync_control") {
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = "SUBTITLE SYNCHRONIZATION",
@@ -611,11 +620,11 @@ private fun SubtitlesOnlyTabContent(
                 ) {
                     Text(
                         text = "Offset",
-                        style = PlayerTokens.RowTitle.copy(fontSize = 15.sp)
+                        style = PlayerTokens.RowTitle.copy(fontSize = 16.sp)
                     )
                     Text(
                         text = if (subtitleOffsetMs == 0L) "0 ms" else "${subtitleOffsetMs} ms",
-                        style = PlayerTokens.Timecode,
+                        style = PlayerTokens.Timecode.copy(fontSize = 14.sp),
                         color = Color.White
                     )
                 }
@@ -627,52 +636,52 @@ private fun SubtitlesOnlyTabContent(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(36.dp)
+                            .height(40.dp)
                             .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
                             .playerPressable(role = Role.Button, onClickLabel = "-250ms", onClick = { onAdjustSubtitleOffset(-250L) }),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "-250ms", style = PlayerTokens.PillText)
+                        Text(text = "-250ms", style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"))
                     }
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(36.dp)
+                            .height(40.dp)
                             .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
                             .playerPressable(role = Role.Button, onClickLabel = "-50ms", onClick = { onAdjustSubtitleOffset(-50L) }),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "-50ms", style = PlayerTokens.PillText)
+                        Text(text = "-50ms", style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"))
                     }
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(36.dp)
+                            .height(40.dp)
                             .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
                             .playerPressable(role = Role.Button, onClickLabel = "Reset 0ms", onClick = onResetSubtitleOffset),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "Reset", style = PlayerTokens.PillText)
+                        Text(text = "Reset", style = PlayerTokens.PillText.copy(fontSize = 14.sp))
                     }
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(36.dp)
+                            .height(40.dp)
                             .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
                             .playerPressable(role = Role.Button, onClickLabel = "+50ms", onClick = { onAdjustSubtitleOffset(50L) }),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "+50ms", style = PlayerTokens.PillText)
+                        Text(text = "+50ms", style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"))
                     }
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(36.dp)
+                            .height(40.dp)
                             .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
                             .playerPressable(role = Role.Button, onClickLabel = "+250ms", onClick = { onAdjustSubtitleOffset(250L) }),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "+250ms", style = PlayerTokens.PillText)
+                        Text(text = "+250ms", style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"))
                     }
                 }
             }
@@ -708,7 +717,7 @@ private fun AudioSubtitlesTabContent(
 ) {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         // Section: AUDIO
-        item {
+        item(key = "section_audio", contentType = "section_header") {
             Text(
                 text = "AUDIO",
                 style = PlayerTokens.SectionLabel,
@@ -716,7 +725,11 @@ private fun AudioSubtitlesTabContent(
             )
         }
         val displayTracks = audioTracks.filter { it.displayName.isNotBlank() && !it.displayName.contains("Track -1", ignoreCase = true) }
-        itemsIndexed(displayTracks) { idx, track ->
+        itemsIndexed(
+            items = displayTracks,
+            key = { idx, track -> "audio_${track.id}_$idx" },
+            contentType = { _, _ -> "selection_row" }
+        ) { idx, track ->
             val isSelected = track.id == selectedAudioTrack.id
             DrawerSelectionRow(
                 title = track.displayName,
@@ -727,7 +740,7 @@ private fun AudioSubtitlesTabContent(
         }
 
         // Section: SUBTITLES
-        item {
+        item(key = "section_subtitles", contentType = "section_header") {
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = "SUBTITLES",
@@ -738,7 +751,7 @@ private fun AudioSubtitlesTabContent(
 
         // First row of subtitles: "Off"
         val isOffSelected = selectedSubtitle.id == "off" || selectedSubtitle.label.equals("Off", ignoreCase = true)
-        item {
+        item(key = "sub_off", contentType = "selection_row") {
             DrawerSelectionRow(
                 title = "Off",
                 meta = null,
@@ -748,7 +761,11 @@ private fun AudioSubtitlesTabContent(
         }
 
         val displaySubs = subtitles.filter { it.id != "off" && !it.label.equals("Off", ignoreCase = true) }
-        itemsIndexed(displaySubs) { idx, sub ->
+        itemsIndexed(
+            items = displaySubs,
+            key = { idx, sub -> "sub_${sub.id}_$idx" },
+            contentType = { _, _ -> "selection_row" }
+        ) { idx, sub ->
             val isSelected = sub.id == selectedSubtitle.id
             DrawerSelectionRow(
                 title = sub.label,
@@ -759,7 +776,7 @@ private fun AudioSubtitlesTabContent(
         }
 
         // Subtitle Sync / Delay Adjustment
-        item {
+        item(key = "sub_timing", contentType = "sync_control") {
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = "SUBTITLE TIMING",
@@ -818,20 +835,24 @@ private fun QualityTabContent(
     onSelectQuality: (VideoQualityOption) -> Unit
 ) {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
-        item {
+        item(key = "section_resolution", contentType = "section_header") {
             Text(
                 text = "RESOLUTION",
                 style = PlayerTokens.SectionLabel,
                 modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 10.dp)
             )
         }
-        itemsIndexed(qualities) { idx, q ->
+        itemsIndexed(
+            items = qualities,
+            key = { idx, q -> "q_${q.id}_$idx" },
+            contentType = { _, _ -> "selection_row" }
+        ) { idx, q ->
             val isSelected = q.id == selectedQuality.id
             val (iconRes, cleanTitle) = resolveQualityFullTitle(q)
             val metaText = when {
-                q.id == "auto" || q.isAuto -> "Dynamically adapts to bandwidth"
+                q.id == "auto" || q.isAuto -> "Adaptive bitrate"
                 q.bitrate != null && q.bitrate > 0 -> "${q.bitrate / 1000} kbps"
-                q.height != null -> "${q.height}p video stream"
+                q.height != null -> "${q.height}p"
                 else -> null
             }
             DrawerSelectionRow(
@@ -871,14 +892,18 @@ private fun SpeedTabContent(
     )
 
     LazyColumn(modifier = Modifier.fillMaxSize()) {
-        item {
+        item(key = "section_speed", contentType = "section_header") {
             Text(
                 text = "PLAYBACK SPEED",
                 style = PlayerTokens.SectionLabel,
                 modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
             )
         }
-        itemsIndexed(speeds) { idx, (spd, label) ->
+        itemsIndexed(
+            items = speeds,
+            key = { _, (spd, _) -> spd },
+            contentType = { _, _ -> "selection_row" }
+        ) { idx, (spd, label) ->
             val isSelected = playbackSpeed == spd
             DrawerSelectionRow(
                 title = label,
@@ -910,14 +935,18 @@ private fun SleepTimerTabContent(
     )
 
     LazyColumn(modifier = Modifier.fillMaxSize()) {
-        item {
+        item(key = "section_sleep", contentType = "section_header") {
             Text(
                 text = "SLEEP TIMER",
                 style = PlayerTokens.SectionLabel,
                 modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
             )
         }
-        itemsIndexed(options) { idx, (opt, label) ->
+        itemsIndexed(
+            items = options,
+            key = { _, (opt, _) -> opt.name },
+            contentType = { _, _ -> "selection_row" }
+        ) { idx, (opt, label) ->
             val isSelected = selectedSleepTimer == opt
             val meta = if (isSelected && sleepTimerRemainingSeconds != null && sleepTimerRemainingSeconds > 0) {
                 "${sleepTimerRemainingSeconds / 60}m remaining"
@@ -953,7 +982,11 @@ private fun EpisodesTabContent(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(availableSeasons) { season ->
+                items(
+                    items = availableSeasons,
+                    key = { it },
+                    contentType = { "season_pill" }
+                ) { season ->
                     val isSelected = season == selectedSeason
                     Box(
                         modifier = Modifier
@@ -968,7 +1001,7 @@ private fun EpisodesTabContent(
                     ) {
                         Text(
                             text = "Season $season",
-                            style = PlayerTokens.PillText,
+                            style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
                             color = if (isSelected) PlayerTokens.LabelDark else Color.White
                         )
                     }
@@ -977,7 +1010,11 @@ private fun EpisodesTabContent(
         }
 
         LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(episodes, key = { ep -> "${ep.seasonNumber}_${ep.episodeNumber}" }) { ep ->
+            items(
+                items = episodes,
+                key = { ep -> "${ep.seasonNumber}_${ep.episodeNumber}" },
+                contentType = { "episode_row" }
+            ) { ep ->
                 val isSelected = ep.episodeNumber == currentEpisodeNumber
                 DrawerSelectionRow(
                     title = "Episode ${ep.episodeNumber}",
@@ -1017,7 +1054,7 @@ private fun PlayerSettingsPanelContent(
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         // Section: PLAYBACK PREFERENCES
-        item {
+        item(key = "section_playback", contentType = "section_header") {
             Text(
                 text = "PLAYBACK PREFERENCES",
                 style = PlayerTokens.SectionLabel,
@@ -1026,7 +1063,7 @@ private fun PlayerSettingsPanelContent(
         }
 
         // Aspect Ratio Mode Segmented Row
-        item {
+        item(key = "aspect_ratio", contentType = "segmented_control") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1034,12 +1071,12 @@ private fun PlayerSettingsPanelContent(
             ) {
                 Text(
                     text = "Aspect Ratio",
-                    style = PlayerTokens.RowTitle.copy(fontSize = 15.sp)
+                    style = PlayerTokens.RowTitle.copy(fontSize = 16.sp)
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = "Adjust video frame scaling and crop",
-                    style = PlayerTokens.RowMeta.copy(fontSize = 12.sp)
+                    text = "Frame scaling & crop",
+                    style = PlayerTokens.RowMeta.copy(fontSize = 14.sp)
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
@@ -1070,7 +1107,7 @@ private fun PlayerSettingsPanelContent(
                         ) {
                             Text(
                                 text = label,
-                                style = PlayerTokens.PillText,
+                                style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
                                 color = if (isSelected) PlayerTokens.LabelDark else Color.White
                             )
                         }
@@ -1080,7 +1117,7 @@ private fun PlayerSettingsPanelContent(
         }
 
         // Seek Interval
-        item {
+        item(key = "seek_interval", contentType = "segmented_control") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1088,12 +1125,12 @@ private fun PlayerSettingsPanelContent(
             ) {
                 Text(
                     text = "Double Tap Seek Interval",
-                    style = PlayerTokens.RowTitle.copy(fontSize = 15.sp)
+                    style = PlayerTokens.RowTitle.copy(fontSize = 16.sp)
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = "Number of seconds to skip on double tap",
-                    style = PlayerTokens.RowMeta.copy(fontSize = 12.sp)
+                    text = "Skip step on double tap",
+                    style = PlayerTokens.RowMeta.copy(fontSize = 14.sp)
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
@@ -1118,7 +1155,7 @@ private fun PlayerSettingsPanelContent(
                         ) {
                             Text(
                                 text = "${sec}s",
-                                style = PlayerTokens.PillText,
+                                style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
                                 color = if (isSelected) PlayerTokens.LabelDark else Color.White
                             )
                         }
@@ -1128,17 +1165,17 @@ private fun PlayerSettingsPanelContent(
         }
 
         // Smart Failover Toggle
-        item {
+        item(key = "smart_failover", contentType = "toggle_row") {
             DrawerActionToggleRow(
                 title = "Smart Source Failover",
-                subtitle = "Automatically switches to backup server if current stream stalls",
+                subtitle = "Auto-switch on stall",
                 checked = smartFailoverEnabled,
                 onCheckedChange = onToggleSmartFailover
             )
         }
 
         // Section: CONTROLS & SECURITY
-        item {
+        item(key = "section_controls", contentType = "section_header") {
             Spacer(modifier = Modifier.height(20.dp))
             Text(
                 text = "CONTROLS & DISPLAY",
@@ -1148,20 +1185,20 @@ private fun PlayerSettingsPanelContent(
         }
 
         // Screen Lock Row
-        item {
+        item(key = "lock_screen", contentType = "selection_row") {
             DrawerSelectionRow(
                 title = "Lock Screen Gestures",
-                meta = "Disables on-screen taps and gestures",
+                meta = "Disable touch controls",
                 isSelected = false,
                 onClick = onLockScreen
             )
         }
 
         // Sleep Timer Row
-        item {
+        item(key = "sleep_timer", contentType = "selection_row") {
             DrawerSelectionRow(
                 title = "Sleep Timer",
-                meta = "Schedule playback shutdown",
+                meta = "Auto-stop playback",
                 isSelected = false,
                 onClick = onOpenSleepTimer
             )
@@ -1169,10 +1206,10 @@ private fun PlayerSettingsPanelContent(
 
         // PiP Row
         if (isPipSupported) {
-            item {
+            item(key = "pip_mode", contentType = "selection_row") {
                 DrawerSelectionRow(
                     title = "Picture-in-Picture",
-                    meta = "Continue watching in a floating window",
+                    meta = "Floating mini player",
                     isSelected = false,
                     onClick = onEnterPip
                 )
@@ -1180,7 +1217,7 @@ private fun PlayerSettingsPanelContent(
         }
 
         // Section: AUDIO ENHANCEMENTS
-        item {
+        item(key = "section_audio_enhancements", contentType = "section_header") {
             Spacer(modifier = Modifier.height(20.dp))
             Text(
                 text = "AUDIO ENHANCEMENTS",
@@ -1190,7 +1227,7 @@ private fun PlayerSettingsPanelContent(
         }
 
         // Dialogue Boost (Section 3.5)
-        item {
+        item(key = "dialogue_boost_settings", contentType = "dialogue_boost_control") {
             ResponsiveDialogueBoostControl(
                 selectedLevel = dialogueBoostLevel,
                 onSelectLevel = onSelectDialogueBoost
@@ -1198,10 +1235,10 @@ private fun PlayerSettingsPanelContent(
         }
 
         // Night Mode DRC
-        item {
+        item(key = "night_mode_settings", contentType = "toggle_row") {
             DrawerActionToggleRow(
                 title = "Night Mode DRC",
-                subtitle = "Normalizes sudden loud sound effects",
+                subtitle = "Dynamic range compression",
                 checked = isNightModeDrcEnabled,
                 onCheckedChange = onToggleNightModeDrc
             )
@@ -1236,14 +1273,14 @@ private fun DrawerActionToggleRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = PlayerTokens.RowTitle.copy(fontSize = 15.sp),
+                    style = PlayerTokens.RowTitle.copy(fontSize = 16.sp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = subtitle,
-                    style = PlayerTokens.RowMeta.copy(fontSize = 12.sp),
+                    style = PlayerTokens.RowMeta.copy(fontSize = 14.sp),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1308,7 +1345,7 @@ private fun DrawerSelectionRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = PlayerTokens.RowTitle.copy(fontSize = 15.sp),
+                    style = PlayerTokens.RowTitle.copy(fontSize = 16.sp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1316,7 +1353,7 @@ private fun DrawerSelectionRow(
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = meta,
-                        style = PlayerTokens.RowMeta.copy(fontSize = 12.sp),
+                        style = PlayerTokens.RowMeta.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1339,7 +1376,7 @@ private fun DrawerSelectionRow(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Check,
+                            imageVector = LucideIcons.Check,
                             contentDescription = "Selected",
                             tint = PlayerTokens.LabelDark,
                             modifier = Modifier.size(PlayerTokens.IconCheck)
@@ -1392,13 +1429,13 @@ fun ResponsiveDialogueBoostControl(
         ) {
             Text(
                 text = "Dialogue Clarity Boost",
-                style = PlayerTokens.RowTitle.copy(fontSize = 15.sp)
+                style = PlayerTokens.RowTitle.copy(fontSize = 16.sp)
             )
             if (tier == PlayerMotionMath.SegmentedControlTier.TIER_3_NUMERIC_BADGE) {
                 Text(
                     text = selectedLevel.label,
                     style = PlayerTokens.RowMeta.copy(
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                         color = Color.White,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1407,8 +1444,8 @@ fun ResponsiveDialogueBoostControl(
         }
         Spacer(modifier = Modifier.height(3.dp))
         Text(
-            text = "Enhances vocal frequencies for clearer speech",
-            style = PlayerTokens.RowMeta.copy(fontSize = 12.sp)
+            text = "Vocal clarity boost",
+            style = PlayerTokens.RowMeta.copy(fontSize = 14.sp)
         )
         Spacer(modifier = Modifier.height(10.dp))
 

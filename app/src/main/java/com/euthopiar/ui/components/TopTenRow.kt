@@ -8,14 +8,13 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.focusRestorer
 
 import android.graphics.Bitmap
+import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -68,7 +68,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalDensity
 import coil3.imageLoader
-import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
@@ -77,26 +76,27 @@ import coil3.toBitmap
 import com.euthopiar.core.model.MediaItem
 import com.euthopiar.data.preferences.SectionLabelStyle
 import com.euthopiar.data.preferences.Top10Style
+import com.euthopiar.ui.navigation.LocalTvRailFocusRequester
 import com.euthopiar.ui.theme.Accent
 import com.euthopiar.ui.theme.AppTypography
 import com.euthopiar.ui.theme.Background
 import com.euthopiar.ui.theme.Dimens
 import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.HudEnterEasing
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
 import com.euthopiar.ui.theme.Outline
 import com.euthopiar.ui.theme.ShapeS
 import com.euthopiar.ui.theme.SurfaceHigh
 import com.euthopiar.ui.theme.SurfaceLow
 import com.euthopiar.ui.theme.TextPrimary
 import com.euthopiar.ui.theme.TextSecondary
-import com.euthopiar.ui.theme.pressable
 import com.euthopiar.ui.theme.rememberWindowDimensions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 
-private val posterTintCache = ConcurrentHashMap<String, Color>()
+private val posterTintCache = object : LruCache<String, Color>(160) {}
 
 @Composable
 fun rememberPosterTint(
@@ -105,13 +105,16 @@ fun rememberPosterTint(
     fallbackColor: Color = Accent
 ): Color {
     val context = LocalContext.current
-    var tintColor by remember(itemId) {
-        mutableStateOf(posterTintCache[itemId] ?: fallbackColor)
+    val reduceMotion = LocalReduceMotion.current
+    val cacheKey = "$itemId|${imageUrl.orEmpty()}"
+    var tintColor by remember(cacheKey) {
+        mutableStateOf(posterTintCache.get(cacheKey) ?: fallbackColor)
     }
 
-    LaunchedEffect(itemId, imageUrl) {
-        if (posterTintCache.containsKey(itemId)) {
-            tintColor = posterTintCache[itemId] ?: fallbackColor
+    LaunchedEffect(cacheKey) {
+        val cached = posterTintCache.get(cacheKey)
+        if (cached != null) {
+            tintColor = cached
             return@LaunchedEffect
         }
         if (imageUrl.isNullOrBlank()) {
@@ -126,7 +129,6 @@ fun rememberPosterTint(
                     .size(48, 48)
                     .allowHardware(false)
                     .bitmapConfig(Bitmap.Config.RGB_565)
-                    .memoryCachePolicy(CachePolicy.DISABLED)
                     .build()
                 val result = context.imageLoader.execute(request)
                 if (result is SuccessResult) {
@@ -162,13 +164,13 @@ fun rememberPosterTint(
                     } else {
                         fallbackColor
                     }
-                    posterTintCache[itemId] = extracted
+                    posterTintCache.put(cacheKey, extracted)
                     withContext(Dispatchers.Main) {
                         tintColor = extracted
                     }
                 }
             } catch (_: Throwable) {
-                posterTintCache[itemId] = fallbackColor
+                posterTintCache.put(cacheKey, fallbackColor)
                 withContext(Dispatchers.Main) {
                     tintColor = fallbackColor
                 }
@@ -178,7 +180,10 @@ fun rememberPosterTint(
 
     val animatedTint by animateColorAsState(
         targetValue = tintColor,
-        animationSpec = tween(durationMillis = 240, easing = com.euthopiar.ui.theme.AppleDecelCurve),
+        animationSpec = if (reduceMotion) snap() else tween(
+            durationMillis = 240,
+            easing = Motion.EmphasizedDecelerateEasing
+        ),
         label = "posterTint_$itemId"
     )
 
@@ -203,13 +208,15 @@ fun TopTenRow(
     onItemLongClick: ((MediaItem) -> Unit)? = null,
     rowFocusKey: String = "top10:$title",
     lazyItemKey: String? = "universal_top_10",
-    upFocusRequester: androidx.compose.ui.focus.FocusRequester? = null,
-    firstCardFocusRequester: androidx.compose.ui.focus.FocusRequester? = null
+    upFocusRequester: FocusRequester? = null,
+    firstCardFocusRequester: FocusRequester? = null,
+    leftFocusRequester: FocusRequester? = null
 ) {
     if (items.isEmpty()) return
     val topItems = items.take(10)
     val windowDimensions = rememberWindowDimensions()
     val isTv = windowDimensions.isTV
+    val resolvedLeftFocusRequester = leftFocusRequester ?: LocalTvRailFocusRequester.current
     val scaleMode = LocalCardScaleMode.current
     val horizontalGap = if (isTv) {
         CardDimensions.tvShowcaseGap(scaleMode) + 4.dp
@@ -220,7 +227,7 @@ fun TopTenRow(
     val contentPadding = if (isTv) {
         PaddingValues(
             start = Dimens.tvRailShowcaseStartInset,
-            end = windowDimensions.horizontalMargin,
+            end = maxOf(windowDimensions.horizontalMargin, Dimens.TvOverscanPadding),
             top = 18.dp,
             bottom = 18.dp
         )
@@ -231,7 +238,7 @@ fun TopTenRow(
         )
     }
     val topTenRowState = androidx.compose.runtime.saveable.rememberSaveable(
-        "top_10_row_$title",
+        "top_10_row_$rowFocusKey",
         saver = androidx.compose.foundation.lazy.LazyListState.Saver
     ) {
         androidx.compose.foundation.lazy.LazyListState()
@@ -292,6 +299,15 @@ fun TopTenRow(
         CompositionLocalProvider(
             LocalBringIntoViewSpec provides if (isTv) tvBringIntoViewSpec else defaultBringIntoViewSpec
         ) {
+        val topItemKeys = remember(topItems) {
+            val counts = HashMap<String, Int>(topItems.size)
+            topItems.map { item ->
+                val base = "top10_${item.id}_${item.provider ?: ""}"
+                val occ = (counts[base] ?: 0) + 1
+                counts[base] = occ
+                if (occ == 1) base else "$base#$occ"
+            }
+        }
         LazyRow(
             state = topTenRowState,
             contentPadding = contentPadding,
@@ -304,7 +320,7 @@ fun TopTenRow(
         ) {
             itemsIndexed(
                 items = topItems,
-                key = { _, item -> "top10_${item.id}_${item.provider ?: ""}" },
+                key = { index, _ -> topItemKeys[index] },
                 contentType = { _, _ -> if (isTv) "tv_top10_card" else "top10_card" }
             ) { index, item ->
                 if (isTv) {
@@ -314,6 +330,7 @@ fun TopTenRow(
                         style = style,
                         onClick = { onItemClick(item) },
                         onLongClick = onItemLongClick?.let { { it(item) } },
+                        leftFocusRequester = if (index == 0) resolvedLeftFocusRequester else null,
                         upFocusRequester = upFocusRequester,
                         cardFocusRequester = if (index == 0) firstCardFocusRequester else null
                     )
@@ -355,8 +372,9 @@ private fun TvHorizontalTopTenRankCard(
     style: Top10Style,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
-    upFocusRequester: androidx.compose.ui.focus.FocusRequester? = null,
-    cardFocusRequester: androidx.compose.ui.focus.FocusRequester? = null
+    leftFocusRequester: FocusRequester? = null,
+    upFocusRequester: FocusRequester? = null,
+    cardFocusRequester: FocusRequester? = null
 ) {
     val scaleMode = LocalCardScaleMode.current
     val density = LocalDensity.current
@@ -372,7 +390,7 @@ private fun TvHorizontalTopTenRankCard(
     var isCardFocused by remember { mutableStateOf(false) }
     val numeralFocusParallaxState = animateFloatAsState(
         targetValue = if (isCardFocused) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 200),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 160, easing = HudEnterEasing),
         label = "tvTopTenNumeralParallax"
     )
     val maxParallaxOffsetPx = with(density) { (-8).dp.toPx() }
@@ -518,14 +536,14 @@ private fun TvHorizontalTopTenRankCard(
         }
 
         // LAYER 3: Horizontal 16:9 Showcase Card overlapping the right edge of the rank numeral
-        val railFocusRequester = com.euthopiar.ui.navigation.LocalTvRailFocusRequester.current
+        val resolvedLeft = leftFocusRequester ?: LocalTvRailFocusRequester.current
         TvHorizontalMediaCard(
             item = item,
             onClick = onClick,
             onLongClick = onLongClick,
             cardWidth = cardWidth,
             cardHeight = cardHeight,
-            leftFocusRequester = if (rank == 1) railFocusRequester else null,
+            leftFocusRequester = if (rank == 1) resolvedLeft else null,
             upFocusRequester = upFocusRequester,
             onFocusChange = { isCardFocused = it },
             modifier = Modifier
@@ -556,15 +574,6 @@ private fun TopTenRankCardPosterTinted(
     val isTwoDigit = rank >= 10
     val tabPeekWidth = if (isTwoDigit) 90.dp else 58.dp
     val totalItemWidth = posterWidth + tabPeekWidth
-
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val reduceMotion = LocalReduceMotion.current
-    val cardScale by animateFloatAsState(
-        targetValue = if (isPressed && !reduceMotion) EuthopiarMotionTokens.PressScaleLarge else 1f,
-        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringPress,
-        label = "topTenCardScale"
-    )
 
     val tintColor = rememberPosterTint(
         itemId = item.id,
@@ -599,13 +608,13 @@ private fun TopTenRankCardPosterTinted(
                 this.role = Role.Button
                 this.contentDescription = "Rank $rank, ${item.title}"
             }
-            .pressable(
-                scaleDown = 1f,
-                interactionSource = interactionSource,
+            .tvClickable(
+                shape = ShapeS,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = EuthopiarMotionTokens.PressScaleLarge,
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .tvFocusable(shape = ShapeS)
     ) {
         // LAYER 1: GLOW (Luminous multi-stop radial diffusion centered behind numeral, radius ~140dp, BlendMode.Plus)
         val glowXOffset = if (isTwoDigit) (-18).dp else (-30).dp
@@ -654,10 +663,6 @@ private fun TopTenRankCardPosterTinted(
                 .fillMaxHeight()
                 .align(Alignment.CenterEnd)
                 .zIndex(2f)
-                .graphicsLayer {
-                    scaleX = cardScale
-                    scaleY = cardScale
-                }
                 .clip(ShapeS)
                 .background(SurfaceLow)
                 .border(0.5.dp, Color.White.copy(alpha = 0.03f), ShapeS)
@@ -697,15 +702,6 @@ private fun TopTenRankCardGlassTab(
     val totalItemWidth = posterWidth + tabPeekWidth
     val glassTabWidth = if (isTwoDigit) 108.dp else 84.dp
 
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val reduceMotion = LocalReduceMotion.current
-    val cardScale by animateFloatAsState(
-        targetValue = if (isPressed && !reduceMotion) EuthopiarMotionTokens.PressScaleLarge else 1f,
-        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringPress,
-        label = "topTenGlassCardScale"
-    )
-
     val glassGlowBrush = remember {
         Brush.radialGradient(
             colors = listOf(
@@ -733,13 +729,13 @@ private fun TopTenRankCardGlassTab(
                 this.role = Role.Button
                 this.contentDescription = "Rank $rank, ${item.title}"
             }
-            .pressable(
-                scaleDown = 1f,
-                interactionSource = interactionSource,
+            .tvClickable(
+                shape = ShapeS,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = EuthopiarMotionTokens.PressScaleLarge,
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .tvFocusable(shape = ShapeS)
     ) {
         // LAYER 1: GLOW (Subtle radial gradient behind tab using Accent, radius ~90dp, alpha ~55% fading to 0%)
         val glowXOffset = if (isTwoDigit) 0.dp else (-10).dp
@@ -802,10 +798,6 @@ private fun TopTenRankCardGlassTab(
                 .fillMaxHeight()
                 .align(Alignment.CenterEnd)
                 .zIndex(2f)
-                .graphicsLayer {
-                    scaleX = cardScale
-                    scaleY = cardScale
-                }
                 .clip(ShapeS)
                 .background(SurfaceLow)
                 .border(0.5.dp, Color.White.copy(alpha = 0.03f), ShapeS)
@@ -862,15 +854,6 @@ private fun LegacyTopTenRankCard(
     // 5-degree forward italic slant: tan(5°) ≈ 0.08748866f
     val italicSkewFactor = -0.08749f
 
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val reduceMotion = LocalReduceMotion.current
-    val cardScale by animateFloatAsState(
-        targetValue = if (isPressed && !reduceMotion) EuthopiarMotionTokens.PressScaleLarge else 1f,
-        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringPress,
-        label = "legacyTopTenCardScale"
-    )
-
     Box(
         modifier = Modifier
             .width(totalCardWidth)
@@ -879,13 +862,13 @@ private fun LegacyTopTenRankCard(
                 this.role = Role.Button
                 this.contentDescription = "Rank $rank, ${item.title}"
             }
-            .pressable(
-                scaleDown = 1f,
-                interactionSource = interactionSource,
+            .tvClickable(
+                shape = ShapeS,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = EuthopiarMotionTokens.PressScaleLarge,
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .tvFocusable(shape = ShapeS)
     ) {
         // LAYER 1: NUMERAL (Rendered behind the poster, anchored to bottom-left with 5° italic slant)
         Box(
@@ -950,10 +933,6 @@ private fun LegacyTopTenRankCard(
                 .fillMaxHeight()
                 .align(Alignment.CenterEnd)
                 .zIndex(1f)
-                .graphicsLayer {
-                    scaleX = cardScale
-                    scaleY = cardScale
-                }
                 .clip(ShapeS)
                 .background(SurfaceLow)
                 .border(0.5.dp, Color.White.copy(alpha = 0.03f), ShapeS)

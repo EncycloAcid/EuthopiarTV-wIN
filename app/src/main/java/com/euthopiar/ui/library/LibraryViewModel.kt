@@ -823,3 +823,11 @@ private fun normalizeTitleForSort(rawTitle: String): String {
         else -> trimmed
     }
 }
+
+/**
+ * Sanitizes titles across Library and cards by replacing '+' with space and collapsing whitespace.
+ */
+fun sanitizeTitle(title: String?): String {
+    if (title.isNullOrBlank()) return ""
+    return title.replace('+', ' ').trim().replace(Regex("\\s+"), " ")
+}

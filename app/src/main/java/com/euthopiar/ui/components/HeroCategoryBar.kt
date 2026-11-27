@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -62,15 +63,21 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
 import com.euthopiar.ui.theme.GlassDefaults
+import com.euthopiar.ui.theme.HairlineWidth
+import com.euthopiar.ui.theme.HudEnterEasing
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalHeroMoodState
+import com.euthopiar.ui.theme.LocalLowEndDevice
 import com.euthopiar.ui.theme.LocalReduceMotion
 import com.euthopiar.ui.theme.Motion
 import com.euthopiar.ui.theme.ShapeFull
@@ -138,13 +145,13 @@ fun HeroCategoryBar(
             launch {
                 lensLeftAnim.animateTo(
                     targetBounds.first,
-                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 460f)
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f)
                 )
             }
             launch {
                 lensWidthAnim.animateTo(
                     targetBounds.second,
-                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 460f)
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f)
                 )
             }
         }
@@ -305,7 +312,7 @@ private fun HeroCategoryPill(
 
     val focusScale by animateFloatAsState(
         targetValue = if (isFocused) 1.07f else 1f,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 480f),
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringFocus,
         label = "tvHeroCatFocusScale_$label"
     )
 
@@ -402,13 +409,14 @@ private fun HeroCategoryPill(
             Text(
                 text = label,
                 fontFamily = AppFontFamily,
-                fontSize = 14.sp,
+                fontSize = 16.sp,
                 fontWeight = if (isSelected || isFocused) FontWeight.SemiBold else FontWeight.Medium,
                 letterSpacing = 0.01f.sp,
                 color = textColor,
                 maxLines = 1,
                 softWrap = false,
-                overflow = TextOverflow.Clip
+                overflow = TextOverflow.Clip,
+                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
             )
         }
     }
@@ -421,7 +429,8 @@ internal fun Modifier.tvCategoryDockGlassSurface(
     isTopNotch: Boolean,
     notchBottomCornerRadius: androidx.compose.ui.unit.Dp,
     moodColor: Color = Color.Unspecified
-): Modifier {
+): Modifier = composed {
+    val isLowEndDevice = LocalLowEndDevice.current
     val anchorAlpha = when {
         isAmoled && isTopNotch -> 0.68f
         isAmoled -> 0.62f
@@ -450,15 +459,15 @@ internal fun Modifier.tvCategoryDockGlassSurface(
         if (isAmoled) Color.Black else Color(0xFF05070C),
         0.34f
     ).copy(alpha = (fallbackColor.alpha + 0.06f).coerceAtMost(0.96f))
-    val usesHaze = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
+    val usesHaze = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
 
-    return this
+    this
         .clip(shape)
         .then(
             if (usesHaze) {
                 Modifier.hazeEffect(state = hazeState!!) {
                     blurRadius = 20.dp
-                    inputScale = HazeInputScale.Fixed(0.25f)
+                    inputScale = HazeInputScale.Fixed(0.35f)
                     tints = listOf(HazeTint(liftColor.compositeOver(anchorColor)))
                     noiseFactor = GlassDefaults.NoiseFactor
                     fallbackTint = HazeTint(fallbackColor)

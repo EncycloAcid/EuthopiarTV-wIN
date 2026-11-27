@@ -2,27 +2,40 @@ package com.euthopiar.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.euthopiar.ui.theme.*
+import com.euthopiar.ui.icons.LucideIcons
+import com.euthopiar.ui.theme.AppTypography
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.HairlineWidth
+import com.euthopiar.ui.theme.Outline
+import com.euthopiar.ui.theme.ShapeM
+import com.euthopiar.ui.theme.SurfaceLow
+import com.euthopiar.ui.theme.TextPrimary
+import com.euthopiar.ui.theme.TextSecondary
+import com.euthopiar.ui.theme.TextTertiary
 
 /**
  * Standard grouped card container for settings items.
@@ -47,14 +60,14 @@ fun SettingsGroup(
                 if (icon != null) {
                     Icon(
                         imageVector = icon,
-                        contentDescription = null, // decorative - section title conveys category
+                        contentDescription = null,
                         tint = TextTertiary,
                         modifier = Modifier.size(Dimens.iconS)
                     )
                 }
                 Text(
                     text = title.uppercase(),
-                    style = AppTypography.labelSmall,
+                    style = AppTypography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = TextSecondary,
                     modifier = Modifier.semantics { heading() }
@@ -65,8 +78,7 @@ fun SettingsGroup(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(ShapeM)
-                .background(SurfaceLow)
+                .background(SurfaceLow, ShapeM)
                 .border(HairlineWidth, Outline, ShapeM),
             content = content
         )
@@ -74,7 +86,7 @@ fun SettingsGroup(
 }
 
 /**
- * Standard 56dp settings row with title, optional subtitle,
+ * Standard >=56dp settings row with title, optional subtitle,
  * and trailing switch, chevron, value label, or custom trailing content.
  */
 @Composable
@@ -90,28 +102,38 @@ fun SettingsRow(
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val effectiveOnClick = onClick ?: if (checked != null && onCheckedChange != null) {
-        { onCheckedChange(!checked) }
-    } else null
-    val isClickable = effectiveOnClick != null && enabled
+    val toggleHandler: ((Boolean) -> Unit)? = when {
+        onClick != null -> { _ -> onClick() }
+        onCheckedChange != null -> onCheckedChange
+        else -> null
+    }
+
+    val interactionModifier = when {
+        checked != null -> Modifier.tvToggleable(
+            value = checked,
+            onValueChange = { toggleHandler?.invoke(it) },
+            shape = ShapeM,
+            enabled = enabled && toggleHandler != null,
+            focusedScale = 1.02f,
+            pressScale = EuthopiarMotionTokens.KeyPressRecoilScale
+        )
+        onClick != null -> Modifier.tvClickable(
+            shape = ShapeM,
+            enabled = enabled,
+            role = Role.Button,
+            onClickLabel = title,
+            focusedScale = 1.02f,
+            pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
+            onClick = onClick
+        )
+        else -> Modifier
+    }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
-            .then(
-                if (isClickable) {
-                    Modifier
-                        .tvFocusable(shape = ShapeM)
-                        .pressable(
-                            enabled = enabled,
-                            role = if (checked != null) Role.Switch else Role.Button,
-                            onClickLabel = title,
-                            onClick = effectiveOnClick!!
-                        )
-                } else Modifier
-            )
+            .then(interactionModifier)
             .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -125,7 +147,7 @@ fun SettingsRow(
                 Text(
                     text = subtitle,
                     style = AppTypography.bodyMedium,
-                    color = TextSecondary
+                    color = if (enabled) TextSecondary else TextTertiary
                 )
             }
         }
@@ -138,7 +160,7 @@ fun SettingsRow(
         if (value != null) {
             Text(
                 text = value,
-                style = AppTypography.labelMedium,
+                style = AppTypography.bodyMedium,
                 color = TextTertiary
             )
             if (showChevron || onClick != null) {
@@ -149,15 +171,16 @@ fun SettingsRow(
         if (checked != null) {
             AppSwitch(
                 checked = checked,
-                onCheckedChange = onCheckedChange,
+                onCheckedChange = null,
+                modifier = Modifier.clearAndSetSemantics {},
                 enabled = enabled
             )
         } else if (showChevron || (onClick != null && trailingContent == null && value == null)) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                contentDescription = null, // decorative - chevron navigation indicator
+                imageVector = LucideIcons.ChevronRight,
+                contentDescription = null,
                 tint = TextTertiary,
-                modifier = Modifier.size(Dimens.spacing12)
+                modifier = Modifier.size(Dimens.iconS)
             )
         }
     }

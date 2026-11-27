@@ -26,8 +26,6 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import com.euthopiar.ui.theme.Accent
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -52,11 +50,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.PlayArrow
 import com.euthopiar.ui.icons.LucideIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -120,14 +113,15 @@ import dev.chrisbanes.haze.hazeSource
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.bitmapConfig
-import coil3.request.crossfade
 import coil3.request.transformations
+import coil3.size.Precision
 import com.euthopiar.R
 import com.euthopiar.core.model.MediaItem
 import com.euthopiar.core.model.MediaType
 import com.euthopiar.data.local.PlaybackHistoryEntity
 import com.euthopiar.ui.details.PlaybackActionState
 import com.euthopiar.ui.details.PlaybackTargetHelper
+import com.euthopiar.ui.navigation.LocalTvRailFocusRequester
 import com.euthopiar.ui.theme.AppFontFamily
 import com.euthopiar.ui.theme.AppTypography
 import com.euthopiar.ui.theme.EuthopiarMotionTokens
@@ -135,8 +129,10 @@ import com.euthopiar.ui.theme.Background
 import com.euthopiar.ui.theme.Dimens
 import com.euthopiar.ui.theme.GlassDefaults
 import com.euthopiar.ui.theme.HairlineWidth
+import com.euthopiar.ui.theme.HudEnterEasing
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalHeroMoodState
+import com.euthopiar.ui.theme.LocalLowEndDevice
 import com.euthopiar.ui.theme.LocalReduceMotion
 import com.euthopiar.ui.theme.heroMoodGlassSurface
 import com.euthopiar.ui.theme.rememberHeroMoodGlassColor
@@ -233,6 +229,9 @@ fun HeroCarousel(
     val maxStretchPx = with(density) { 180.dp.toPx() }
 
     val heroHazeState = remember { HazeState() }
+    val isLowEndDevice = LocalLowEndDevice.current
+    val isHeroHazeEnabled = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val effectiveHeroHazeState = if (isHeroHazeEnabled) heroHazeState else null
     var hasFocus by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -261,7 +260,7 @@ fun HeroCarousel(
         }
     }
 
-    // Auto-advance loop: 10s vsync-synced; pauses for overlays/rail focus & applies transient 3.5s TV D-pad cooldown only right after input
+    // Auto-advance loop: 10s vsync-synced; pauses indefinitely while focused on Hero controls or TV Rail
     LaunchedEffect(
         items.size,
         reduceMotion,
@@ -278,7 +277,7 @@ fun HeroCarousel(
             lastPage = pagerState.currentPage
             autoAdvanceProgress.snapTo(0f)
         }
-        val shouldPauseForFocus = (hasFocus && !isTV) || isRailFocused
+        val shouldPauseForFocus = hasFocus || isRailFocused
         if (!reduceMotion && items.size > 1 && !isOffScreen && !isOverlayActive && !isUserTouching && !shouldPauseForFocus) {
             if (isTV && lastDpadInteractionMs > 0L) {
                 val elapsed = android.os.SystemClock.uptimeMillis() - lastDpadInteractionMs
@@ -391,7 +390,7 @@ fun HeroCarousel(
     }
     val animatedHazeColor by animateColorAsState(
         targetValue = targetHazeColor,
-        animationSpec = tween(durationMillis = 600, easing = LinearOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 280, easing = Motion.EmphasizedDecelerateEasing),
         label = "heroSlideHazeColor"
     )
 
@@ -435,7 +434,13 @@ fun HeroCarousel(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(state = heroHazeState)
+                .then(
+                    if (isHeroHazeEnabled && !isOffScreen) {
+                        Modifier.hazeSource(state = heroHazeState)
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             if (isTV) {
                 val tvCanvasBase = GlassDefaults.resolveAmbientTvCanvasBase(
@@ -526,12 +531,12 @@ fun HeroCarousel(
                             item = item,
                             isCurrentItem = isCurrentItem,
                             playbackHistory = playbackMap[item.id],
-                            heroHazeState = heroHazeState,
+                            heroHazeState = effectiveHeroHazeState,
                             heroWidthPx = heroWidthPx,
                             scrollOffsetPx = scrollOffsetPx,
                             contentBottomPadding = contentBottomPadding,
                             startMargin = windowDimensions.startContentMargin,
-                            endMargin = windowDimensions.horizontalMargin,
+                            endMargin = maxOf(windowDimensions.horizontalMargin, Dimens.TvOverscanPadding),
                             reduceMotion = reduceMotion
                         )
                     }
@@ -542,7 +547,7 @@ fun HeroCarousel(
                         options = categoryOptions,
                         selectedIndex = selectedCategoryIndex,
                         onSelected = onCategorySelected!!,
-                        hazeState = heroHazeState,
+                        hazeState = effectiveHeroHazeState,
                         isTopNotch = true,
                         entryFocusRequester = categoryEntryFocusRequester,
                         downFocusRequester = resolvedPlayRequester,
@@ -570,11 +575,11 @@ fun HeroCarousel(
                         progressProvider = { autoAdvanceProgress.value },
                         currentPageOffsetFractionProvider = { pagerState.currentPageOffsetFraction },
                         reduceMotion = reduceMotion,
-                        heroHazeState = heroHazeState,
+                        heroHazeState = effectiveHeroHazeState,
                         scrollOffsetPx = scrollOffsetPx,
                         contentBottomPadding = contentBottomPadding,
                         startMargin = windowDimensions.startContentMargin,
-                        endMargin = windowDimensions.horizontalMargin,
+                        endMargin = maxOf(windowDimensions.horizontalMargin, Dimens.TvOverscanPadding),
                         playFocusRequester = resolvedPlayRequester,
                         categoryFocusRequester = if (showCategoryBar) categoryEntryFocusRequester else null,
                         onPlayClick = { onPlayClick(currentSlideItem, playbackMap[currentSlideItem.id]) },
@@ -600,7 +605,7 @@ fun HeroCarousel(
                             playbackHistory = playbackMap[item.id],
                             isBookmarked = bookmarkedIds.contains(item.id),
                             itemsCount = items.size,
-                            heroHazeState = heroHazeState,
+                            heroHazeState = effectiveHeroHazeState,
                             heroWidthPx = heroWidthPx,
                             scrollOffsetPx = scrollOffsetPx,
                             contentBottomPadding = contentBottomPadding,
@@ -646,7 +651,7 @@ private fun BoxScope.HeroHudContent(
     playbackHistory: PlaybackHistoryEntity?,
     isBookmarked: Boolean,
     itemsCount: Int,
-    heroHazeState: HazeState,
+    heroHazeState: HazeState?,
     heroWidthPx: Float,
     scrollOffsetPx: () -> Float,
     contentBottomPadding: androidx.compose.ui.unit.Dp,
@@ -724,9 +729,9 @@ private fun BoxScope.HeroHudContent(
                     ImageRequest.Builder(context)
                         .data(item.logoUrl)
                         .size(640, 180)
+                        .precision(Precision.INEXACT)
                         .bitmapConfig(Bitmap.Config.ARGB_8888)
-                        .crossfade(true)
-                        .transformations(TrimTransparentTransformation())
+                        .transformations(TrimTransparentTransformation.Default)
                         .build()
                 }
                 AsyncImage(
@@ -863,7 +868,7 @@ private fun BoxScope.HeroHudContent(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Info,
+                        imageVector = LucideIcons.Info,
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(18.dp)
@@ -899,13 +904,17 @@ private fun BoxScope.HeroHudContent(
                 AnimatedContent(
                     targetState = isBookmarked,
                     transitionSpec = {
-                        (fadeIn(tween(150)) + scaleIn(initialScale = 0.92f, animationSpec = EuthopiarMotionTokens.SpringMicro))
-                            .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.92f))
+                        if (reduceMotion) {
+                            fadeIn(snap()) togetherWith fadeOut(snap())
+                        } else {
+                            (fadeIn(tween(150)) + scaleIn(initialScale = 0.92f, animationSpec = EuthopiarMotionTokens.SpringMicro))
+                                .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.92f))
+                        }
                     },
                     label = "heroWatchlistTransition"
                 ) { bookmarked ->
                     Icon(
-                        imageVector = if (bookmarked) Icons.Outlined.Check else Icons.Outlined.Add,
+                        imageVector = if (bookmarked) LucideIcons.Check else LucideIcons.Add,
                         contentDescription = if (bookmarked) "In watchlist" else "Add to watchlist",
                         tint = if (bookmarked) Accent else Color.White,
                         modifier = Modifier.size(20.dp)
@@ -1047,7 +1056,7 @@ private fun BoxScope.TvHeroSlideMetadataOverlay(
 
     val synopsisText = remember(item.id, item.description, item.genres) {
         item.description?.takeIf { it.isNotBlank() }
-            ?: item.genres.take(3).joinToString("  ·  ")
+            ?: item.genres.take(3).joinToString(", ")
     }
 
     // Reserve exact vertical space for persistent 52.dp bottom control bar + 16.dp breathing gap
@@ -1081,9 +1090,9 @@ private fun BoxScope.TvHeroSlideMetadataOverlay(
                     ImageRequest.Builder(context)
                         .data(item.logoUrl)
                         .size(640, 180)
+                        .precision(Precision.INEXACT)
                         .bitmapConfig(Bitmap.Config.ARGB_8888)
-                        .crossfade(true)
-                        .transformations(TrimTransparentTransformation())
+                        .transformations(TrimTransparentTransformation.Default)
                         .build()
                 }
                 AsyncImage(
@@ -1141,8 +1150,8 @@ private fun BoxScope.TvHeroSlideMetadataOverlay(
             Text(
                 text = synopsisText,
                 fontFamily = AppFontFamily,
-                fontSize = 15.sp,
-                lineHeight = 21.sp,
+                fontSize = 16.sp,
+                lineHeight = 22.sp,
                 fontWeight = FontWeight.Normal,
                 color = Color.White.copy(alpha = 0.80f),
                 maxLines = 2,
@@ -1198,7 +1207,7 @@ private fun BoxScope.TvHeroSlideMetadataOverlay(
                 Text(
                     text = "${actionState.minutesLeft} min left",
                     fontFamily = AppFontFamily,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     color = Color.White.copy(alpha = 0.84f),
                     maxLines = 1,
@@ -1264,6 +1273,7 @@ private fun BoxScope.TvHeroBottomControlBar(
     )
 
     val reduceMotion = com.euthopiar.ui.theme.LocalReduceMotion.current
+    val railFocusRequester = LocalTvRailFocusRequester.current
     val density = LocalDensity.current
     val fadeDistancePx = with(density) { 320.dp.toPx() }
 
@@ -1299,6 +1309,9 @@ private fun BoxScope.TvHeroBottomControlBar(
                     .widthIn(min = 148.dp)
                     .focusRequester(resolvedPlayRequester)
                     .focusProperties {
+                        if (railFocusRequester != null) {
+                            left = railFocusRequester
+                        }
                         right = detailsFocusRequester
                         if (categoryFocusRequester != null) {
                             up = categoryFocusRequester
@@ -1319,7 +1332,11 @@ private fun BoxScope.TvHeroBottomControlBar(
                     AnimatedContent(
                         targetState = actionState.label,
                         transitionSpec = {
-                            fadeIn(tween(150)).togetherWith(fadeOut(tween(120)))
+                            if (reduceMotion) {
+                                fadeIn(snap()) togetherWith fadeOut(snap())
+                            } else {
+                                fadeIn(tween(150)).togetherWith(fadeOut(tween(120)))
+                            }
                         },
                         label = "tvHeroPlayLabel"
                     ) { label ->
@@ -1362,7 +1379,7 @@ private fun BoxScope.TvHeroBottomControlBar(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Info,
+                        imageVector = LucideIcons.Info,
                         contentDescription = null,
                         tint = contentTint,
                         modifier = Modifier.size(20.dp)
@@ -1371,7 +1388,7 @@ private fun BoxScope.TvHeroBottomControlBar(
                     Text(
                         text = "Details",
                         fontFamily = AppFontFamily,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Medium,
                         color = contentTint,
                         maxLines = 1,
@@ -1404,13 +1421,17 @@ private fun BoxScope.TvHeroBottomControlBar(
                 AnimatedContent(
                     targetState = isBookmarked,
                     transitionSpec = {
-                        (fadeIn(tween(150)) + scaleIn(initialScale = 0.92f, animationSpec = EuthopiarMotionTokens.SpringMicro))
-                            .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.92f))
+                        if (reduceMotion) {
+                            fadeIn(snap()) togetherWith fadeOut(snap())
+                        } else {
+                            (fadeIn(tween(150)) + scaleIn(initialScale = 0.92f, animationSpec = EuthopiarMotionTokens.SpringMicro))
+                                .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.92f))
+                        }
                     },
                     label = "tvHeroWatchlistTransition"
                 ) { bookmarked ->
                     Icon(
-                        imageVector = if (bookmarked) Icons.Outlined.Check else Icons.Outlined.Add,
+                        imageVector = if (bookmarked) LucideIcons.Check else LucideIcons.Add,
                         contentDescription = if (bookmarked) "In watchlist" else "Add to watchlist",
                         tint = if (bookmarked && focusProgress < 0.5f) Accent else contentTint,
                         modifier = Modifier.size(22.dp)
@@ -1445,7 +1466,7 @@ private fun BoxScope.TvHeroBottomControlBar(
                     onClickLabel = "Previous featured title",
                     onClick = onPrevSlide,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(Dimens.minTouchTarget)
                         .focusRequester(prevSlideFocusRequester)
                         .focusProperties {
                             left = watchlistFocusRequester
@@ -1456,7 +1477,7 @@ private fun BoxScope.TvHeroBottomControlBar(
                         }
                 ) { contentTint, _ ->
                     Icon(
-                        imageVector = Icons.Rounded.ChevronLeft,
+                        imageVector = LucideIcons.ChevronLeft,
                         contentDescription = "Previous slide",
                         tint = contentTint,
                         modifier = Modifier.size(24.dp)
@@ -1472,7 +1493,7 @@ private fun BoxScope.TvHeroBottomControlBar(
                     onClickLabel = "Next featured title",
                     onClick = onNextSlide,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(Dimens.minTouchTarget)
                         .focusRequester(nextSlideFocusRequester)
                         .focusProperties {
                             left = prevSlideFocusRequester
@@ -1490,7 +1511,7 @@ private fun BoxScope.TvHeroBottomControlBar(
                         }
                 ) { contentTint, _ ->
                     Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
+                        imageVector = LucideIcons.ChevronRight,
                         contentDescription = "Next slide",
                         tint = contentTint,
                         modifier = Modifier.size(24.dp)
@@ -1677,12 +1698,12 @@ private fun HeroPagination(
             val targetAlpha = if (isActive) 0.90f else 0.35f
             val animWidth by animateDpAsState(
                 targetValue = targetWidth,
-                animationSpec = tween(durationMillis = 250, easing = LinearOutSlowInEasing),
+                animationSpec = if (reduceMotion) snap() else tween(durationMillis = 250, easing = HudEnterEasing),
                 label = "compactPaginationWidth_$slot"
             )
             val animAlpha by animateFloatAsState(
                 targetValue = targetAlpha,
-                animationSpec = tween(durationMillis = 250, easing = LinearOutSlowInEasing),
+                animationSpec = if (reduceMotion) snap() else tween(durationMillis = 250, easing = HudEnterEasing),
                 label = "compactPaginationAlpha_$slot"
             )
             Triple(animWidth, animAlpha, isActive)
@@ -1942,10 +1963,14 @@ private fun HeroBackdropLayer(
         }
     } else {
         val context = LocalContext.current
-        val imageRequest = remember(artworkUrl, context) {
+        val imageRequest = remember(artworkUrl, context, isLandscapeOrLarge) {
             ImageRequest.Builder(context)
                 .data(artworkUrl)
-                .crossfade(true)
+                .size(
+                    if (isLandscapeOrLarge) 1280 else 780,
+                    if (isLandscapeOrLarge) 720 else 1170
+                )
+                .precision(Precision.INEXACT)
                 .build()
         }
 

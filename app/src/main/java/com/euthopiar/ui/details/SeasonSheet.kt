@@ -13,6 +13,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -23,19 +24,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -43,17 +42,12 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -62,7 +56,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -71,21 +64,22 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import coil3.request.crossfade
+import coil3.size.Precision
 import com.euthopiar.core.model.EpisodeItem
-import com.euthopiar.ui.components.LocalTvContentFocusMemory
+import com.euthopiar.ui.components.TvModalGlassContainer
+import com.euthopiar.ui.components.TvModalPillButton
 import com.euthopiar.ui.components.rememberTvGlassFocusColors
 import com.euthopiar.ui.components.tvClickable
-import com.euthopiar.ui.theme.Accent
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.theme.AppFontFamily
-import com.euthopiar.ui.theme.ApplyDialogWindowBlur
+import com.euthopiar.ui.theme.Dimens
 import com.euthopiar.ui.theme.EuthopiarGlassTokens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
 import com.euthopiar.ui.theme.GlassDefaults
+import com.euthopiar.ui.theme.HairlineWidth
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
 import com.euthopiar.ui.theme.ShapeFull
@@ -93,7 +87,6 @@ import com.euthopiar.ui.theme.heroMoodGlassSurface
 import com.euthopiar.ui.theme.rememberHeroMoodGlassColor
 import com.euthopiar.ui.theme.rememberWindowDimensions
 import dev.chrisbanes.haze.HazeState
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -137,6 +130,7 @@ fun SeasonSheet(
     var isDismissing by remember { mutableStateOf(false) }
     var locallySelectedSeason by remember { mutableIntStateOf(selectedSeason) }
     val selectedSeasonFocusRequester = remember { FocusRequester() }
+    val closeFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
         if (reduceMotion) {
@@ -144,7 +138,7 @@ fun SeasonSheet(
         } else {
             sheetProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f)
+                animationSpec = EuthopiarMotionTokens.SpringDialogScale
             )
         }
     }
@@ -166,7 +160,9 @@ fun SeasonSheet(
         }
     }
 
-    BackHandler(enabled = true) { dismissWithAnim() }
+    if (!isTv) {
+        BackHandler(enabled = true) { dismissWithAnim() }
+    }
 
     val maxSheetHeight = (configuration.screenHeightDp * if (isTv) 0.78f else 0.70f).dp
     val listState = rememberLazyListState()
@@ -178,11 +174,22 @@ fun SeasonSheet(
         if (isTv) {
             if (selectedIdx >= 0) {
                 tvGridState.scrollToItem((selectedIdx - 2).coerceAtLeast(0))
+                withFrameNanos { }
+                val isSelectedVisible = tvGridState.layoutInfo.visibleItemsInfo.any { it.index == selectedIdx }
+                if (!isSelectedVisible) {
+                    tvGridState.scrollToItem(selectedIdx)
+                    withFrameNanos { }
+                }
             }
             if (availableSeasons.isNotEmpty()) {
+                for (attempt in 0 until 6) {
+                    withFrameNanos { }
+                    val focused = runCatching { selectedSeasonFocusRequester.requestFocus(); true }.getOrDefault(false)
+                    if (focused) break
+                }
+            } else {
                 withFrameNanos { }
-                kotlinx.coroutines.delay(40)
-                runCatching { selectedSeasonFocusRequester.requestFocus() }
+                runCatching { closeFocusRequester.requestFocus() }
             }
         } else if (selectedIdx >= 0) {
             val targetIdx = (selectedIdx - 2).coerceAtLeast(0)
@@ -201,115 +208,45 @@ fun SeasonSheet(
         isAmoled = isAmoled
     ).solidSurfaceColor
     val headerMaxOffsetPx = remember(density) { with(density) { 8.dp.toPx() } }
-    val progressProvider: () -> Float = { sheetProgress.value }
+    val progressProvider: () -> Float = { if (isTv) 1f else sheetProgress.value }
 
     if (isTv) {
-        Dialog(
-            onDismissRequest = dismissWithAnim,
-            properties = DialogProperties(
-                dismissOnBackPress = false,
-                dismissOnClickOutside = true,
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
+        TvModalGlassContainer(
+            onDismissRequest = onDismiss,
+            modifier = modifier,
+            maxWidth = 740.dp,
+            maxHeight = maxSheetHeight,
+            horizontalMargin = Dimens.TvOverscanPadding,
+            verticalMargin = Dimens.TvOverscanPadding,
+            contentPadding = PaddingValues(0.dp),
+            shape = sheetShape,
+            hazeState = null,
+            initialFocusRequester = if (availableSeasons.isNotEmpty()) selectedSeasonFocusRequester else closeFocusRequester
+        ) { requestDismiss ->
+            TvSeasonMatrixSheetBody(
+                seriesTitle = seriesTitle,
+                availableSeasons = availableSeasons,
+                selectedSeason = selectedSeason,
+                locallySelectedSeason = locallySelectedSeason,
+                episodes = episodes,
+                seasonBanners = seasonBanners,
+                seasonYears = seasonYears,
+                seasonNames = seasonNames,
+                fallbackBackdropUrl = fallbackBackdropUrl,
+                gridState = tvGridState,
+                progressProvider = progressProvider,
+                headerMaxOffsetPx = headerMaxOffsetPx,
+                reduceMotion = reduceMotion,
+                selectedSeasonFocusRequester = selectedSeasonFocusRequester,
+                closeFocusRequester = closeFocusRequester,
+                onSelectSeason = { seasonNum ->
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    locallySelectedSeason = seasonNum
+                    onSelectSeason(seasonNum)
+                    requestDismiss()
+                },
+                onDismiss = requestDismiss
             )
-        ) {
-            ApplyDialogWindowBlur(enabled = !isAmoled)
-            BackHandler(enabled = true) { dismissWithAnim() }
-            var sheetBackArmed by remember { mutableStateOf(false) }
-            CompositionLocalProvider(LocalTvContentFocusMemory provides null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .onPreviewKeyEvent { event ->
-                            if (event.key == Key.Back || event.key == Key.Escape) {
-                                when (event.type) {
-                                    KeyEventType.KeyDown -> {
-                                        if (event.nativeKeyEvent.repeatCount == 0) {
-                                            sheetBackArmed = true
-                                        }
-                                        true
-                                    }
-                                    KeyEventType.KeyUp -> {
-                                        val wasArmed = sheetBackArmed
-                                        sheetBackArmed = false
-                                        if (wasArmed && !event.nativeKeyEvent.isCanceled) {
-                                            dismissWithAnim()
-                                        }
-                                        true
-                                    }
-                                    else -> false
-                                }
-                            } else {
-                                false
-                            }
-                        }
-                        .drawBehind {
-                            val v = if (reduceMotion) 1f else (progressProvider() / (250f / 340f)).coerceIn(0f, 1f)
-                            drawRect(Color.Black.copy(alpha = (EuthopiarGlassTokens.ScrimAlpha * v).coerceIn(0f, EuthopiarGlassTokens.ScrimAlpha)))
-                        }
-                        .focusProperties { canFocus = false }
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = dismissWithAnim
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = modifier
-                            .widthIn(min = 600.dp, max = 740.dp)
-                            .heightIn(max = maxSheetHeight)
-                            .padding(24.dp)
-                            .graphicsLayer {
-                                val v = if (reduceMotion) 1f else progressProvider().coerceIn(0f, 1f)
-                                val scale = if (reduceMotion) 1f else 0.94f + 0.06f * v
-                                scaleX = scale
-                                scaleY = scale
-                                alpha = v
-                            }
-                            .focusProperties { canFocus = false }
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { /* prevent click through */ }
-                            )
-                            .heroMoodGlassSurface(
-                                shape = sheetShape,
-                                moodColor = heroMoodColor,
-                                isAmoled = isAmoled,
-                                hazeState = null,
-                                blurRadius = EuthopiarGlassTokens.BlurRadius,
-                                borderWidth = EuthopiarGlassTokens.HairlineWidth,
-                                topLightAlpha = 0.12f,
-                                catchlightAlpha = 0.40f,
-                                useWindowBlurTranslucentFill = !isAmoled
-                            )
-                    ) {
-                        TvSeasonMatrixSheetBody(
-                            seriesTitle = seriesTitle,
-                            availableSeasons = availableSeasons,
-                            selectedSeason = selectedSeason,
-                            locallySelectedSeason = locallySelectedSeason,
-                            episodes = episodes,
-                            seasonBanners = seasonBanners,
-                            seasonYears = seasonYears,
-                            seasonNames = seasonNames,
-                            fallbackBackdropUrl = fallbackBackdropUrl,
-                            gridState = tvGridState,
-                            progressProvider = progressProvider,
-                            headerMaxOffsetPx = headerMaxOffsetPx,
-                            reduceMotion = reduceMotion,
-                            selectedSeasonFocusRequester = selectedSeasonFocusRequester,
-                            onSelectSeason = { seasonNum ->
-                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                                locallySelectedSeason = seasonNum
-                                onSelectSeason(seasonNum)
-                                dismissWithAnim()
-                            }
-                        )
-                    }
-                }
-            }
         }
     } else {
         Box(
@@ -480,7 +417,7 @@ private fun SeasonSheetBody(
             Text(
                 text = "$displayTitle · $seasonsCountText",
                 style = EuthopiarGlassTokens.HeaderSubtitle.let {
-                    if (isTv) it.copy(fontSize = 15.sp, lineHeight = 20.sp) else it
+                    if (isTv) it.copy(fontSize = 16.sp, lineHeight = 22.sp) else it
                 }
             )
         }
@@ -503,7 +440,11 @@ private fun SeasonSheetBody(
                 },
                 verticalArrangement = Arrangement.spacedBy(if (isTv) 8.dp else 0.dp)
             ) {
-                itemsIndexed(availableSeasons, key = { _, s -> s }) { index, seasonNum ->
+                itemsIndexed(
+                    items = availableSeasons,
+                    key = { index, s -> if (availableSeasons.indexOf(s) == index) s else "season_${s}_$index" },
+                    contentType = { _, _ -> "season_row" }
+                ) { index, seasonNum ->
                     val isSelected = seasonNum == locallySelectedSeason
                     val epCount = episodes.count { it.seasonNumber == seasonNum }
                     val rowFocusModifier = if (isTv && (isSelected || (index == 0 && !availableSeasons.contains(selectedSeason)))) {
@@ -581,10 +522,7 @@ private fun SeasonRow(
 
     val checkScale by animateFloatAsState(
         targetValue = if (isSelected) 1f else 0.92f,
-        animationSpec = spring(
-            dampingRatio = 0.55f,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringFocus,
         label = "checkScale"
     )
 
@@ -629,8 +567,8 @@ private fun SeasonRow(
                     Modifier
                         .tvClickable(
                             shape = tvShape,
-                            focusedScale = 1.03f,
-                            pressScale = 0.965f,
+                            focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                            pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                             focusedBorderWidth = 0.dp,
                             focusedElevation = 6.dp,
                             onFocusChange = { isFocused = it },
@@ -639,7 +577,7 @@ private fun SeasonRow(
                         )
                         .clip(tvShape)
                         .background(tvGlassColors.containerColor)
-                        .border(0.6.dp, tvGlassColors.borderColor, tvShape)
+                        .border(HairlineWidth, tvGlassColors.borderColor, tvShape)
                         .padding(horizontal = 16.dp)
                 } else {
                     Modifier
@@ -664,7 +602,7 @@ private fun SeasonRow(
                 text = "Season $seasonNumber",
                 style = TextStyle(
                     fontFamily = AppFontFamily,
-                    fontSize = if (isTv) 17.sp else 15.5.sp,
+                    fontSize = if (isTv) 17.sp else 16.sp,
                     fontWeight = if (isSelected || (isTv && isFocused)) FontWeight.SemiBold else FontWeight.Normal,
                     color = titleColor
                 )
@@ -678,7 +616,7 @@ private fun SeasonRow(
                     text = "$episodeCount ${if (episodeCount == 1) "episode" else "episodes"}",
                     style = TextStyle(
                         fontFamily = AppFontFamily,
-                        fontSize = if (isTv) 15.sp else 12.sp,
+                        fontSize = if (isTv) 16.sp else 12.sp,
                         fontWeight = FontWeight.Normal,
                         fontFeatureSettings = "tnum",
                         color = subtitleColor
@@ -702,7 +640,7 @@ private fun SeasonRow(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Check,
+                                imageVector = LucideIcons.Check,
                                 contentDescription = "Selected",
                                 tint = if (isTv && isFocused) Color.White else EuthopiarGlassTokens.TextDark,
                                 modifier = Modifier.size(13.dp)
@@ -731,6 +669,7 @@ internal fun resolveSeasonDisplayTitle(seasonNumber: Int, rawSeasonName: String?
     return cleaned
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun TvSeasonMatrixSheetBody(
     seriesTitle: String,
@@ -747,15 +686,26 @@ private fun TvSeasonMatrixSheetBody(
     headerMaxOffsetPx: Float,
     reduceMotion: Boolean,
     selectedSeasonFocusRequester: FocusRequester,
-    onSelectSeason: (Int) -> Unit
+    closeFocusRequester: FocusRequester,
+    onSelectSeason: (Int) -> Unit,
+    onDismiss: () -> Unit
 ) {
     val episodesBySeason = remember(episodes) { episodes.groupBy { it.seasonNumber } }
     val headerEyebrowAccent = Color.White.copy(alpha = 0.78f)
+    val selectedIdxInList = remember(availableSeasons, selectedSeason) {
+        availableSeasons.indexOf(selectedSeason)
+    }
+    val initialTileIdx = if (selectedIdxInList >= 0) selectedIdxInList else 0
+    val tileFocusRequesters = remember(availableSeasons, selectedSeasonFocusRequester) {
+        List(availableSeasons.size) { index ->
+            if (index == initialTileIdx) selectedSeasonFocusRequester else FocusRequester()
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 24.dp)
+            .padding(top = 22.dp)
     ) {
         Column(
             modifier = Modifier
@@ -774,12 +724,12 @@ private fun TvSeasonMatrixSheetBody(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "CHAPTERS · ${availableSeasons.size} SEASONS",
+                    text = "${availableSeasons.size} SEASONS",
                     style = TextStyle(
                         fontFamily = AppFontFamily,
-                        fontSize = 13.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.08.em,
+                        letterSpacing = 0.04.em,
                         fontFeatureSettings = "tnum",
                         color = headerEyebrowAccent,
                         platformStyle = PlatformTextStyle(includeFontPadding = false)
@@ -790,10 +740,10 @@ private fun TvSeasonMatrixSheetBody(
                         text = "${episodes.size} Total Episodes",
                         style = TextStyle(
                             fontFamily = AppFontFamily,
-                            fontSize = 13.5.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Medium,
                             fontFeatureSettings = "tnum",
-                            color = Color.White.copy(alpha = 0.64f),
+                            color = Color.White.copy(alpha = 0.72f),
                             platformStyle = PlatformTextStyle(includeFontPadding = false)
                         )
                     )
@@ -803,7 +753,7 @@ private fun TvSeasonMatrixSheetBody(
                 text = seriesTitle.ifBlank { "Select Season" },
                 style = TextStyle(
                     fontFamily = AppFontFamily,
-                    fontSize = 22.sp,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                     platformStyle = PlatformTextStyle(includeFontPadding = false)
@@ -817,23 +767,34 @@ private fun TvSeasonMatrixSheetBody(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(0.5.dp)
-                .background(Color.White.copy(alpha = 0.12f))
+                .height(HairlineWidth)
+                .background(EuthopiarGlassTokens.HairlineDivider)
         )
 
-        val hasSelectedSeasonInList = availableSeasons.contains(selectedSeason)
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+        ) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 state = gridState,
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRestorer(
+                        onRestoreFailed = {
+                            tileFocusRequesters.getOrNull(initialTileIdx) ?: closeFocusRequester
+                        }
+                    )
+                    .focusGroup()
             ) {
                 itemsIndexed(
                     items = availableSeasons,
-                    key = { _, s -> s }
+                    key = { index, s -> if (availableSeasons.indexOf(s) == index) s else "tv_season_${s}_$index" },
+                    contentType = { _, _ -> "tv_season_tile" }
                 ) { index, seasonNum ->
                     val seasonEps = episodesBySeason[seasonNum].orEmpty()
                     val epCount = seasonEps.size
@@ -859,11 +820,11 @@ private fun TvSeasonMatrixSheetBody(
                         }
                     }
                     val isSelected = seasonNum == locallySelectedSeason
-                    val focusReqModifier = if (seasonNum == selectedSeason || (index == 0 && !hasSelectedSeasonInList)) {
-                        Modifier.focusRequester(selectedSeasonFocusRequester)
-                    } else {
-                        Modifier
-                    }
+                    val isLeftCol = index % 2 == 0
+                    val hasRightSibling = isLeftCol && index + 1 < availableSeasons.size
+                    val isTopRow = index < 2
+                    val isBottomRow = index + 2 >= availableSeasons.size
+                    val tileFocusReq = tileFocusRequesters[index]
 
                     TvSeasonChapterTile(
                         seasonNum = seasonNum,
@@ -876,7 +837,14 @@ private fun TvSeasonMatrixSheetBody(
                         isSelected = isSelected,
                         reduceMotion = reduceMotion,
                         onClick = { onSelectSeason(seasonNum) },
-                        modifier = focusReqModifier
+                        modifier = Modifier
+                            .focusRequester(tileFocusReq)
+                            .focusProperties {
+                                left = if (isLeftCol) FocusRequester.Cancel else tileFocusRequesters[index - 1]
+                                right = if (hasRightSibling) tileFocusRequesters[index + 1] else FocusRequester.Cancel
+                                if (isTopRow) up = FocusRequester.Cancel
+                                if (isBottomRow) down = closeFocusRequester
+                            }
                     )
                 }
             }
@@ -886,7 +854,7 @@ private fun TvSeasonMatrixSheetBody(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(40.dp)
                         .background(
                             Brush.verticalGradient(
                                 listOf(Color.Transparent, Color(0xCC0B0B10))
@@ -894,6 +862,34 @@ private fun TvSeasonMatrixSheetBody(
                         )
                 )
             }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(HairlineWidth)
+                .background(EuthopiarGlassTokens.HairlineDivider)
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 14.dp)
+        ) {
+            TvModalPillButton(
+                text = "Close",
+                isPrimary = false,
+                icon = LucideIcons.Close,
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(closeFocusRequester)
+                    .focusProperties {
+                        left = FocusRequester.Cancel
+                        right = FocusRequester.Cancel
+                        down = FocusRequester.Cancel
+                    }
+            )
         }
     }
 }
@@ -935,12 +931,12 @@ private fun TvSeasonChapterTile(
     val subtitleColor = when {
         isFocused -> Color(0xFF0B0B0F).copy(alpha = 0.72f)
         isSelected -> Color.White.copy(alpha = 0.82f)
-        else -> Color.White.copy(alpha = 0.64f)
+        else -> Color.White.copy(alpha = 0.68f)
     }
     val eyebrowColor = when {
-        isFocused -> Color(0xFF0B0B0F).copy(alpha = 0.65f)
+        isFocused -> Color(0xFF0B0B0F).copy(alpha = 0.68f)
         isSelected -> Color.White.copy(alpha = 0.88f)
-        else -> Color.White.copy(alpha = 0.76f)
+        else -> Color.White.copy(alpha = 0.78f)
     }
     val borderColor = when {
         isFocused -> Color.White
@@ -959,13 +955,13 @@ private fun TvSeasonChapterTile(
     val posterWidthPx = with(density) { 46.dp.toPx().roundToInt() }
     val posterHeightPx = with(density) { 68.dp.toPx().roundToInt() }
     val backdropWidthPx = with(density) { 260.dp.toPx().roundToInt() }
-    val backdropHeightPx = with(density) { 96.dp.toPx().roundToInt() }
+    val backdropHeightPx = with(density) { 104.dp.toPx().roundToInt() }
     val posterRequest = remember(context, seasonPosterUrl, posterWidthPx, posterHeightPx) {
         seasonPosterUrl?.takeIf { it.isNotBlank() }?.let { url ->
             ImageRequest.Builder(context)
                 .data(url)
                 .size(posterWidthPx, posterHeightPx)
-                .crossfade(180)
+                .precision(Precision.INEXACT)
                 .build()
         }
     }
@@ -974,7 +970,7 @@ private fun TvSeasonChapterTile(
             ImageRequest.Builder(context)
                 .data(url)
                 .size(backdropWidthPx, backdropHeightPx)
-                .crossfade(200)
+                .precision(Precision.INEXACT)
                 .build()
         }
     }
@@ -982,12 +978,12 @@ private fun TvSeasonChapterTile(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(92.dp)
+            .height(104.dp)
             .zIndex(if (isFocused) 2f else 0f)
             .tvClickable(
                 shape = tileShape,
-                focusedScale = 1.04f,
-                pressScale = 0.965f,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 focusedBorderWidth = 0.dp,
                 focusedElevation = 8.dp,
                 onFocusChange = { isFocused = it },
@@ -996,7 +992,7 @@ private fun TvSeasonChapterTile(
             )
             .clip(tileShape)
             .background(focusColors.containerColor)
-            .border(if (isSelected && !isFocused) 0.85.dp else 0.6.dp, borderColor, tileShape)
+            .border(if (isSelected && !isFocused) 1.dp else HairlineWidth, borderColor, tileShape)
     ) {
         if (backdropRequest != null) {
             AsyncImage(
@@ -1043,7 +1039,7 @@ private fun TvSeasonChapterTile(
                         else Color.White.copy(alpha = 0.08f)
                     )
                     .border(
-                        width = 0.6.dp,
+                        width = HairlineWidth,
                         color = if (isFocused) Color(0xFF0B0B0F).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.22f),
                         shape = RoundedCornerShape(9.dp)
                     ),
@@ -1086,9 +1082,9 @@ private fun TvSeasonChapterTile(
                     text = eyebrow,
                     style = TextStyle(
                         fontFamily = AppFontFamily,
-                        fontSize = 13.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.08.em,
+                        letterSpacing = 0.04.em,
                         fontFeatureSettings = "tnum",
                         color = eyebrowColor,
                         platformStyle = PlatformTextStyle(includeFontPadding = false)
@@ -1101,7 +1097,7 @@ private fun TvSeasonChapterTile(
                     text = seasonTitle,
                     style = TextStyle(
                         fontFamily = AppFontFamily,
-                        fontSize = 16.sp,
+                        fontSize = 18.sp,
                         fontWeight = if (isFocused || isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         color = focusColors.contentColor,
                         platformStyle = PlatformTextStyle(includeFontPadding = false)
@@ -1121,7 +1117,7 @@ private fun TvSeasonChapterTile(
                     text = metaLine,
                     style = TextStyle(
                         fontFamily = AppFontFamily,
-                        fontSize = 13.5.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Normal,
                         fontFeatureSettings = "tnum",
                         color = subtitleColor,
@@ -1141,7 +1137,7 @@ private fun TvSeasonChapterTile(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Check,
+                        imageVector = LucideIcons.Check,
                         contentDescription = "Selected",
                         tint = if (isFocused) Color.White else EuthopiarGlassTokens.TextDark,
                         modifier = Modifier.size(13.dp)

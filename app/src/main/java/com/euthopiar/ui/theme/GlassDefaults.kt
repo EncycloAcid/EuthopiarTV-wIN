@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -214,7 +215,7 @@ fun rememberHeroMoodGlassColorState(
     val target = LocalHeroMoodState.current.targetColor
     return animateColorAsState(
         targetValue = target,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 600, easing = LinearOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 280, easing = LinearOutSlowInEasing),
         label = label
     )
 }
@@ -231,8 +232,9 @@ fun rememberHeroMoodGlassColor(
  * Applies the unified Hero-synced obsidian frosted glass surface, top-lit diffuse sheen,
  * inner refraction bevel, and top specular catchlight streak.
  *
- * Keeps in-window Haze blur scaled to 0.5x (`HazeInputScale.Fixed(0.5f)`) to preserve GPU headroom,
- * or renders rich mood-lit optical obsidian depth gradient cleanly when [hazeState] is null.
+ * Keeps in-window Haze blur scaled to 0.35x (`HazeInputScale.Fixed(0.35f)`) when [blurRadius] >= 7.dp
+ * to preserve GPU headroom, and falls back to the mood-lit optical obsidian depth gradient on low-end
+ * devices or when [hazeState] is null.
  */
 fun Modifier.heroMoodGlassSurface(
     shape: Shape,
@@ -248,7 +250,8 @@ fun Modifier.heroMoodGlassSurface(
     liftAlpha: Float? = null,
     inputScale: HazeInputScale? = null,
     useWindowBlurTranslucentFill: Boolean = false
-): Modifier {
+): Modifier = composed {
+    val isLowEndDevice = LocalLowEndDevice.current
     val resolvedAnchorAlpha = anchorAlpha ?: if (isAmoled) 0.68f else 0.46f
     val resolvedLiftAlpha = liftAlpha ?: if (isAmoled) 0.055f else 0.042f
     val resolvedInputScale = inputScale ?: if (blurRadius >= 7.dp) HazeInputScale.Fixed(0.35f) else HazeInputScale.None
@@ -271,9 +274,9 @@ fun Modifier.heroMoodGlassSurface(
     }
     val nonHazeBottomFill = lerp(nonHazeFill, if (isAmoled) Color.Black else Color(0xFF05070C), 0.34f)
         .copy(alpha = (nonHazeFill.alpha + 0.06f).coerceAtMost(0.96f))
-    val usesHaze = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
+    val usesHaze = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
 
-    return this
+    this
         .clip(shape)
         .then(
             if (usesHaze) {
@@ -407,7 +410,8 @@ fun ApplyDialogWindowBlur(
     enabled: Boolean = true,
     blurRadiusPx: Int = 45
 ) {
-    if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val isLowEndDevice = LocalLowEndDevice.current
+    if (!enabled || isLowEndDevice || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     val view = LocalView.current
     SideEffect {
         val window = (view.parent as? DialogWindowProvider)?.window

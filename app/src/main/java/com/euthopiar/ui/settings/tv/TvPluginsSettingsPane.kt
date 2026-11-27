@@ -22,11 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.QrCode2
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -64,8 +59,11 @@ import com.euthopiar.tv.companion.TvStandaloneQrDialog
 import com.euthopiar.ui.components.EuthopiarGlassDialog
 import com.euthopiar.ui.components.LocalSnackbarController
 import com.euthopiar.ui.components.tvClickable
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.settings.PluginManagerViewModel
 import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.HairlineWidth
 import com.euthopiar.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.launch
 
@@ -205,7 +203,7 @@ private fun TvPluginsMainContentColumn(
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         TvSettingsPhoneBannerCard(
             title = "Manage Plugins & Addons from Phone",
-            subtitle = "Paste repository links, Stremio manifests, and toggle scrapers from your phone browser",
+            subtitle = "Manage repos, addons, and scrapers from phone",
             buttonText = "Open QR",
             onOpenQr = { onOpenQrPortal(if (selectedTab == PluginsTab.ADDONS) PortalSection.ADDONS else PortalSection.PLUGINS) }
         )
@@ -216,9 +214,9 @@ private fun TvPluginsMainContentColumn(
         TvSettingsToggleRow(
             title = "Allow P2P torrent streams",
             subtitle = when {
-                p2pStreamsEnabled -> "Include BitTorrent and magnet swarm sources from providers & Stremio addons"
-                hasActiveDebrid -> "Native BitTorrent swarm disabled — torrent sources stream exclusively via Debrid HTTPS"
-                else -> "P2P disabled — only direct HTTPS/HLS/DASH streams are shown"
+                p2pStreamsEnabled -> "Include BitTorrent and magnet sources"
+                hasActiveDebrid -> "Torrents stream via Debrid HTTPS"
+                else -> "Direct HTTPS/HLS/DASH streams only"
             },
             checked = p2pStreamsEnabled,
             showDivider = false,
@@ -254,7 +252,7 @@ private fun TvPluginsTabBar(
             .fillMaxWidth()
             .clip(trackShape)
             .background(Color.White.copy(alpha = 0.055f), trackShape)
-            .border(0.5.dp, Color.White.copy(alpha = 0.09f), trackShape)
+            .border(HairlineWidth, Color.White.copy(alpha = 0.09f), trackShape)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -361,7 +359,7 @@ private fun TvRepositoriesListSection(
     onDeleteRepo: (String) -> Unit
 ) {
     if (repositoryUrls.isEmpty()) {
-        TvEmptySectionNotice("No repositories installed. Scan the QR Portal above or select Sync Official.")
+        TvEmptySectionNotice("No repositories installed. Use QR Portal or Sync Official.")
         return
     }
     val uniqueRepos = repositoryUrls.distinct()
@@ -385,10 +383,10 @@ private fun TvRepositoriesListSection(
                         onClick = { onOpenRepo(url) },
                         modifier = Modifier.weight(1f).focusRequester(rowRequester)
                     )
-                    TvCompactIconButton(icon = Icons.Outlined.DeleteOutline, contentDescription = "Delete $name", onClick = { onDeleteRepo(url) })
+                    TvCompactIconButton(icon = LucideIcons.Delete, contentDescription = "Delete $name", onClick = { onDeleteRepo(url) })
                 }
                 if (idx < uniqueRepos.lastIndex) {
-                    HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
                 }
             }
         }
@@ -404,7 +402,7 @@ private fun TvAddonsListSection(
     onDelete: (ManagedAddon) -> Unit
 ) {
     if (addons.isEmpty()) {
-        TvEmptySectionNotice("No Stremio addons installed. Scan the QR Portal above to paste a manifest URL.")
+        TvEmptySectionNotice("No Stremio addons installed.")
         return
     }
     val uniqueAddons = addons.distinctBy { it.manifestUrl }
@@ -431,13 +429,13 @@ private fun TvAddonsListSection(
                         modifier = Modifier.weight(1f)
                     )
                     if (configurable) {
-                        TvCompactIconButton(icon = Icons.Outlined.QrCode2, contentDescription = "Configure ${addon.displayTitle} via QR", onClick = { onConfigureQr(addon.displayTitle, configUrl) })
+                        TvCompactIconButton(icon = LucideIcons.QrCode, contentDescription = "Configure ${addon.displayTitle} via QR", onClick = { onConfigureQr(addon.displayTitle, configUrl) })
                     }
-                    TvCompactIconButton(icon = Icons.Outlined.Refresh, contentDescription = "Refresh ${addon.displayTitle}", onClick = { onRefresh(addon.manifestUrl) })
-                    TvCompactIconButton(icon = Icons.Outlined.DeleteOutline, contentDescription = "Remove ${addon.displayTitle}", onClick = { onDelete(addon) })
+                    TvCompactIconButton(icon = LucideIcons.Refresh, contentDescription = "Refresh ${addon.displayTitle}", onClick = { onRefresh(addon.manifestUrl) })
+                    TvCompactIconButton(icon = LucideIcons.Delete, contentDescription = "Remove ${addon.displayTitle}", onClick = { onDelete(addon) })
                 }
                 if (idx < uniqueAddons.lastIndex) {
-                    HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
                 }
             }
         }
@@ -482,13 +480,13 @@ private fun TvScrapersListSection(
                         onCheckedChange = { onToggle(manifest) },
                         modifier = Modifier.weight(1f)
                     )
-                    TvCompactIconButton(icon = Icons.Outlined.Speed, contentDescription = "Test ${manifest.name}", isLoading = isTesting, onClick = { onTest(manifest) })
+                    TvCompactIconButton(icon = LucideIcons.Speed, contentDescription = "Test ${manifest.name}", isLoading = isTesting, onClick = { onTest(manifest) })
                     if (!manifest.isBuiltIn) {
-                        TvCompactIconButton(icon = Icons.Outlined.DeleteOutline, contentDescription = "Uninstall ${manifest.name}", onClick = { onDelete(manifest) })
+                        TvCompactIconButton(icon = LucideIcons.Delete, contentDescription = "Uninstall ${manifest.name}", onClick = { onDelete(manifest) })
                     }
                 }
                 if (idx < uniqueScrapers.lastIndex) {
-                    HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
                 }
             }
         }
@@ -503,7 +501,7 @@ private fun TvEmptySectionNotice(text: String) {
     ) {
         Text(
             text = text,
-            style = TextStyle(fontFamily = AppFontFamily, fontSize = 14.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.54f))
+            style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.54f))
         )
     }
 }
@@ -516,10 +514,10 @@ internal fun TvCompactIconButton(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(12.dp)
     Box(
         modifier = Modifier
-            .size(38.dp)
+            .size(Dimens.minTouchTarget)
             .clip(shape)
             .background(if (focused) Color.White else Color.White.copy(alpha = 0.06f), shape)
             .tvClickable(
@@ -540,14 +538,14 @@ internal fun TvCompactIconButton(
             CircularProgressIndicator(
                 color = if (focused) Color(0xFF0B0B0F) else Color.White,
                 strokeWidth = 2.dp,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(18.dp)
             )
         } else {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = if (focused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.78f),
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -573,7 +571,7 @@ private fun TvPluginsDialogsHost(
     if (showKeyboardAddRepo) {
         TvSettingsTextInputDialog(
             title = "Add Plugin Repository",
-            subtitle = "Prefer Manage from Phone (QR) for faster pasting.",
+            subtitle = "Or use Manage from Phone (QR).",
             placeholder = "https://example.com/manifest.json",
             confirmText = "Install Repo",
             onConfirm = { url ->
@@ -636,7 +634,7 @@ private fun TvPluginsDialogsHost(
     configureAddonQr?.let { (title, cfgUrl) ->
         TvStandaloneQrDialog(
             title = "Configure $title",
-            subtitle = "Scan this QR code on your phone to customize addon options, then paste the updated manifest URL in the Phone Portal.",
+            subtitle = "Scan with phone to customize, then paste the updated URL in Phone Portal.",
             qrUrl = cfgUrl,
             onDismiss = onDismissConfigureQr
         )

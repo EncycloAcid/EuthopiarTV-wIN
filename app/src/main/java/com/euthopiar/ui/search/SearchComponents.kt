@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -46,31 +47,29 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import com.euthopiar.ui.icons.LucideIcons
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -89,9 +88,14 @@ import com.euthopiar.ui.components.AppAsyncImage
 import com.euthopiar.ui.components.tvFocusable
 import com.euthopiar.ui.library.sanitizeTitle
 import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.HudExitEasing
+import com.euthopiar.ui.theme.LocalAmoledMode
+import com.euthopiar.ui.theme.LocalLowEndDevice
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
 import com.euthopiar.ui.theme.playButtonSpringPress
 import com.euthopiar.ui.theme.pressable
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -182,29 +186,37 @@ fun SearchAmbientHazeBackground(
     content: @Composable () -> Unit
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val isAmoled = com.euthopiar.ui.theme.LocalAmoledMode.current
+    val isAmoled = LocalAmoledMode.current
+    val shouldDrift = !isAmoled && !reduceMotion
 
-    val infiniteTransition = rememberInfiniteTransition(label = "ambientHaze")
+    val driftOffset1State: State<Float>?
+    val driftOffset2State: State<Float>?
+    if (shouldDrift) {
+        val infiniteTransition = rememberInfiniteTransition(label = "ambientHaze")
 
-    val driftOffset1 = infiniteTransition.animateFloat(
-        initialValue = -12f,
-        targetValue = 14f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(21000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "drift1"
-    )
+        driftOffset1State = infiniteTransition.animateFloat(
+            initialValue = -12f,
+            targetValue = 14f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(21000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "drift1"
+        )
 
-    val driftOffset2 = infiniteTransition.animateFloat(
-        initialValue = 10f,
-        targetValue = -12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(24000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "drift2"
-    )
+        driftOffset2State = infiniteTransition.animateFloat(
+            initialValue = 10f,
+            targetValue = -12f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(24000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "drift2"
+        )
+    } else {
+        driftOffset1State = null
+        driftOffset2State = null
+    }
 
     val baseBg = if (isAmoled) Color.Black else SearchTokens.BaseBackground
 
@@ -212,37 +224,59 @@ fun SearchAmbientHazeBackground(
         modifier = modifier
             .fillMaxSize()
             .background(baseBg)
-            .drawBehind {
-                if (!isAmoled) {
-                    val effectiveDrift1 = if (reduceMotion) 0f else driftOffset1.value
-                    val effectiveDrift2 = if (reduceMotion) 0f else driftOffset2.value
-                    val maxDim = maxOf(size.width, size.height)
+            .drawWithCache {
+                if (isAmoled) {
+                    onDrawBehind { }
+                } else {
+                    val maxDim = maxOf(size.width, size.height).coerceAtLeast(1f)
+                    val blueBaseX = size.width * 0.95f
+                    val blueBaseY = size.height * 0.10f
+                    val roseBaseX = size.width * 0.05f
+                    val roseBaseY = size.height * 0.85f
 
-                    // Soft Indigo/Blue Haze atmospheric wash near Top-Right
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            0.00f to SearchTokens.HazeBlue.copy(alpha = 0.24f),
-                            0.25f to SearchTokens.HazeBlue.copy(alpha = 0.15f),
-                            0.50f to SearchTokens.HazeBlue.copy(alpha = 0.06f),
-                            0.75f to SearchTokens.HazeBlue.copy(alpha = 0.015f),
-                            1.00f to Color.Transparent,
-                            center = Offset(size.width * 0.95f + effectiveDrift1, size.height * 0.10f + effectiveDrift2),
-                            radius = maxDim * 1.15f
-                        )
+                    val blueBrush = Brush.radialGradient(
+                        0.00f to SearchTokens.HazeBlue.copy(alpha = 0.24f),
+                        0.25f to SearchTokens.HazeBlue.copy(alpha = 0.15f),
+                        0.50f to SearchTokens.HazeBlue.copy(alpha = 0.06f),
+                        0.75f to SearchTokens.HazeBlue.copy(alpha = 0.015f),
+                        1.00f to Color.Transparent,
+                        center = Offset.Zero,
+                        radius = maxDim * 1.15f
+                    )
+                    val roseBrush = Brush.radialGradient(
+                        0.00f to SearchTokens.HazeRose.copy(alpha = 0.20f),
+                        0.25f to SearchTokens.HazeRose.copy(alpha = 0.12f),
+                        0.50f to SearchTokens.HazeRose.copy(alpha = 0.05f),
+                        0.75f to SearchTokens.HazeRose.copy(alpha = 0.01f),
+                        1.00f to Color.Transparent,
+                        center = Offset.Zero,
+                        radius = maxDim * 1.05f
                     )
 
-                    // Soft Rose/Pink Haze atmospheric wash near Lower-Left
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            0.00f to SearchTokens.HazeRose.copy(alpha = 0.20f),
-                            0.25f to SearchTokens.HazeRose.copy(alpha = 0.12f),
-                            0.50f to SearchTokens.HazeRose.copy(alpha = 0.05f),
-                            0.75f to SearchTokens.HazeRose.copy(alpha = 0.01f),
-                            1.00f to Color.Transparent,
-                            center = Offset(size.width * 0.05f + effectiveDrift2, size.height * 0.85f + effectiveDrift1),
-                            radius = maxDim * 1.05f
-                        )
-                    )
+                    onDrawBehind {
+                        val d1 = driftOffset1State?.value ?: 0f
+                        val d2 = driftOffset2State?.value ?: 0f
+
+                        val bx = blueBaseX + d1
+                        val by = blueBaseY + d2
+                        translate(left = bx, top = by) {
+                            drawRect(
+                                brush = blueBrush,
+                                topLeft = Offset(-bx, -by),
+                                size = size
+                            )
+                        }
+
+                        val rx = roseBaseX + d2
+                        val ry = roseBaseY + d1
+                        translate(left = rx, top = ry) {
+                            drawRect(
+                                brush = roseBrush,
+                                topLeft = Offset(-rx, -ry),
+                                size = size
+                            )
+                        }
+                    }
                 }
             }
     ) {
@@ -258,7 +292,9 @@ fun Modifier.searchGlassSurface(
     hazeState: HazeState? = null,
     isActive: Boolean = false,
     hasGlow: Boolean = false
-): Modifier {
+): Modifier = composed {
+    val isLowEndDevice = LocalLowEndDevice.current
+    val canBlur = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
     val borderBrush = Brush.verticalGradient(
         listOf(
             Color.White.copy(alpha = if (isActive) 0.40f else 0.24f),
@@ -266,12 +302,13 @@ fun Modifier.searchGlassSurface(
         )
     )
 
-    return this
+    this
         .clip(shape)
         .then(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                Modifier.hazeEffect(state = hazeState) {
+            if (canBlur) {
+                Modifier.hazeEffect(state = hazeState!!) {
                     blurRadius = 18.dp
+                    inputScale = HazeInputScale.Fixed(0.35f)
                     tints = listOf(HazeTint(SearchTokens.GlassFill))
                     fallbackTint = HazeTint(SearchTokens.GlassFallbackFill)
                 }
@@ -339,7 +376,7 @@ fun SearchGlassDropdown(
 
     val chevronAngle by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.82f, stiffness = 380f),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.90f, stiffness = 380f),
         label = "chevronRotation"
     )
 
@@ -376,9 +413,9 @@ fun SearchGlassDropdown(
                     targetState = displayLabel,
                     transitionSpec = {
                         if (reduceMotion) {
-                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            fadeIn(snap()) togetherWith fadeOut(snap())
                         } else {
-                            fadeIn(tween(140)) togetherWith fadeOut(tween(110))
+                            fadeIn(tween(140)) togetherWith fadeOut(tween(110, easing = HudExitEasing))
                         }
                     },
                     modifier = Modifier.weight(1f),
@@ -398,7 +435,7 @@ fun SearchGlassDropdown(
                 }
 
                 Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    imageVector = LucideIcons.ChevronDown,
                     contentDescription = null,
                     tint = if (isFiltered) Color.White else SearchTokens.TextMuted,
                     modifier = Modifier
@@ -417,14 +454,14 @@ fun SearchGlassDropdown(
                 if (reduceMotion) {
                     popupAnim.snapTo(1f)
                 } else {
-                    popupAnim.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 460f))
+                    popupAnim.animateTo(1f, spring(dampingRatio = 0.90f, stiffness = 460f))
                 }
             } else if (isPopupRendered) {
                 if (reduceMotion) {
                     popupAnim.snapTo(0f)
                     isPopupRendered = false
                 } else {
-                    popupAnim.animateTo(0f, tween(120, easing = FastOutSlowInEasing))
+                    popupAnim.animateTo(0f, tween(Motion.DurationHudExit, easing = HudExitEasing))
                     isPopupRendered = false
                 }
             }
@@ -505,7 +542,7 @@ fun SearchGlassDropdown(
 
                             val rowAlpha by animateFloatAsState(
                                 targetValue = if (isExpanded) 1f else 0f,
-                                animationSpec = if (reduceMotion) tween(0) else tween(durationMillis = 140, delayMillis = if (index < 5) index * 15 else 80),
+                                animationSpec = if (reduceMotion) snap() else tween(durationMillis = 140, delayMillis = if (index < 5) index * 15 else 80),
                                 label = "rowAlpha_$index"
                             )
 
@@ -542,11 +579,11 @@ fun SearchGlassDropdown(
                                 if (isChosen) {
                                     val checkScale by animateFloatAsState(
                                         targetValue = 1f,
-                                        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.6f, stiffness = 500f),
+                                        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.88f, stiffness = 500f),
                                         label = "checkScale"
                                     )
                                     Icon(
-                                        imageVector = Icons.Outlined.Check,
+                                        imageVector = LucideIcons.Check,
                                         contentDescription = "Selected",
                                         tint = Color.White,
                                         modifier = Modifier
@@ -596,7 +633,7 @@ fun RecentSearchRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.Outlined.History,
+                imageVector = LucideIcons.History,
                 contentDescription = null,
                 tint = SearchTokens.TextLabel,
                 modifier = Modifier.size(18.dp)
@@ -629,7 +666,7 @@ fun RecentSearchRow(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Close,
+                    imageVector = LucideIcons.Close,
                     contentDescription = "Remove $query",
                     tint = SearchTokens.TextLabel,
                     modifier = Modifier.size(16.dp)
@@ -1149,17 +1186,17 @@ fun SearchGlassToast(
 
     AnimatedVisibility(
         visible = isVisible,
-        enter = if (reduceMotion) fadeIn(tween(0)) else (
+        enter = if (reduceMotion) fadeIn(snap()) else (
             slideInVertically(
                 initialOffsetY = { it },
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 400f)
+                animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f)
             ) + fadeIn(tween(180))
         ),
-        exit = if (reduceMotion) fadeOut(tween(0)) else (
+        exit = if (reduceMotion) fadeOut(snap()) else (
             slideOutVertically(
                 targetOffsetY = { it },
-                animationSpec = tween(140, easing = FastOutSlowInEasing)
-            ) + fadeOut(tween(140))
+                animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)
+            ) + fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing))
         ),
         modifier = modifier.imePadding()
     ) {

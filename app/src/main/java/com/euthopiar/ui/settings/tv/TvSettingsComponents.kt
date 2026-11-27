@@ -1,56 +1,42 @@
 package com.euthopiar.ui.settings.tv
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Phonelink
-import androidx.compose.material.icons.outlined.PlayCircleOutline
-import androidx.compose.material.icons.outlined.QrCode2
-import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -61,14 +47,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -79,19 +63,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.euthopiar.tv.companion.TvDialogPillButton
-import com.euthopiar.ui.components.LocalTvContentFocusMemory
+import com.euthopiar.ui.components.TvModalButtonRow
+import com.euthopiar.ui.components.TvModalGlassContainer
 import com.euthopiar.ui.components.tvClickable
 import com.euthopiar.ui.components.tvToggleable
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.theme.AppFontFamily
-import com.euthopiar.ui.theme.ApplyDialogWindowBlur
 import com.euthopiar.ui.theme.EuthopiarMotionTokens
-import com.euthopiar.ui.theme.LocalAmoledMode
+import com.euthopiar.ui.theme.HairlineWidth
 import com.euthopiar.ui.theme.LocalReduceMotion
-import com.euthopiar.ui.theme.heroMoodGlassSurface
-import com.euthopiar.ui.theme.rememberHeroMoodGlassColor
 
 enum class TvSettingsCategory(
     val route: String,
@@ -99,19 +79,84 @@ enum class TvSettingsCategory(
     val subtitle: String,
     val icon: ImageVector
 ) {
-    PLAYBACK("settings/playback", "Playback", "4K quality, passthrough & subtitles", Icons.Outlined.PlayCircleOutline),
-    APPEARANCE("settings/appearance", "Appearance", "OLED display, cards & region", Icons.Outlined.Palette),
-    INTEGRATIONS("settings/integrations", "Integrations", "Google Cloud, Debrid & Simkl", Icons.Outlined.Link),
-    PLUGINS("settings/plugins", "Plugins & Addons", "Repos, Stremio addons & scrapers", Icons.Outlined.Extension),
-    PHONE_COMPANION("settings/phone_companion", "Phone Companion", "Mobile remote, handoff & config sync", Icons.Outlined.Phonelink),
-    STORAGE("settings/storage", "Storage & Cache", "Disk usage, cache & backup", Icons.Outlined.Storage),
-    UPDATES("settings/updates", "Updates", "OTA releases & changelog", Icons.Outlined.SystemUpdateAlt),
-    ABOUT("settings/about", "About", "Version, support QR & privacy", Icons.Outlined.Info);
+    PLAYBACK("settings/playback", "Playback", "4K quality, passthrough & subtitles", LucideIcons.Play),
+    APPEARANCE("settings/appearance", "Appearance", "OLED display, cards & region", LucideIcons.NightMode),
+    INTEGRATIONS("settings/integrations", "Integrations", "Google Cloud, Debrid, Trakt & Simkl", LucideIcons.Share),
+    PLUGINS("settings/plugins", "Plugins & Addons", "Repos, Stremio addons & scrapers", LucideIcons.Extension),
+    PHONE_COMPANION("settings/phone_companion", "Phone Companion", "Mobile remote, handoff & config sync", LucideIcons.Phone),
+    STORAGE("settings/storage", "Storage & Cache", "Disk usage, cache & backup", LucideIcons.Download),
+    UPDATES("settings/updates", "Updates", "OTA releases & changelog", LucideIcons.Upgrade),
+    ABOUT("settings/about", "About", "Version, support QR & privacy", LucideIcons.Info);
 
     companion object {
         fun fromRoute(route: String?): TvSettingsCategory =
             entries.firstOrNull { route != null && route.startsWith(it.route) } ?: PLAYBACK
     }
+}
+
+class TvSettingsDetailFocusMemory {
+    private val bucketRequesters = mutableMapOf<String, LinkedHashMap<String, FocusRequester>>()
+    private val lastFocusedKeys = mutableMapOf<String, String>()
+    private val scrollOffsets = mutableStateMapOf<String, Int>()
+
+    fun register(bucket: String, itemKey: String, requester: FocusRequester) {
+        bucketRequesters.getOrPut(bucket) { LinkedHashMap() }[itemKey] = requester
+    }
+
+    fun unregister(bucket: String, itemKey: String, requester: FocusRequester) {
+        val map = bucketRequesters[bucket] ?: return
+        if (map[itemKey] === requester) {
+            map.remove(itemKey)
+        }
+        if (map.isEmpty()) {
+            bucketRequesters.remove(bucket)
+        }
+    }
+
+    fun recordFocus(bucket: String, itemKey: String) {
+        lastFocusedKeys[bucket] = itemKey
+    }
+
+    fun requesterForBucket(bucket: String): FocusRequester? {
+        val map = bucketRequesters[bucket] ?: return null
+        val savedKey = lastFocusedKeys[bucket]
+        return if (savedKey != null) {
+            map[savedKey] ?: map.values.firstOrNull()
+        } else {
+            map.values.firstOrNull()
+        }
+    }
+
+    fun scrollOffsetFor(bucket: String): Int = scrollOffsets[bucket] ?: 0
+
+    fun saveScrollOffset(bucket: String, offset: Int) {
+        scrollOffsets[bucket] = offset
+    }
+}
+
+val LocalTvSettingsDetailFocusMemory = compositionLocalOf<TvSettingsDetailFocusMemory?> { null }
+val LocalTvSettingsDetailBucket = compositionLocalOf<String?> { null }
+val LocalTvSettingsDetailHasFocus = compositionLocalOf<Boolean> { false }
+val LocalTvSettingsDetailScrollState = compositionLocalOf<ScrollState?> { null }
+
+@Composable
+fun Modifier.trackTvSettingsDetailFocus(itemKey: String): Modifier {
+    val memory = LocalTvSettingsDetailFocusMemory.current ?: return this
+    val bucket = LocalTvSettingsDetailBucket.current ?: return this
+    val requester = remember(bucket, itemKey) { FocusRequester() }
+    DisposableEffect(memory, bucket, itemKey, requester) {
+        memory.register(bucket, itemKey, requester)
+        onDispose {
+            memory.unregister(bucket, itemKey, requester)
+        }
+    }
+    return this
+        .focusRequester(requester)
+        .onFocusChanged { state ->
+            if (state.isFocused) {
+                memory.recordFocus(bucket, itemKey)
+            }
+        }
 }
 
 data class TvPickerOption<T>(
@@ -136,13 +181,13 @@ fun TvSettingsSectionHeader(
             text = title,
             style = TextStyle(
                 fontFamily = AppFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 13.5.sp,
-                color = Color.White.copy(alpha = 0.56f)
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 16.sp,
+                color = Color.White.copy(alpha = 0.68f)
             )
         )
         Spacer(modifier = Modifier.height(8.dp))
-        HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.08f))
+        HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.08f))
     }
 }
 
@@ -157,11 +202,13 @@ fun TvSettingsInlineBackHeader(
     trailing: (@Composable () -> Unit)? = null
 ) {
     val masterFocus = LocalTvSettingsMasterFocusRequester.current
+    val detailScroll = LocalTvSettingsDetailScrollState.current
     var backFocused by remember { mutableStateOf(false) }
-    val backShape = RoundedCornerShape(10.dp)
+    val backShape = CircleShape
     val backFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(title) {
+    LaunchedEffect(Unit) {
+        detailScroll?.scrollTo(0)
         withFrameNanos { }
         withFrameNanos { }
         runCatching { backFocusRequester.requestFocus() }
@@ -175,8 +222,9 @@ fun TvSettingsInlineBackHeader(
         ) {
             Row(
                 modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
                     .clip(backShape)
-                    .background(if (backFocused) Color.White else Color.White.copy(alpha = 0.07f), backShape)
+                    .background(if (backFocused) Color.White else Color.White.copy(alpha = 0.08f), backShape)
                     .focusRequester(backFocusRequester)
                     .focusProperties {
                         up = FocusRequester.Cancel
@@ -184,8 +232,8 @@ fun TvSettingsInlineBackHeader(
                     }
                     .tvClickable(
                         shape = backShape,
-                        focusedScale = 1.02f,
-                        pressScale = 0.98f,
+                        focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                        pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                         unfocusedBorderWidth = 0.dp,
                         unfocusedBorderColor = Color.Transparent,
                         focusedBorderWidth = 0.dp,
@@ -193,22 +241,22 @@ fun TvSettingsInlineBackHeader(
                         onFocusChange = { backFocused = it },
                         onClick = onBack
                     )
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    imageVector = LucideIcons.ArrowBack,
                     contentDescription = "Back to $parentLabel",
                     tint = if (backFocused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.88f),
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = parentLabel,
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 13.5.sp,
+                        fontSize = 16.sp,
                         color = if (backFocused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.88f)
                     ),
                     maxLines = 1
@@ -219,20 +267,20 @@ fun TvSettingsInlineBackHeader(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = title,
-                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 20.sp, color = Color.White),
+                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 22.sp, color = Color.White),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.5.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.58f)),
+                    style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.64f)),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.10f))
+        HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.10f))
     }
 }
 
@@ -258,23 +306,25 @@ fun TvSettingsActionRow(
         else -> Color.Transparent
     }
     val titleColor = if (focused) Color(0xFF0B0B0F) else Color.White.copy(alpha = if (enabled) 0.94f else 0.40f)
-    val subColor = if (focused) Color(0xFF0B0B0F).copy(alpha = 0.68f) else Color.White.copy(alpha = if (enabled) 0.56f else 0.28f)
+    val subColor = if (focused) Color(0xFF0B0B0F).copy(alpha = 0.72f) else Color.White.copy(alpha = if (enabled) 0.62f else 0.30f)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .defaultMinSize(minHeight = 56.dp)
                 .alpha(if (enabled) 1f else 0.50f)
                 .clip(shape)
                 .background(bgColor, shape)
+                .trackTvSettingsDetailFocus("action:$title")
                 .focusProperties {
                     if (masterFocus != null) left = masterFocus
                 }
                 .tvClickable(
                     shape = shape,
                     enabled = enabled,
-                    focusedScale = 1.01f,
-                    pressScale = 0.985f,
+                    focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                    pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                     unfocusedBorderWidth = 0.dp,
                     unfocusedBorderColor = Color.Transparent,
                     focusedBorderWidth = 0.dp,
@@ -289,14 +339,14 @@ fun TvSettingsActionRow(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = title,
-                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 15.5.sp, color = titleColor),
+                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = titleColor),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.sp, lineHeight = 18.sp, color = subColor),
+                        style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = subColor),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -315,7 +365,7 @@ fun TvSettingsActionRow(
         }
         if (showDivider && !focused) {
             HorizontalDivider(
-                thickness = 0.5.dp,
+                thickness = HairlineWidth,
                 color = Color.White.copy(alpha = 0.08f),
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
@@ -337,9 +387,9 @@ private fun TvSettingsActionTrailing(
                 style = TextStyle(
                     fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 14.sp,
+                    fontSize = 16.sp,
                     fontFeatureSettings = "tnum",
-                    color = if (focused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.72f)
+                    color = if (focused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.78f)
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -347,17 +397,17 @@ private fun TvSettingsActionTrailing(
         }
         if (isSelected) {
             Icon(
-                imageVector = Icons.Outlined.Check,
+                imageVector = LucideIcons.Check,
                 contentDescription = "Selected",
                 tint = if (focused) Color(0xFF0B0B0F) else Color.White,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(20.dp)
             )
         } else if (showChevron) {
             Icon(
-                imageVector = Icons.Outlined.ChevronRight,
+                imageVector = LucideIcons.ChevronRight,
                 contentDescription = null,
-                tint = if (focused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.36f),
-                modifier = Modifier.size(18.dp)
+                tint = if (focused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.42f),
+                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -378,15 +428,17 @@ fun TvSettingsToggleRow(
     val shape = RoundedCornerShape(12.dp)
     val bgColor = if (focused) Color.White else Color.Transparent
     val titleColor = if (focused) Color(0xFF0B0B0F) else Color.White.copy(alpha = if (enabled) 0.94f else 0.40f)
-    val subColor = if (focused) Color(0xFF0B0B0F).copy(alpha = 0.68f) else Color.White.copy(alpha = if (enabled) 0.56f else 0.28f)
+    val subColor = if (focused) Color(0xFF0B0B0F).copy(alpha = 0.72f) else Color.White.copy(alpha = if (enabled) 0.62f else 0.30f)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .defaultMinSize(minHeight = 56.dp)
                 .alpha(if (enabled) 1f else 0.50f)
                 .clip(shape)
                 .background(bgColor, shape)
+                .trackTvSettingsDetailFocus("toggle:$title")
                 .focusProperties {
                     if (masterFocus != null) left = masterFocus
                 }
@@ -395,8 +447,8 @@ fun TvSettingsToggleRow(
                     onValueChange = onCheckedChange,
                     shape = shape,
                     enabled = enabled,
-                    focusedScale = 1.01f,
-                    pressScale = 0.985f,
+                    focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                    pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                     unfocusedBorderWidth = 0.dp,
                     unfocusedBorderColor = Color.Transparent,
                     focusedBorderWidth = 0.dp,
@@ -410,14 +462,14 @@ fun TvSettingsToggleRow(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = title,
-                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 15.5.sp, color = titleColor),
+                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = titleColor),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.sp, lineHeight = 18.sp, color = subColor),
+                        style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = subColor),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -427,7 +479,7 @@ fun TvSettingsToggleRow(
         }
         if (showDivider && !focused) {
             HorizontalDivider(
-                thickness = 0.5.dp,
+                thickness = HairlineWidth,
                 color = Color.White.copy(alpha = 0.08f),
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
@@ -438,9 +490,11 @@ fun TvSettingsToggleRow(
 @Composable
 private fun TvVisualSwitchTrack(checked: Boolean, parentFocused: Boolean) {
     val reduceMotion = LocalReduceMotion.current
-    val knobOffset by animateDpAsState(
-        targetValue = if (checked) 20.dp else 0.dp,
-        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringToggleKnob,
+    val density = LocalDensity.current
+    val travelPx = remember(density) { with(density) { 20.dp.toPx() } }
+    val knobOffsetPx by animateFloatAsState(
+        targetValue = if (checked) travelPx else 0f,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.88f, stiffness = 480f),
         label = "tvSwitchKnob"
     )
     val trackBg by animateColorAsState(
@@ -468,7 +522,13 @@ private fun TvVisualSwitchTrack(checked: Boolean, parentFocused: Boolean) {
             .padding(3.dp),
         contentAlignment = Alignment.CenterStart
     ) {
-        Box(modifier = Modifier.offset(x = knobOffset).size(20.dp).clip(CircleShape).background(knobColor))
+        Box(
+            modifier = Modifier
+                .graphicsLayer { translationX = knobOffsetPx }
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(knobColor)
+        )
     }
 }
 
@@ -490,13 +550,15 @@ fun TvSettingsStepperRow(
     val masterFocus = LocalTvSettingsMasterFocusRequester.current
     val minusFocus = remember { FocusRequester() }
     val plusFocus = remember { FocusRequester() }
-    val canDecrease = enabled && value > min
-    val canIncrease = enabled && value < max
+    val clampedValue = value.coerceIn(min, max)
+    val canDecrease = enabled && clampedValue > min
+    val canIncrease = enabled && clampedValue < max
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .defaultMinSize(minHeight = 64.dp)
                 .alpha(if (enabled) 1f else 0.48f)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -505,50 +567,58 @@ fun TvSettingsStepperRow(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = title,
-                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 15.5.sp, color = Color.White.copy(alpha = 0.94f)),
+                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = Color.White.copy(alpha = 0.94f)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.sp, lineHeight = 18.sp, color = Color.White.copy(alpha = 0.56f)),
+                        style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.62f)),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TvStepperIconPill(
-                    icon = Icons.Outlined.Remove,
+                    icon = LucideIcons.Remove,
                     contentDescription = "Decrease $title",
-                    enabled = canDecrease,
-                    onClick = { if (canDecrease) onValueChange((value - step).coerceAtLeast(min)) },
-                    modifier = Modifier.focusRequester(minusFocus).focusProperties {
-                        if (masterFocus != null) left = masterFocus
-                        right = if (canIncrease) plusFocus else FocusRequester.Cancel
-                    }
+                    rowEnabled = enabled,
+                    canStep = canDecrease,
+                    onClick = { onValueChange((clampedValue - step).coerceIn(min, max)) },
+                    modifier = Modifier
+                        .trackTvSettingsDetailFocus("stepper:$title:minus")
+                        .focusRequester(minusFocus)
+                        .focusProperties {
+                            if (masterFocus != null) left = masterFocus
+                            right = plusFocus
+                        }
                 )
                 Text(
-                    text = "$value$unit",
-                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 14.5.sp, fontFeatureSettings = "tnum", color = Color.White),
+                    text = "$clampedValue$unit",
+                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, fontFeatureSettings = "tnum", color = Color.White),
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.widthIn(min = 60.dp)
+                    modifier = Modifier.widthIn(min = 68.dp)
                 )
                 TvStepperIconPill(
-                    icon = Icons.Outlined.Add,
+                    icon = LucideIcons.Add,
                     contentDescription = "Increase $title",
-                    enabled = canIncrease,
-                    onClick = { if (canIncrease) onValueChange((value + step).coerceAtMost(max)) },
-                    modifier = Modifier.focusRequester(plusFocus).focusProperties {
-                        left = if (canDecrease) minusFocus else (masterFocus ?: FocusRequester.Default)
-                        right = FocusRequester.Cancel
-                    }
+                    rowEnabled = enabled,
+                    canStep = canIncrease,
+                    onClick = { onValueChange((clampedValue + step).coerceIn(min, max)) },
+                    modifier = Modifier
+                        .trackTvSettingsDetailFocus("stepper:$title:plus")
+                        .focusRequester(plusFocus)
+                        .focusProperties {
+                            left = minusFocus
+                            right = FocusRequester.Cancel
+                        }
                 )
             }
         }
         if (showDivider) {
-            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
         }
     }
 }
@@ -557,42 +627,57 @@ fun TvSettingsStepperRow(
 private fun TvStepperIconPill(
     icon: ImageVector,
     contentDescription: String,
-    enabled: Boolean,
+    rowEnabled: Boolean,
+    canStep: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = CircleShape
     val bg = when {
-        focused -> Color.White
-        enabled -> Color.White.copy(alpha = 0.09f)
+        focused && canStep -> Color.White
+        focused && !canStep -> Color.White.copy(alpha = 0.16f)
+        canStep -> Color.White.copy(alpha = 0.10f)
         else -> Color.White.copy(alpha = 0.04f)
     }
     val tint = when {
-        focused -> Color(0xFF0B0B0F)
-        enabled -> Color.White
-        else -> Color.White.copy(alpha = 0.30f)
+        focused && canStep -> Color(0xFF0B0B0F)
+        else -> Color.White
     }
     Box(
         modifier = modifier
-            .size(36.dp)
+            .size(48.dp)
             .clip(shape)
             .background(bg, shape)
+            .then(
+                when {
+                    focused && !canStep -> Modifier.border(1.5.dp, Color.White.copy(alpha = 0.85f), shape)
+                    !focused -> Modifier.border(HairlineWidth, Color.White.copy(alpha = if (canStep) 0.16f else 0.08f), shape)
+                    else -> Modifier
+                }
+            )
             .tvClickable(
                 shape = shape,
-                enabled = enabled,
-                focusedScale = 1.04f,
-                pressScale = 0.96f,
+                enabled = rowEnabled,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = if (canStep) EuthopiarMotionTokens.KeyPressRecoilScale else 1f,
                 unfocusedBorderWidth = 0.dp,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderWidth = 0.dp,
                 focusedElevation = 0.dp,
                 onFocusChange = { focused = it },
-                onClick = onClick
+                onClick = { if (canStep) onClick() }
             ),
         contentAlignment = Alignment.Center
     ) {
-        Icon(imageVector = icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(16.dp))
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier
+                .size(18.dp)
+                .alpha(if (canStep) 1f else 0.38f)
+        )
     }
 }
 
@@ -610,7 +695,7 @@ fun <T> TvSettingsSegmentedRow(
     modifier: Modifier = Modifier
 ) {
     val masterFocus = LocalTvSettingsMasterFocusRequester.current
-    val trackShape = RoundedCornerShape(12.dp)
+    val trackShape = RoundedCornerShape(14.dp)
     val firstEnabledIdx = options.indexOfFirst { isAllowed(it) }
     val lastEnabledIdx = options.indexOfLast { isAllowed(it) }
     Column(modifier = modifier.fillMaxWidth()) {
@@ -623,14 +708,14 @@ fun <T> TvSettingsSegmentedRow(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = title,
-                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 15.5.sp, color = Color.White.copy(alpha = 0.94f)),
+                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = Color.White.copy(alpha = 0.94f)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.sp, lineHeight = 18.sp, color = Color.White.copy(alpha = 0.56f)),
+                        style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.62f)),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -641,19 +726,25 @@ fun <T> TvSettingsSegmentedRow(
                     .fillMaxWidth()
                     .clip(trackShape)
                     .background(Color.White.copy(alpha = 0.055f), trackShape)
-                    .border(0.5.dp, Color.White.copy(alpha = 0.09f), trackShape)
+                    .border(HairlineWidth, Color.White.copy(alpha = 0.09f), trackShape)
                     .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 options.forEachIndexed { idx, option ->
+                    val optionLabel = labelProvider(option)
                     TvSegmentedChipButton(
-                        label = labelProvider(option),
+                        label = optionLabel,
                         isSelected = option == selected,
                         enabled = isAllowed(option),
                         swatch = swatchProvider?.invoke(option),
                         onClick = { onSelected(option) },
                         modifier = Modifier
                             .weight(1f)
+                            .then(
+                                if (isAllowed(option)) {
+                                    Modifier.trackTvSettingsDetailFocus("segment:$title:$idx:$optionLabel")
+                                } else Modifier
+                            )
                             .focusProperties {
                                 if (idx == firstEnabledIdx && masterFocus != null) left = masterFocus
                                 if (idx == lastEnabledIdx) right = FocusRequester.Cancel
@@ -663,7 +754,7 @@ fun <T> TvSettingsSegmentedRow(
             }
         }
         if (showDivider) {
-            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
         }
     }
 }
@@ -678,7 +769,7 @@ fun TvSegmentedChipButton(
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(10.dp)
     val bg = when {
         !enabled -> Color.Transparent
         focused -> Color.White
@@ -686,26 +777,26 @@ fun TvSegmentedChipButton(
         else -> Color.Transparent
     }
     val fg = when {
-        !enabled -> Color.White.copy(alpha = 0.28f)
+        !enabled -> Color.White.copy(alpha = 0.34f)
         focused -> Color(0xFF0B0B0F)
         isSelected -> Color.White
-        else -> Color.White.copy(alpha = 0.68f)
+        else -> Color.White.copy(alpha = 0.74f)
     }
     Row(
         modifier = modifier
-            .height(38.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
             .background(bg, shape)
             .then(
                 if (isSelected && !focused && enabled) {
-                    Modifier.border(0.75.dp, Color.White.copy(alpha = 0.26f), shape)
+                    Modifier.border(HairlineWidth, Color.White.copy(alpha = 0.26f), shape)
                 } else Modifier
             )
             .tvClickable(
                 shape = shape,
                 enabled = enabled,
-                focusedScale = 1.015f,
-                pressScale = 0.98f,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 unfocusedBorderWidth = 0.dp,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderWidth = 0.dp,
@@ -713,17 +804,17 @@ fun TvSegmentedChipButton(
                 onFocusChange = { focused = it },
                 onClick = onClick
             )
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 6.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
     ) {
         if (swatch != null) {
             Box(
                 modifier = Modifier
-                    .size(9.dp)
+                    .size(10.dp)
                     .clip(CircleShape)
                     .background(swatch)
-                    .border(0.5.dp, if (focused) Color(0xFF0B0B0F).copy(alpha = 0.4f) else Color.White.copy(alpha = 0.45f), CircleShape)
+                    .border(HairlineWidth, if (focused) Color(0xFF0B0B0F).copy(alpha = 0.4f) else Color.White.copy(alpha = 0.45f), CircleShape)
             )
         }
         Text(
@@ -731,7 +822,7 @@ fun TvSegmentedChipButton(
             style = TextStyle(
                 fontFamily = AppFontFamily,
                 fontWeight = if (focused || isSelected) FontWeight.Medium else FontWeight.Normal,
-                fontSize = 13.5.sp,
+                fontSize = 16.sp,
                 fontFeatureSettings = "tnum",
                 color = fg
             ),
@@ -754,22 +845,24 @@ fun TvSettingsPhoneBannerCard(
     val shape = RoundedCornerShape(14.dp)
     val bg = if (focused) Color.White else Color.White.copy(alpha = 0.055f)
     val fg = if (focused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.94f)
-    val subFg = if (focused) Color(0xFF0B0B0F).copy(alpha = 0.68f) else Color.White.copy(alpha = 0.58f)
+    val subFg = if (focused) Color(0xFF0B0B0F).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.64f)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 64.dp)
             .clip(shape)
             .background(bg, shape)
-            .border(0.5.dp, Color.White.copy(alpha = if (focused) 1f else 0.12f), shape)
+            .border(HairlineWidth, Color.White.copy(alpha = if (focused) 1f else 0.12f), shape)
+            .trackTvSettingsDetailFocus("banner:$title")
             .focusProperties {
                 if (masterFocus != null) left = masterFocus
                 right = FocusRequester.Cancel
             }
             .tvClickable(
                 shape = shape,
-                focusedScale = 1.01f,
-                pressScale = 0.985f,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 unfocusedBorderWidth = 0.dp,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderWidth = 0.dp,
@@ -783,26 +876,26 @@ fun TvSettingsPhoneBannerCard(
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(44.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (focused) Color(0xFF0B0B0F).copy(alpha = 0.10f) else Color.White.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(imageVector = Icons.Outlined.QrCode2, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+            Icon(imageVector = LucideIcons.QrCode, contentDescription = null, tint = fg, modifier = Modifier.size(22.dp))
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(text = title, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(text = subtitle, style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.sp, lineHeight = 18.sp, color = subFg), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(text = title, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(text = subtitle, style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = subFg), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
+                .clip(CircleShape)
                 .background(if (focused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.12f))
-                .padding(horizontal = 12.dp, vertical = 7.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             Text(
                 text = buttonText,
-                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = Color.White),
+                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Color.White),
                 maxLines = 1
             )
         }
@@ -820,10 +913,10 @@ fun TvSettingsTextInputDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val isAmoled = LocalAmoledMode.current
-    val moodColor = rememberHeroMoodGlassColor(label = "tvTextInputMood")
     val keyboard = LocalSoftwareKeyboardController.current
     val inputFocus = remember { FocusRequester() }
+    val cancelFocus = remember { FocusRequester() }
+    val confirmFocus = remember { FocusRequester() }
     var text by remember { mutableStateOf(initialValue) }
 
     LaunchedEffect(Unit) {
@@ -838,60 +931,56 @@ fun TvSettingsTextInputDialog(
         onDispose { com.euthopiar.tv.ecosystem.TvEcosystemBridge.unregisterInputTarget(token) }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true)) {
-        ApplyDialogWindowBlur()
-        CompositionLocalProvider(LocalTvContentFocusMemory provides null) {
+    TvModalGlassContainer(
+        onDismissRequest = onDismiss,
+        maxWidth = 580.dp,
+        contentPadding = PaddingValues(26.dp),
+        initialFocusRequester = inputFocus,
+        modifier = Modifier.widthIn(min = 480.dp, max = 580.dp)
+    ) { dismiss ->
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(text = title, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, color = Color.White))
+            Text(text = subtitle, style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.72f)))
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .onPreviewKeyEvent { ev ->
-                        if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
-                            onDismiss(); true
-                        } else false
-                    }
-                    .focusGroup(),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .border(HairlineWidth, Color.White.copy(alpha = 0.24f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(min = 480.dp, max = 580.dp)
-                        .heroMoodGlassSurface(shape = RoundedCornerShape(24.dp), moodColor = moodColor, isAmoled = isAmoled, solidAlpha = 0.94f, useWindowBlurTranslucentFill = true)
-                        .padding(26.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Text(text = title, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 20.sp, color = Color.White))
-                    Text(text = subtitle, style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.5.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.64f)))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(0.75.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                    ) {
-                        if (text.isEmpty()) {
-                            Text(text = placeholder, style = TextStyle(fontFamily = AppFontFamily, fontSize = 15.sp, color = Color.White.copy(alpha = 0.40f)))
-                        }
-                        BasicTextField(
-                            value = text,
-                            onValueChange = { text = it },
-                            singleLine = true,
-                            cursorBrush = SolidColor(Color.White),
-                            visualTransformation = if (isSecret) PasswordVisualTransformation() else VisualTransformation.None,
-                            textStyle = TextStyle(fontFamily = AppFontFamily, fontSize = 15.sp, color = Color.White),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { keyboard?.hide(); onConfirm(text.trim()) }),
-                            modifier = Modifier.fillMaxWidth().focusRequester(inputFocus)
-                        )
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TvDialogPillButton(text = "Cancel", isPrimary = false, onClick = onDismiss)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        TvDialogPillButton(text = confirmText, isPrimary = true, onClick = { keyboard?.hide(); onConfirm(text.trim()) })
-                    }
+                if (text.isEmpty()) {
+                    Text(text = placeholder, style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.44f)))
                 }
+                BasicTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    cursorBrush = SolidColor(Color.White),
+                    visualTransformation = if (isSecret) PasswordVisualTransformation() else VisualTransformation.None,
+                    textStyle = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { keyboard?.hide(); onConfirm(text.trim()) }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(inputFocus)
+                        .focusProperties { down = confirmFocus }
+                )
             }
+            TvModalButtonRow(
+                confirmText = confirmText,
+                onConfirm = { keyboard?.hide(); onConfirm(text.trim()) },
+                dismissText = "Cancel",
+                onDismiss = { keyboard?.hide(); dismiss() },
+                cancelFocusRequester = cancelFocus,
+                confirmFocusRequester = confirmFocus,
+                upFocusTarget = inputFocus,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

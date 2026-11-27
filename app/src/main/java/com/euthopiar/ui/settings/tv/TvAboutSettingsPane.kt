@@ -33,6 +33,7 @@ import com.euthopiar.R
 import com.euthopiar.data.update.AppUpdateConfig
 import com.euthopiar.tv.companion.TvStandaloneQrDialog
 import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.HairlineWidth
 
 private enum class TvAboutSubView { NONE, LICENSES, PRIVACY }
 
@@ -89,37 +90,37 @@ fun TvAboutSettingsPane(
             TvSettingsSectionHeader("Community & Trust")
             TvSettingsActionRow(
                 title = "Support Euthopiar",
-                subtitle = "Scan a QR code on your phone to buy a coffee and keep Euthopiar free & open source",
+                subtitle = "Keep Euthopiar free and open source",
                 valueText = "QR Code",
                 onClick = { showSupportQr = true }
             )
             TvSettingsActionRow(
                 title = "Application updates",
-                subtitle = "Check for newer Euthopiar TV builds and view release notes",
+                subtitle = "Check for updates and release notes",
                 onClick = onOpenUpdates
             )
             TvSettingsActionRow(
                 title = "GitHub repository (TheARCreactorGUY/EuthopiarTV)",
-                subtitle = "Scan QR to view Euthopiar TV source code, issues, and releases",
+                subtitle = "Browse source code and issues",
                 valueText = "QR Code",
                 onClick = { showGithubQr = true }
             )
             TvSettingsActionRow(
                 title = "Open-source licenses",
-                subtitle = "ExoPlayer, Jetpack Compose, Coil, Haze, Material3, ZXing",
+                subtitle = "Apache 2.0 & MIT libraries",
                 onClick = { activeSubView = TvAboutSubView.LICENSES }
             )
             TvSettingsActionRow(
                 title = "Privacy architecture",
-                subtitle = "Zero telemetry, on-device storage, direct HTTPS connections",
+                subtitle = "Zero telemetry and local storage",
                 showDivider = false,
                 onClick = { activeSubView = TvAboutSubView.PRIVACY }
             )
 
             TvSettingsSectionHeader("Engine & Build Stack")
-            TvAboutStaticRow("Media engine", "Media3 ExoPlayer v1.5 with GPU hardware surface tunneling", "Media3", showDivider = true)
-            TvAboutStaticRow("UI framework", "Jetpack Compose with 10-foot D-pad focus & frosted glass", "Compose", showDivider = true)
-            TvAboutStaticRow("Target edition", "Dedicated Android TV Leanback 10-foot cinema build", "Android TV", showDivider = false)
+            TvAboutStaticRow("Media engine", "Media3 ExoPlayer v1.5", "Media3", showDivider = true)
+            TvAboutStaticRow("UI framework", "Jetpack Compose for TV", "Compose", showDivider = true)
+            TvAboutStaticRow("Target edition", "Android TV Leanback", "Android TV", showDivider = false)
         }
     }
 
@@ -158,11 +159,11 @@ private fun TvAboutInlineDocView(
         )
         entries.forEachIndexed { idx, (head, desc) ->
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(text = head, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 15.5.sp, color = Color.White))
-                Text(text = desc, style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.5.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.62f)))
+                Text(text = head, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = Color.White))
+                Text(text = desc, style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.62f)))
             }
             if (idx < entries.lastIndex) {
-                HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 8.dp))
+                HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 8.dp))
             }
         }
     }
@@ -176,7 +177,7 @@ private fun TvAboutBrandHeroCard(versionLabel: String) {
             .fillMaxWidth()
             .clip(shape)
             .background(Color.White.copy(alpha = 0.05f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.10f), shape)
+            .border(HairlineWidth, Color.White.copy(alpha = 0.10f), shape)
             .padding(18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -192,11 +193,11 @@ private fun TvAboutBrandHeroCard(versionLabel: String) {
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(text = "Euthopiar", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 20.sp, color = Color.White))
-            Text(text = "10-foot cinema streaming experience", style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.5.sp, color = Color.White.copy(alpha = 0.58f)))
+            Text(text = "10-foot cinema streaming", style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.58f)))
         }
         Text(
             text = versionLabel,
-            style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Normal, fontSize = 13.sp, fontFeatureSettings = "tnum", color = Color.White.copy(alpha = 0.68f))
+            style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Normal, fontSize = 14.sp, fontFeatureSettings = "tnum", color = Color.White.copy(alpha = 0.68f))
         )
     }
 }
@@ -210,16 +211,16 @@ private fun TvAboutStaticRow(title: String, subtitle: String, badge: String, sho
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(text = title, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = Color.White.copy(alpha = 0.92f)))
-                Text(text = subtitle, style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.sp, lineHeight = 18.sp, color = Color.White.copy(alpha = 0.54f)))
+                Text(text = title, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = Color.White.copy(alpha = 0.92f)))
+                Text(text = subtitle, style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.54f)))
             }
             Text(
                 text = badge,
-                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = Color.White.copy(alpha = 0.68f))
+                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, fontFeatureSettings = "tnum", color = Color.White.copy(alpha = 0.68f))
             )
         }
         if (showDivider) {
-            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
         }
     }
 }

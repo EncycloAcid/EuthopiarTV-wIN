@@ -13,13 +13,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import coil3.request.crossfade
+import coil3.size.Size
 import com.euthopiar.ui.theme.*
 
 /**
  * Standard Velvet AsyncImage component ensuring:
  * 1. SurfaceLow placeholder background
- * 2. Crossfade 220ms
+ * 2. Network-only crossfade via the application ImageLoader
  * 3. Graceful fallback displaying title initial when image fails or is absent
  */
 @Composable
@@ -29,7 +29,8 @@ fun AppAsyncImage(
     modifier: Modifier = Modifier,
     titleForFallback: String? = null,
     contentScale: ContentScale = ContentScale.Crop,
-    alignment: Alignment = Alignment.Center
+    alignment: Alignment = Alignment.Center,
+    targetSize: Size? = null
 ) {
     val context = LocalContext.current
     val isBlankModel = model == null || (model is String && model.isBlank())
@@ -49,13 +50,17 @@ fun AppAsyncImage(
         contentAlignment = Alignment.Center
     ) {
         if (!isError && !isBlankModel) {
-            val imageRequest = remember(model, retryCount, context) {
+            val imageRequest = remember(model, retryCount, context, targetSize) {
                 if (model is ImageRequest) {
                     model
                 } else {
                     ImageRequest.Builder(context)
                         .data(model)
-                        .crossfade(220)
+                        .apply {
+                            if (targetSize != null) {
+                                size(targetSize)
+                            }
+                        }
                         .build()
                 }
             }

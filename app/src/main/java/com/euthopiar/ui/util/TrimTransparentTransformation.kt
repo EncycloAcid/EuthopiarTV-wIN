@@ -17,13 +17,19 @@ class TrimTransparentTransformation : Transformation() {
     override val cacheKey: String = "TrimTransparentTransformation"
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
+        if (input.isRecycled) return input
+
         val width = input.width
         val height = input.height
 
         if (width <= 0 || height <= 0) return input
 
-        val softwareBitmap = if (input.config == Bitmap.Config.HARDWARE) {
-            input.copy(Bitmap.Config.ARGB_8888, false) ?: return input
+        val softwareBitmap = if (input.config != Bitmap.Config.ARGB_8888) {
+            try {
+                input.copy(Bitmap.Config.ARGB_8888, false)
+            } catch (_: Exception) {
+                null
+            } ?: return input
         } else {
             input
         }

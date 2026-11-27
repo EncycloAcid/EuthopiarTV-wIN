@@ -53,6 +53,7 @@ class TvEcosystemCompanionManager private constructor(private val appContext: Co
     @Volatile private var cachedTvName: String = ""
 
     private val nsdAdvertiser = TvNsdAdvertiser(appContext)
+    private val pairRateLimiter = TvMobileCompanionServer.PairRateLimiter()
     private var server: TvMobileCompanionServer? = null
     private var statusTickerJob: Job? = null
     private var wsCollectJob: Job? = null
@@ -165,7 +166,9 @@ class TvEcosystemCompanionManager private constructor(private val appContext: Co
                 return
             }
             val srv = TvMobileCompanionServer(
-                validatePinAndIssueToken = ::handlePairAttempt,
+                validatePinAndIssueToken = { pin, deviceName ->
+                    handlePairAttempt(pin, deviceName, "unknown")
+                },
                 authenticateBearerToken = ::authenticateToken,
                 onHandoff = { payload, deviceName ->
                     TvEcosystemBridge.emitHandoff(payload, deviceName)
@@ -186,7 +189,9 @@ class TvEcosystemCompanionManager private constructor(private val appContext: Co
                     }
                     res
                 },
-                currentStatusProvider = { TvEcosystemBridge.liveStatus.value }
+                currentStatusProvider = { TvEcosystemBridge.liveStatus.value },
+                validatePinWithAddress = ::handlePairAttempt,
+                pairRateLimiter = pairRateLimiter
             )
             val startRes = srv.start(TV_COMPANION_DEFAULT_PORT)
             if (startRes.isFailure) {
@@ -264,7 +269,8 @@ class TvEcosystemCompanionManager private constructor(private val appContext: Co
 
     private suspend fun handlePairAttempt(
         providedPin: String,
-        deviceName: String
+        deviceName: String,
+        remoteAddress: String
     ): TvMobileCompanionServer.PairResult {
         val normalizedProvided = providedPin.filter { it.isDigit() }
         val expected = synchronized(pinLock) { activePin }
@@ -274,7 +280,18 @@ class TvEcosystemCompanionManager private constructor(private val appContext: Co
             return TvMobileCompanionServer.PairResult.Rejected("Invalid pairing PIN")
         }
 
-        val cleanName = deviceName.trim().ifBlank { "Euthopiar Mobile" }.take(48)
+        val cleanName = deviceName
+            .filterNot { it.isISOControl() }
+            .trim()
+            .ifBlank { "Euthopiar Mobile" }
+            .take(48)
+        val approved = TvEcosystemBridge.requestPairApproval(
+            deviceName = cleanName,
+            remoteAddress = remoteAddress
+        )
+        if (!approved) {
+            return TvMobileCompanionServer.PairResult.Rejected("Pairing declined on TV")
+        }
         val token = generateHexToken(32)
         val newDevice = PairedPhoneDevice(
             id = UUID.randomUUID().toString(),

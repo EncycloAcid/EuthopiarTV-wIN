@@ -7,20 +7,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.theme.AppTypography
 import com.euthopiar.ui.theme.Dimens
 import com.euthopiar.ui.theme.TextPrimary
@@ -36,7 +35,7 @@ fun EmptyState(
     title: String,
     message: String,
     modifier: Modifier = Modifier,
-    icon: ImageVector = Icons.Outlined.Search,
+    icon: ImageVector = LucideIcons.Search,
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null
 ) {
@@ -70,7 +69,7 @@ fun EmptyState(
 
         Text(
             text = message,
-            style = if (isTv) AppTypography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp) else AppTypography.bodyMedium,
+            style = if (isTv) AppTypography.bodyMedium.copy(fontSize = 16.sp, lineHeight = 24.sp) else AppTypography.bodyMedium,
             color = TextSecondary,
             textAlign = TextAlign.Center
         )

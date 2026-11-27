@@ -497,7 +497,7 @@ fun Modifier.playerPressable(
  * Resolves the quality icon drawable and concise badge label (e.g. 4K, 1080p, Auto).
  */
 fun resolveQualityIconAndLabel(quality: VideoQualityOption?): Pair<Int, String> {
-    if (quality == null || quality.isAuto || quality.id == "auto") {
+    if (quality == null || ((quality.isAuto || quality.id == "auto") && (quality.height == null || quality.height <= 0))) {
         return R.drawable.ic_quality_all to "Auto"
     }
     val h = quality.height
@@ -529,7 +529,7 @@ fun resolveQualityIconAndLabel(quality: VideoQualityOption?): Pair<Int, String> 
  * Resolves the quality icon drawable and rich human-readable title (e.g. "4K Ultra HD", "1080p Full HD").
  */
 fun resolveQualityFullTitle(quality: VideoQualityOption?): Pair<Int, String> {
-    if (quality == null || quality.isAuto || quality.id == "auto") {
+    if (quality == null || ((quality.isAuto || quality.id == "auto") && (quality.height == null || quality.height <= 0))) {
         return R.drawable.ic_quality_all to "Auto (Adaptive)"
     }
     val h = quality.height
@@ -568,7 +568,7 @@ fun resolvePlaybackResolutionLabel(
     selectedServer: ServerSourceOption?
 ): String {
     val base = when {
-        selectedQuality != null && !selectedQuality.isAuto && selectedQuality.id != "auto" -> {
+        selectedQuality != null && (!selectedQuality.isAuto && selectedQuality.id != "auto" || (selectedQuality.height ?: 0) > 0) -> {
             resolveQualityFullTitle(selectedQuality).second
         }
         !mediaFormatInfo?.resolutionBadge.isNullOrBlank() -> {

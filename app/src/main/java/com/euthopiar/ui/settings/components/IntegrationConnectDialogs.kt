@@ -92,7 +92,7 @@ import com.euthopiar.R
 import com.euthopiar.core.sync.simkl.SimklClient
 import com.euthopiar.core.sync.trakt.TraktClient
 import com.euthopiar.data.preferences.PreferencesRepository
-import com.euthopiar.ui.settings.plugins.pluginsPressable
+import com.euthopiar.ui.theme.pressable
 import com.euthopiar.ui.theme.AppFontFamily
 import com.euthopiar.ui.theme.EuthopiarGlassTokens
 import com.euthopiar.ui.theme.LocalAmoledMode
@@ -461,7 +461,7 @@ private fun OAuthTrackerConnectDialog(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .pluginsPressable(
+                            .pressable(
                                 enabled = !isValidating,
                                 scaleDown = 0.94f,
                                 onClick = onDismiss
@@ -498,7 +498,7 @@ private fun OAuthTrackerConnectDialog(
                         .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(EuthopiarGlassTokens.RadiusPill))
                         .background(Color.White)
-                        .pluginsPressable(
+                        .pressable(
                             enabled = !isValidating,
                             scaleDown = 0.97f,
                             pressedAlpha = 0.90f,
@@ -621,7 +621,7 @@ private fun OAuthTrackerConnectDialog(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .pluginsPressable(
+                                .pressable(
                                     scaleDown = 0.94f,
                                     onClick = {
                                         tokenInput = ""
@@ -651,7 +651,7 @@ private fun OAuthTrackerConnectDialog(
                                 color = Color.White.copy(alpha = 0.14f),
                                 shape = RoundedCornerShape(10.dp)
                             )
-                            .pluginsPressable(
+                            .pressable(
                                 enabled = !isValidating,
                                 scaleDown = 0.96f,
                                 onClick = {
@@ -757,7 +757,7 @@ private fun OAuthTrackerConnectDialog(
                                 color = EuthopiarGlassTokens.HairlineBorder,
                                 shape = RoundedCornerShape(EuthopiarGlassTokens.RadiusPill)
                             )
-                            .pluginsPressable(
+                            .pressable(
                                 enabled = !isValidating,
                                 scaleDown = 0.97f,
                                 role = Role.Button,
@@ -785,7 +785,7 @@ private fun OAuthTrackerConnectDialog(
                                     Color.White.copy(alpha = 0.14f)
                                 }
                             )
-                            .pluginsPressable(
+                            .pressable(
                                 enabled = canSubmit,
                                 scaleDown = 0.97f,
                                 pressedAlpha = 0.90f,

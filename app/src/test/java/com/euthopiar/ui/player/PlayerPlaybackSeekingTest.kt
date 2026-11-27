@@ -191,15 +191,6 @@ class PlayerPlaybackSeekingTest {
     }
 
     @Test
-    fun testPipControllerIsInPipModeHelper() {
-        PipController.setInPipMode(true)
-        assertTrue("PipController.isInPipMode() should return true", PipController.isInPipMode())
-
-        PipController.setInPipMode(false)
-        assertFalse("PipController.isInPipMode() should return false", PipController.isInPipMode())
-    }
-
-    @Test
     fun testVideoQualityOptionProperties() {
         val autoOption = VideoQualityOption(id = "auto", label = "Auto (Adaptive)", isAuto = true)
         assertTrue(autoOption.isAuto)

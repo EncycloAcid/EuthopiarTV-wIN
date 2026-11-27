@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -370,12 +371,21 @@ object PluginRuntime {
                     // 4. Resolution parsing & fallback
                     val explicitQuality = obj.string("quality") ?: obj.string("resolution") ?: obj.string("res")
                     val combinedText = "$cleanTitle ${rawName.orEmpty()} $descStr ${explicitQuality.orEmpty()} $finalUrl"
+                    val strippedForQuality = combinedText.replace(
+                        Regex("""(?i)\b(?:4khdhub|ds4k|4k\s*remaster(?:ed)?|hdr10\+?|hdr|hdrip|hdts|hdtv|hdtc|hdcam)\b"""),
+                        " "
+                    )
                     val inferredQuality = when {
-                        Regex("""(?i)\b(4k|2160p?)\b""").containsMatchIn(combinedText) -> "4K"
-                        Regex("""(?i)\b(1440p?|2k)\b""").containsMatchIn(combinedText) -> "1440p"
-                        Regex("""(?i)\b(1080p?|fhd)\b""").containsMatchIn(combinedText) -> "1080p"
-                        Regex("""(?i)\b(720p?|hd)\b""").containsMatchIn(combinedText) -> "720p"
-                        Regex("""(?i)\b(480p?|sd)\b""").containsMatchIn(combinedText) -> "480p"
+                        Regex("""(?i)\b2160p?\b""").containsMatchIn(combinedText) -> "4K"
+                        Regex("""(?i)\b1440p?\b""").containsMatchIn(combinedText) -> "1440p"
+                        Regex("""(?i)\b1080p?\b""").containsMatchIn(combinedText) -> "1080p"
+                        Regex("""(?i)\b720p?\b""").containsMatchIn(combinedText) -> "720p"
+                        Regex("""(?i)\b(480p?|576p?|360p?)\b""").containsMatchIn(combinedText) -> "480p"
+                        Regex("""(?i)\b(4k|uhd)\b""").containsMatchIn(strippedForQuality) -> "4K"
+                        Regex("""(?i)\b2k\b""").containsMatchIn(strippedForQuality) -> "1440p"
+                        Regex("""(?i)\bfhd\b""").containsMatchIn(strippedForQuality) -> "1080p"
+                        Regex("""(?i)\bhd\b""").containsMatchIn(strippedForQuality) -> "720p"
+                        Regex("""(?i)\bsd\b""").containsMatchIn(strippedForQuality) -> "480p"
                         else -> null
                     }
                     val finalQuality = explicitQuality?.takeIf { it.isNotBlank() && !it.equals("Auto", ignoreCase = true) }
@@ -391,6 +401,20 @@ object PluginRuntime {
                     val type = obj.string("type")
                     val format = obj.string("format") ?: obj.string("container") ?: obj.string("mimeType")
                     val manifestContent = obj.string("manifestContent") ?: obj.string("manifest")
+
+                    // Structured v3.1.0 optional metadata
+                    val cleanDescription = rawDesc?.trim()?.takeIf { it.isNotBlank() }
+                    val cleanServer = (obj.string("server") ?: obj.string("serverName"))?.trim()?.takeIf { it.isNotBlank() }
+                    val cleanSubServer = (obj.string("subServer") ?: obj.string("sub_server") ?: obj.string("subserver"))?.trim()?.takeIf { it.isNotBlank() }
+                    val cleanStreamType = (obj.string("streamType") ?: obj.string("stream_type"))?.trim()?.takeIf { it.isNotBlank() }
+                    val cleanIsAdaptive = obj.boolean("isAdaptive") ?: obj.boolean("is_adaptive") ?: obj.boolean("adaptive")
+                    val cleanHdrType = (obj.string("hdrType") ?: obj.string("hdr_type") ?: obj.string("hdr"))?.trim()?.takeIf { it.isNotBlank() }
+                    val cleanCodec = (obj.string("codec") ?: obj.string("videoCodec") ?: obj.string("video_codec"))?.trim()?.takeIf { it.isNotBlank() }
+                    val cleanAudioFormat = (obj.string("audioFormat") ?: obj.string("audio_format") ?: obj.string("audio"))?.trim()?.takeIf { it.isNotBlank() }
+                    val cleanSourceType = (obj.string("sourceType") ?: obj.string("source_type") ?: obj.string("releaseType"))?.trim()?.takeIf { it.isNotBlank() }
+                    val cleanTags = (obj["tags"] as? JsonArray)?.mapNotNull { tElem ->
+                        (tElem as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+                    }?.distinct()?.takeIf { it.isNotEmpty() }
 
                     // Trackers extraction from trackers and sources arrays
                     val extractedTrackers = mutableListOf<String>()
@@ -474,7 +498,17 @@ object PluginRuntime {
                         trackers = if (extractedTrackers.isNotEmpty()) extractedTrackers.distinct() else null,
                         drm = drmConfig,
                         manifestContent = manifestContent?.trim(),
-                        rawTitle = explicitRawTitle?.trim()
+                        rawTitle = explicitRawTitle?.trim(),
+                        description = cleanDescription,
+                        server = cleanServer,
+                        subServer = cleanSubServer,
+                        streamType = cleanStreamType,
+                        isAdaptive = cleanIsAdaptive,
+                        hdrType = cleanHdrType,
+                        codec = cleanCodec,
+                        audioFormat = cleanAudioFormat,
+                        sourceType = cleanSourceType,
+                        tags = cleanTags
                     )
                 } catch (e: Exception) {
                     android.util.Log.w("PluginRuntime", "Skipping malformed stream item from $scraperId: ${e.message}")
@@ -487,8 +521,18 @@ object PluginRuntime {
         }
     }
 
-    private fun JsonObject.string(name: String): String? =
-        this[name]?.jsonPrimitive?.contentOrNull
+    private fun JsonObject.string(name: String): String? {
+        val primitive = this[name] as? JsonPrimitive ?: return null
+        if (primitive is JsonNull) return null
+        if (!primitive.isString && primitive.content.equals("null", ignoreCase = true)) return null
+        return primitive.contentOrNull
+    }
+
+    private fun JsonObject.boolean(name: String): Boolean? {
+        val primitive = this[name] as? JsonPrimitive ?: return null
+        if (primitive is JsonNull) return null
+        return primitive.booleanOrNull ?: primitive.contentOrNull?.trim()?.toBooleanStrictOrNull()
+    }
 
     private fun parseIntegerMetric(obj: JsonObject, vararg keys: String): Int? {
         for (k in keys) {

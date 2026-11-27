@@ -152,6 +152,7 @@ fun AppSnackbar(
     val isTv = windowDimensions.isTV
     val isAmoled = LocalAmoledMode.current
     val reduceMotion = LocalReduceMotion.current
+    val isLowEndDevice = LocalLowEndDevice.current
     val heroMoodColor = LocalHeroMoodState.current.targetColor
     val navbarHazeState = LocalNavbarHazeState.current
 
@@ -162,9 +163,9 @@ fun AppSnackbar(
                 shape = ShapeM,
                 moodColor = heroMoodColor,
                 isAmoled = isAmoled,
-                hazeState = navbarHazeState,
+                hazeState = if (isLowEndDevice) null else navbarHazeState,
                 blurRadius = GlassDefaults.BlurRadius,
-                borderWidth = 0.75.dp,
+                borderWidth = HairlineWidth,
                 topLightAlpha = 0.11f,
                 catchlightAlpha = 0.36f
             )
@@ -190,8 +191,8 @@ fun AppSnackbar(
             text = snackbarData.message,
             style = if (isTv) {
                 AppTypography.bodyMedium.copy(
-                    fontSize = 15.sp,
-                    lineHeight = 21.sp,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
                     color = Color.White.copy(alpha = 0.94f)
                 )
             } else {
@@ -213,13 +214,13 @@ fun AppSnackbar(
                 )
                 Box(
                     modifier = Modifier
-                        .defaultMinSize(minWidth = 64.dp, minHeight = 40.dp)
+                        .defaultMinSize(minWidth = 64.dp, minHeight = Dimens.minTouchTarget)
                         .tvClickable(
                             shape = ShapeS,
                             role = Role.Button,
                             onClickLabel = snackbarData.actionLabel,
-                            focusedScale = 1.05f,
-                            pressScale = 0.96f,
+                            focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                            pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                             focusedBorderWidth = 0.dp,
                             focusedElevation = 0.dp,
                             onFocusChange = { actionFocused = it },
@@ -229,18 +230,19 @@ fun AppSnackbar(
                         .background(focusColors.containerColor)
                         .then(
                             if (focusColors.hairlineBorderAlpha > 0.01f) {
-                                Modifier.border(0.6.dp, focusColors.borderColor, ShapeS)
+                                Modifier.border(HairlineWidth, focusColors.borderColor, ShapeS)
                             } else {
                                 Modifier
                             }
                         )
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = snackbarData.actionLabel,
                         style = AppTypography.labelLarge.copy(
-                            fontSize = 14.5.sp,
+                            fontSize = 16.sp,
+                            lineHeight = 20.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = focusColors.contentColor
                         )
@@ -250,7 +252,7 @@ fun AppSnackbar(
                 Box(
                     modifier = Modifier
                         .clip(ShapeS)
-                        .defaultMinSize(minWidth = 56.dp, minHeight = 48.dp)
+                        .defaultMinSize(minWidth = 56.dp, minHeight = Dimens.minTouchTarget)
                         .pressable(
                             role = Role.Button,
                             onClickLabel = snackbarData.actionLabel
@@ -297,18 +299,18 @@ fun AppSnackbarHost(
     }
 
     val enterSpec = if (reduceMotion) {
-        fadeIn(androidx.compose.animation.core.snap())
+        fadeIn(snap())
     } else {
-        fadeIn(tween(Motion.DurationStandard)) + slideInVertically(
-            animationSpec = tween(Motion.DurationStandard),
+        fadeIn(tween(Motion.DurationStandard, easing = Motion.EmphasizedDecelerateEasing)) + slideInVertically(
+            animationSpec = tween(Motion.DurationStandard, easing = Motion.EmphasizedDecelerateEasing),
             initialOffsetY = { it / 2 }
         )
     }
     val exitSpec = if (reduceMotion) {
-        fadeOut(androidx.compose.animation.core.snap())
+        fadeOut(snap())
     } else {
-        fadeOut(tween(Motion.DurationStandard)) + slideOutVertically(
-            animationSpec = tween(Motion.DurationStandard),
+        fadeOut(tween(Motion.DurationHudExit, easing = Motion.EasingExit)) + slideOutVertically(
+            animationSpec = tween(Motion.DurationHudExit, easing = Motion.EasingExit),
             targetOffsetY = { it / 2 }
         )
     }

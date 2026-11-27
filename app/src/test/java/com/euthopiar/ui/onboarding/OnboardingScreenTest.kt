@@ -85,19 +85,19 @@ class OnboardingScreenTest {
         composeTestRule.onNodeWithText("Continue").performClick()
         composeTestRule.waitForIdle()
 
-        // Step 3: Customize TV Studio with live Pure Black AMOLED <-> Ambient Dark toggle & Enter Euthopiar
+        // Step 3: Customize TV Studio with live OLED Pure Black <-> Ambient Dark toggle & Enter Euthopiar
         composeTestRule.onNodeWithText("Back").assertIsNotFocused()
-        composeTestRule.onNodeWithText("AMOLED").assertIsFocused()
+        composeTestRule.onNode(hasText("OLED Pure Black") and hasClickAction()).assertIsFocused()
         composeTestRule.onNodeWithText("Make it yours.").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Pure Black").assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("OLED Pure Black").assertCountEquals(2)
 
-        composeTestRule.onNodeWithText("Dark").assertIsDisplayed().performClick()
+        composeTestRule.onNode(hasText("Ambient Dark") and hasClickAction()).assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Ambient Dark").assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Ambient Dark").assertCountEquals(2)
 
-        composeTestRule.onNodeWithText("AMOLED").assertIsDisplayed().performClick()
+        composeTestRule.onNode(hasText("OLED Pure Black") and hasClickAction()).assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Pure Black").assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("OLED Pure Black").assertCountEquals(2)
 
         composeTestRule.onNodeWithText("Balanced").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()

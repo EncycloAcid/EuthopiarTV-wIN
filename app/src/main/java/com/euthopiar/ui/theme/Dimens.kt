@@ -38,13 +38,14 @@ object Dimens {
     val tvRailOuterMarginVertical = 32.dp
     val tvRailCollapsedWidth = 80.dp
     val tvRailExpandedWidth = 228.dp
-    val tvRailClearanceStart = 128.dp
+    val tvRailClearanceStart = 142.dp
     val tvRailShowcaseStartInset = 142.dp
+    val TvOverscanPadding = 48.dp
     val tvRailLeftFeatherStart = 96.dp
     val tvRailLeftFeatherEnd = 126.dp
 
     // Hairline & Border constants
-    val HairlineWidth = 1.dp
+    val HairlineWidth = 0.75.dp
 
     // Icon size scale
     val iconS = 16.dp
@@ -55,6 +56,7 @@ object Dimens {
 
 // Top-level aliases for convenient direct access
 val HairlineWidth = Dimens.HairlineWidth
+val TvOverscanPadding = Dimens.TvOverscanPadding
 val iconS = Dimens.iconS
 val iconM = Dimens.iconM
 val iconL = Dimens.iconL

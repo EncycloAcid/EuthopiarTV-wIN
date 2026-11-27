@@ -27,11 +27,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,11 +60,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import coil3.request.crossfade
 import coil3.request.error
 import coil3.request.fallback
 import com.euthopiar.R
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.theme.LocalAmoledMode
+import com.euthopiar.ui.theme.LocalLowEndDevice
 import com.euthopiar.ui.theme.LocalReduceMotion
 import kotlin.math.roundToInt
 
@@ -270,9 +270,11 @@ fun OnboardingPosterMarquee(
         }
     }
 
+    val localLowEnd = LocalLowEndDevice.current
+
     // Low-end device detection
-    val isLowEnd = remember(context) {
-        try {
+    val isLowEnd = remember(context, localLowEnd) {
+        localLowEnd || try {
             val actManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             actManager?.isLowRamDevice == true || Build.VERSION.SDK_INT < Build.VERSION_CODES.S
         } catch (_: Exception) {
@@ -310,33 +312,46 @@ fun OnboardingPosterMarquee(
     val cycleLength1Px = itemStridePx * row1Items.size
     val cycleLength2Px = itemStridePx * row2Items.size
 
-    val infiniteTransition = rememberInfiniteTransition(label = "posterDriftTransition")
+    val factorRow1State: State<Float>?
+    val factorRow2State: State<Float>?
+    if (!reduceMotion) {
+        if (shouldAnimate) {
+            val infiniteTransition = rememberInfiniteTransition(label = "posterDriftTransition")
 
-    // Row 1: 24 second cycle
-    val factorRow1 by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 24000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "driftRow1",
-    )
+            // Row 1: 24 second cycle
+            factorRow1State = infiniteTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 24000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "driftRow1",
+            )
 
-    // Row 2: 28 second cycle with 0.35f initial phase offset
-    val factorRow2 by infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 28000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "driftRow2",
-    )
+            // Row 2: 28 second cycle with 0.35f initial phase offset
+            factorRow2State = infiniteTransition.animateFloat(
+                initialValue = 0.35f,
+                targetValue = 1.35f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 28000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "driftRow2",
+            )
+        } else {
+            factorRow1State = null
+            factorRow2State = null
+        }
+    } else {
+        factorRow1State = null
+        factorRow2State = null
+    }
 
     // Repeated 3 times for seamless wrapping
     val topItems = remember(row1Items) { row1Items + row1Items + row1Items }
     val bottomItems = remember(row2Items) { row2Items + row2Items + row2Items }
+    val staticBottomItems = remember(row2Items) { row2Items + row2Items }
 
     val pageBgColor = if (isAmoled) OnboardingTokens.AmoledBackground else OnboardingTokens.DarkBackground
 
@@ -376,7 +391,7 @@ fun OnboardingPosterMarquee(
             verticalArrangement = Arrangement.spacedBy(rowGap),
         ) {
             // ROW 1: moves left (or right in RTL)
-            val effectiveFactor1 = if (shouldAnimate) (factorRow1 % 1f) else 0f
+            val effectiveFactor1 = if (shouldAnimate && factorRow1State != null) (factorRow1State.value % 1f) else 0f
             val rawOffset1 = -(effectiveFactor1 * cycleLength1Px)
             val finalOffset1 = if (isRtl) -rawOffset1 - cycleLength1Px else rawOffset1
 
@@ -401,9 +416,13 @@ fun OnboardingPosterMarquee(
             }
 
             // ROW 2: shifted by 48 dp, moves right (or left in RTL)
-            val effectiveFactor2 = if (shouldAnimate) (factorRow2 % 1f) else 0f
+            val effectiveFactor2 = if (shouldAnimate && factorRow2State != null) (factorRow2State.value % 1f) else 0.35f
             val shiftPx = with(density) { row2Shift.toPx() }
-            val rawOffset2 = -cycleLength2Px - shiftPx + (effectiveFactor2 * cycleLength2Px)
+            val rawOffset2 = if (shouldAnimate) {
+                -cycleLength2Px - shiftPx + (effectiveFactor2 * cycleLength2Px)
+            } else {
+                -(effectiveFactor2 * cycleLength2Px) - shiftPx
+            }
             val finalOffset2 = if (isRtl) -rawOffset2 - cycleLength2Px else rawOffset2
 
             Row(
@@ -414,7 +433,7 @@ fun OnboardingPosterMarquee(
                     },
                 horizontalArrangement = Arrangement.spacedBy(tileGap),
             ) {
-                val renderItems = if (!shouldAnimate) row2Items else bottomItems
+                val renderItems = if (!shouldAnimate) staticBottomItems else bottomItems
                 renderItems.forEachIndexed { index, item ->
                     androidx.compose.runtime.key(index) {
                         OnboardingPosterTile(
@@ -474,7 +493,6 @@ private fun OnboardingPosterTile(
             ImageRequest.Builder(context)
                 .data(url)
                 .size(widthPx, heightPx)
-                .crossfade(260)
                 .build()
         }
     }
@@ -494,7 +512,7 @@ private fun OnboardingPosterTile(
         // Quiet monochrome glass placeholder + outline film icon while loading or offline
         if (!isLoaded || imageRequest == null) {
             Icon(
-                imageVector = Icons.Outlined.Movie,
+                imageVector = LucideIcons.Movie,
                 contentDescription = null,
                 tint = Color.White.copy(alpha = 0.28f),
                 modifier = Modifier.size(28.dp),
@@ -521,6 +539,7 @@ private fun rememberPosterDriftAllowed(isActive: Boolean): Boolean {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val reduceMotion = LocalReduceMotion.current
+    val localLowEnd = LocalLowEndDevice.current
 
     var isAppInForeground by remember { mutableStateOf(true) }
     DisposableEffect(lifecycleOwner) {
@@ -541,8 +560,8 @@ private fun rememberPosterDriftAllowed(isActive: Boolean): Boolean {
         }
     }
 
-    val isLowEnd = remember(context) {
-        try {
+    val isLowEnd = remember(context, localLowEnd) {
+        localLowEnd || try {
             val actManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             actManager?.isLowRamDevice == true
         } catch (_: Exception) {

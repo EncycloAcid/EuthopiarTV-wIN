@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -23,11 +24,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.euthopiar.ui.theme.GlassDefaults
 import com.euthopiar.ui.theme.LocalAmoledMode
+import com.euthopiar.ui.theme.LocalLowEndDevice
 import com.euthopiar.ui.theme.LocalReduceMotion
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
@@ -106,54 +109,71 @@ fun Modifier.onboardingBackground(isAmoled: Boolean = LocalAmoledMode.current): 
 
     return this
         .background(baseColor)
-        .drawBehind {
-            if (!isAmoled) {
-                val maxDim = maxOf(size.width, size.height)
+        .drawWithCache {
+            if (isAmoled) {
+                onDrawBehind { }
+            } else {
+                val maxDim = maxOf(size.width, size.height).coerceAtLeast(1f)
+                val indigoBaseX = size.width * 0.90f
+                val indigoBaseY = size.height * 0.15f
+                val roseBaseX = size.width * 0.10f
+                val roseBaseY = size.height * 0.80f
+                val tealBaseX = size.width * 0.20f
+                val tealBaseY = size.height * 0.40f
 
-                // 1. Soft Muted Indigo Haze Blob near Upper-Right (24% opacity)
-                drawRect(
-                    brush = Brush.radialGradient(
-                        0.00f to OnboardingTokens.HazeIndigo.copy(alpha = 0.25f),
-                        0.25f to OnboardingTokens.HazeIndigo.copy(alpha = 0.15f),
-                        0.55f to OnboardingTokens.HazeIndigo.copy(alpha = 0.06f),
-                        0.80f to OnboardingTokens.HazeIndigo.copy(alpha = 0.015f),
-                        1.00f to Color.Transparent,
-                        center = Offset(size.width * 0.90f + drift1, size.height * 0.15f + drift2),
-                        radius = maxDim * 1.10f,
-                    ),
+                val indigoBrush = Brush.radialGradient(
+                    0.00f to OnboardingTokens.HazeIndigo.copy(alpha = 0.25f),
+                    0.25f to OnboardingTokens.HazeIndigo.copy(alpha = 0.15f),
+                    0.55f to OnboardingTokens.HazeIndigo.copy(alpha = 0.06f),
+                    0.80f to OnboardingTokens.HazeIndigo.copy(alpha = 0.015f),
+                    1.00f to Color.Transparent,
+                    center = Offset.Zero,
+                    radius = maxDim * 1.10f,
+                )
+                val roseBrush = Brush.radialGradient(
+                    0.00f to OnboardingTokens.HazeRose.copy(alpha = 0.20f),
+                    0.28f to OnboardingTokens.HazeRose.copy(alpha = 0.12f),
+                    0.55f to OnboardingTokens.HazeRose.copy(alpha = 0.045f),
+                    0.80f to OnboardingTokens.HazeRose.copy(alpha = 0.01f),
+                    1.00f to Color.Transparent,
+                    center = Offset.Zero,
+                    radius = maxDim * 1.05f,
+                )
+                val tealBrush = Brush.radialGradient(
+                    0.00f to OnboardingTokens.HazeTeal.copy(alpha = 0.18f),
+                    0.30f to OnboardingTokens.HazeTeal.copy(alpha = 0.09f),
+                    0.60f to OnboardingTokens.HazeTeal.copy(alpha = 0.035f),
+                    1.00f to Color.Transparent,
+                    center = Offset.Zero,
+                    radius = maxDim * 0.90f,
                 )
 
-                // 2. Soft Muted Rose Haze Blob near Lower-Left (20% opacity)
-                drawRect(
-                    brush = Brush.radialGradient(
-                        0.00f to OnboardingTokens.HazeRose.copy(alpha = 0.20f),
-                        0.28f to OnboardingTokens.HazeRose.copy(alpha = 0.12f),
-                        0.55f to OnboardingTokens.HazeRose.copy(alpha = 0.045f),
-                        0.80f to OnboardingTokens.HazeRose.copy(alpha = 0.01f),
-                        1.00f to Color.Transparent,
-                        center = Offset(size.width * 0.10f + drift2, size.height * 0.80f + drift1),
-                        radius = maxDim * 1.05f,
-                    ),
-                )
+                onDrawBehind {
+                    val ix = indigoBaseX + drift1
+                    val iy = indigoBaseY + drift2
+                    translate(left = ix, top = iy) {
+                        drawRect(brush = indigoBrush, topLeft = Offset(-ix, -iy), size = size)
+                    }
 
-                // 3. Subtle Muted Teal Haze Blob near Center-Left (18% opacity)
-                drawRect(
-                    brush = Brush.radialGradient(
-                        0.00f to OnboardingTokens.HazeTeal.copy(alpha = 0.18f),
-                        0.30f to OnboardingTokens.HazeTeal.copy(alpha = 0.09f),
-                        0.60f to OnboardingTokens.HazeTeal.copy(alpha = 0.035f),
-                        1.00f to Color.Transparent,
-                        center = Offset(size.width * 0.20f + drift1, size.height * 0.40f - drift2),
-                        radius = maxDim * 0.90f,
-                    ),
-                )
+                    val rx = roseBaseX + drift2
+                    val ry = roseBaseY + drift1
+                    translate(left = rx, top = ry) {
+                        drawRect(brush = roseBrush, topLeft = Offset(-rx, -ry), size = size)
+                    }
+
+                    val tx = tealBaseX + drift1
+                    val ty = tealBaseY - drift2
+                    translate(left = tx, top = ty) {
+                        drawRect(brush = tealBrush, topLeft = Offset(-tx, -ty), size = size)
+                    }
+                }
             }
         }
 }
 
 /**
  * Standard frosted glass surface helper for onboarding controls.
- * - White at ~7% fill with 0.5x Haze blur sampling on API 31+
+ * - White at ~7% fill with 0.35x Haze blur sampling on API 31+ (disabled on low-end devices)
  * - Pure #000000 @ 92% alpha in AMOLED mode with crisp hairline border
  */
 fun Modifier.onboardingGlassSurface(
@@ -163,18 +183,19 @@ fun Modifier.onboardingGlassSurface(
     customFill: Color = OnboardingTokens.GlassFill,
     fallbackFill: Color = OnboardingTokens.GlassFallbackFill,
     borderAlpha: Float = 0.16f,
-): Modifier {
-    val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null && !isAmoled
+): Modifier = composed {
+    val isLowEndDevice = LocalLowEndDevice.current
+    val canBlur = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null && !isAmoled
     val resolvedFallback = if (isAmoled) Color.Black.copy(alpha = 0.92f) else fallbackFill
     val resolvedBorderAlpha = if (isAmoled) maxOf(borderAlpha, 0.22f) else borderAlpha
 
-    return this
+    this
         .clip(shape)
         .then(
             if (canBlur) {
                 Modifier.hazeEffect(state = hazeState!!) {
                     blurRadius = 18.dp
-                    inputScale = HazeInputScale.Fixed(0.5f)
+                    inputScale = HazeInputScale.Fixed(0.35f)
                     noiseFactor = GlassDefaults.NoiseFactor
                     tints = listOf(HazeTint(customFill))
                     fallbackTint = HazeTint(resolvedFallback)

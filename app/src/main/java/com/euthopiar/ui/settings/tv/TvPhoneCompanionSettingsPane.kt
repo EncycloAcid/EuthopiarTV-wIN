@@ -7,16 +7,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Phonelink
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -47,7 +42,9 @@ import com.euthopiar.tv.companion.QrCodeBitmapGenerator
 import com.euthopiar.tv.ecosystem.PairedPhoneDevice
 import com.euthopiar.tv.ecosystem.TvEcosystemCompanionManager
 import com.euthopiar.tv.ecosystem.TvEcosystemUiState
-import com.euthopiar.ui.components.tvClickable
+import com.euthopiar.ui.components.EuthopiarGlassDialog
+import com.euthopiar.ui.components.TvModalPillButton
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.theme.AppFontFamily
 import kotlinx.coroutines.launch
 
@@ -59,6 +56,7 @@ fun TvPhoneCompanionSettingsPane() {
     val scope = rememberCoroutineScope()
     val revokeAllFocus = remember { FocusRequester() }
     val regenPinFocus = remember { FocusRequester() }
+    var showRevokeAllDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { manager.refreshNetworkState() }
 
@@ -84,14 +82,7 @@ fun TvPhoneCompanionSettingsPane() {
             regenPinFocus = regenPinFocus,
             revokeAllFocus = revokeAllFocus,
             onRegeneratePin = { manager.regeneratePin() },
-            onRevokeAll = {
-                manager.revokeAllDevices()
-                scope.launch {
-                    withFrameNanos { }
-                    withFrameNanos { }
-                    runCatching { regenPinFocus.requestFocus() }
-                }
-            }
+            onRevokeAll = { showRevokeAllDialog = true }
         )
 
         TvSettingsSectionHeader("Paired Phones (${state.pairedDevices.size})")
@@ -109,6 +100,27 @@ fun TvPhoneCompanionSettingsPane() {
                     }
                 }
             }
+        )
+    }
+
+    if (showRevokeAllDialog) {
+        EuthopiarGlassDialog(
+            title = "Revoke All Paired Phones?",
+            message = "All paired mobile devices will be disconnected and must re-pair using a new PIN or QR scan.",
+            confirmText = "Revoke All",
+            dismissText = "Cancel",
+            isDestructive = true,
+            icon = LucideIcons.Phone,
+            onConfirm = {
+                showRevokeAllDialog = false
+                manager.revokeAllDevices()
+                scope.launch {
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    runCatching { regenPinFocus.requestFocus() }
+                }
+            },
+            onDismiss = { showRevokeAllDialog = false }
         )
     }
 }
@@ -144,11 +156,12 @@ private fun TvPhonePairingCard(
             TvCompanionStatusPill(state = state)
             TvPairingMetricBlock(label = "Pairing PIN", value = formattedPin, isLarge = true)
             TvPairingMetricBlock(label = "LAN Address", value = endpointText, isLarge = false)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 TvCompanionActionButton(
                     text = "Regenerate PIN",
                     onClick = onRegeneratePin,
                     modifier = Modifier
+                        .trackTvSettingsDetailFocus("companion:regen_pin")
                         .focusRequester(regenPinFocus)
                         .focusProperties {
                             if (masterFocus != null) left = masterFocus
@@ -165,6 +178,7 @@ private fun TvPhonePairingCard(
                         text = "Revoke Paired Devices",
                         onClick = onRevokeAll,
                         modifier = Modifier
+                            .trackTvSettingsDetailFocus("companion:revoke_all")
                             .focusRequester(revokeAllFocus)
                             .focusProperties {
                                 left = regenPinFocus
@@ -193,17 +207,17 @@ private fun TvCompanionStatusPill(state: TvEcosystemUiState) {
     }
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.08f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .border(0.5.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(dotColor))
         Text(
             text = label,
-            style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.88f)),
+            style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Color.White.copy(alpha = 0.90f)),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -220,14 +234,14 @@ private fun TvPairingMetricBlock(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = label,
-            style = TextStyle(fontFamily = AppFontFamily, fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.56f))
+            style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.62f))
         )
         Text(
             text = value,
             style = TextStyle(
                 fontFamily = AppFontFamily,
                 fontWeight = if (isLarge) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = if (isLarge) 26.sp else 16.sp,
+                fontSize = if (isLarge) 28.sp else 17.sp,
                 fontFeatureSettings = "tnum",
                 letterSpacing = if (isLarge) 1.sp else 0.sp,
                 color = Color.White
@@ -262,16 +276,16 @@ private fun TvPhonePairingQrColumn(
                 )
             } else {
                 Icon(
-                    imageVector = Icons.Outlined.Phonelink,
+                    imageVector = LucideIcons.Phone,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.40f),
+                    tint = Color.White.copy(alpha = 0.45f),
                     modifier = Modifier.size(34.dp)
                 )
             }
         }
         Text(
             text = "Scan to pair",
-            style = TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = Color.White.copy(alpha = 0.56f))
+            style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.62f))
         )
     }
 }
@@ -286,12 +300,12 @@ private fun TvPairedDevicesSection(
     if (devices.isEmpty()) {
         Text(
             text = "No phones paired yet. Open Euthopiar Mobile on the same Wi-Fi network, tap Cast to TV, and enter the PIN above.",
-            style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.5.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.54f)),
+            style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 23.sp, color = Color.White.copy(alpha = 0.60f)),
             modifier = Modifier.padding(vertical = 8.dp)
         )
         return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         devices.forEachIndexed { idx, device ->
             val isConnected = connectedNames.any { it.equals(device.deviceName, ignoreCase = true) }
             Row(
@@ -299,18 +313,20 @@ private fun TvPairedDevicesSection(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(imageVector = Icons.Outlined.Phonelink, contentDescription = null, tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(18.dp))
+                Icon(imageVector = LucideIcons.Phone, contentDescription = null, tint = Color.White.copy(alpha = 0.80f), modifier = Modifier.size(20.dp))
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(text = device.deviceName, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 14.5.sp, color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(text = if (isConnected) "Connected over WebSocket" else "Paired device", style = TextStyle(fontFamily = AppFontFamily, fontSize = 12.5.sp, color = if (isConnected) Color(0xFF4ADE80) else Color.White.copy(alpha = 0.52f)))
+                    Text(text = device.deviceName, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(text = if (isConnected) "Connected over WebSocket" else "Paired device", style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = if (isConnected) Color(0xFF4ADE80) else Color.White.copy(alpha = 0.58f)))
                 }
                 TvCompanionActionButton(
                     text = "Revoke",
                     onClick = { onRevokeDevice(device.id) },
-                    modifier = Modifier.focusProperties {
-                        if (masterFocus != null) left = masterFocus
-                        right = FocusRequester.Cancel
-                    }
+                    modifier = Modifier
+                        .trackTvSettingsDetailFocus("companion:revoke:${device.id}")
+                        .focusProperties {
+                            if (masterFocus != null) left = masterFocus
+                            right = FocusRequester.Cancel
+                        }
                 )
             }
             if (idx < devices.lastIndex) {
@@ -326,37 +342,9 @@ private fun TvCompanionActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
-    Box(
+    TvModalPillButton(
+        text = text,
+        onClick = onClick,
         modifier = modifier
-            .height(38.dp)
-            .clip(shape)
-            .background(if (focused) Color.White else Color.White.copy(alpha = 0.09f), shape)
-            .then(if (!focused) Modifier.border(0.5.dp, Color.White.copy(alpha = 0.16f), shape) else Modifier)
-            .tvClickable(
-                shape = shape,
-                focusedScale = 1.02f,
-                pressScale = 0.98f,
-                unfocusedBorderWidth = 0.dp,
-                unfocusedBorderColor = Color.Transparent,
-                focusedBorderWidth = 0.dp,
-                focusedElevation = 0.dp,
-                onFocusChange = { focused = it },
-                onClick = onClick
-            )
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            style = TextStyle(
-                fontFamily = AppFontFamily,
-                fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 13.sp,
-                color = if (focused) Color(0xFF0B0B0F) else Color.White
-            ),
-            maxLines = 1
-        )
-    }
+    )
 }

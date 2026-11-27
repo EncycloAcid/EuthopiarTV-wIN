@@ -15,11 +15,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.euthopiar.core.model.CatalogRow
 import com.euthopiar.core.model.MediaItem
+import com.euthopiar.ui.navigation.LocalTvRailFocusRequester
 import com.euthopiar.ui.theme.Background
 import com.euthopiar.ui.theme.Dimens
 import com.euthopiar.ui.theme.LocalAmoledMode
@@ -38,12 +41,16 @@ fun ContentRow(
     onItemLongClick: ((MediaItem) -> Unit)? = null,
     onSeeAllClick: (() -> Unit)? = null,
     rowFocusKey: String = "row:${row.title}",
-    lazyItemKey: String? = null
+    lazyItemKey: String? = null,
+    leftFocusRequester: FocusRequester? = null,
+    upFocusRequester: FocusRequester? = null,
+    firstCardFocusRequester: FocusRequester? = null
 ) {
     if (row.items.isEmpty()) return
 
     val windowDimensions = rememberWindowDimensions()
     val isTv = windowDimensions.isTV
+    val resolvedLeftFocusRequester = leftFocusRequester ?: LocalTvRailFocusRequester.current
     val scaleMode = LocalCardScaleMode.current
     val horizontalGap = if (isTv) {
         CardDimensions.tvShowcaseGap(scaleMode)
@@ -54,7 +61,7 @@ fun ContentRow(
     val contentPadding = if (isTv) {
         PaddingValues(
             start = Dimens.tvRailShowcaseStartInset,
-            end = windowDimensions.horizontalMargin,
+            end = maxOf(windowDimensions.horizontalMargin, Dimens.TvOverscanPadding),
             top = 18.dp,
             bottom = 18.dp
         )
@@ -65,18 +72,18 @@ fun ContentRow(
         )
     }
 
-    val rowListState = androidx.compose.runtime.remember(row.title) {
-        val (savedIndex, savedOffset) = TvRowScrollPositionStore.get(row.title)
+    val rowListState = androidx.compose.runtime.remember(rowFocusKey) {
+        val (savedIndex, savedOffset) = TvRowScrollPositionStore.get(rowFocusKey)
         androidx.compose.foundation.lazy.LazyListState(
             firstVisibleItemIndex = savedIndex,
             firstVisibleItemScrollOffset = savedOffset
         )
     }
 
-    androidx.compose.runtime.DisposableEffect(row.title, rowListState) {
+    androidx.compose.runtime.DisposableEffect(rowFocusKey, rowListState) {
         onDispose {
             TvRowScrollPositionStore.save(
-                key = row.title,
+                key = rowFocusKey,
                 index = rowListState.firstVisibleItemIndex,
                 offset = rowListState.firstVisibleItemScrollOffset,
             )
@@ -143,6 +150,15 @@ fun ContentRow(
         CompositionLocalProvider(
             LocalBringIntoViewSpec provides if (isTv) tvBringIntoViewSpec else defaultBringIntoViewSpec
         ) {
+        val itemKeys = androidx.compose.runtime.remember(row.items) {
+            val counts = HashMap<String, Int>(row.items.size)
+            row.items.map { item ->
+                val base = "${item.id}_${item.provider ?: ""}"
+                val occ = (counts[base] ?: 0) + 1
+                counts[base] = occ
+                if (occ == 1) base else "$base#$occ"
+            }
+        }
         LazyRow(
             state = rowListState,
             contentPadding = contentPadding,
@@ -155,14 +171,21 @@ fun ContentRow(
         ) {
             itemsIndexed(
                 items = row.items,
-                key = { _, item -> "${item.id}_${item.provider ?: ""}" },
+                key = { index, _ -> itemKeys[index] },
                 contentType = { _, _ -> if (isTv) "tv_horizontal_media_card" else "media_card" }
-            ) { _, item ->
+            ) { index, item ->
                 if (isTv) {
                     TvHorizontalMediaCard(
                         item = item,
                         onClick = { onItemClick(item) },
-                        onLongClick = onItemLongClick?.let { { it(item) } }
+                        onLongClick = onItemLongClick?.let { { it(item) } },
+                        leftFocusRequester = if (index == 0) resolvedLeftFocusRequester else null,
+                        upFocusRequester = upFocusRequester,
+                        modifier = if (index == 0 && firstCardFocusRequester != null) {
+                            Modifier.focusRequester(firstCardFocusRequester)
+                        } else {
+                            Modifier
+                        }
                     )
                 } else {
                     MediaCard(

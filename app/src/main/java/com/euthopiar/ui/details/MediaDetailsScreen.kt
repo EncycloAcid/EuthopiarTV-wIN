@@ -38,7 +38,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -77,6 +76,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -84,12 +84,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import android.net.ConnectivityManager
 import android.os.PowerManager
-import androidx.compose.material.icons.Icons
 import com.euthopiar.ui.icons.LucideIcons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.VolumeMute
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -97,27 +93,12 @@ import com.euthopiar.ui.components.LocalTvContentFocusMemory
 import com.euthopiar.ui.components.TvHeroGlassPillButton
 import com.euthopiar.ui.components.rememberHeroFrostedGlassModifier
 import com.euthopiar.ui.theme.LocalHeroMoodState
+import com.euthopiar.ui.theme.LocalLowEndDevice
 import com.euthopiar.ui.theme.ShapeFull
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CheckCircleOutline
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.PlaylistAdd
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.addPathNodes
 import com.euthopiar.download.DownloadItem
 import com.euthopiar.download.DownloadRepository
 import com.euthopiar.download.DownloadState
@@ -145,6 +126,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -176,8 +158,8 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import coil3.request.crossfade
 import coil3.request.transformations
+import coil3.size.Precision
 import com.euthopiar.core.model.CastMember
 import com.euthopiar.core.model.EpisodeItem
 import com.euthopiar.core.model.MediaDetail
@@ -226,17 +208,18 @@ import com.euthopiar.ui.theme.TextTertiary
 import com.euthopiar.ui.theme.pressable
 import com.euthopiar.ui.theme.rememberWindowDimensions
 import com.euthopiar.ui.util.TrimTransparentTransformation
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
+import com.euthopiar.ui.components.TvRouteFocusMemory
 import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import com.euthopiar.ui.longpress.LocalLongPressHazeState
 import android.os.Build
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -335,8 +318,19 @@ fun MediaDetailsScreen(
     val downloadRepository = remember { DownloadRepository.getInstance(context) }
     val downloads by downloadRepository.downloads.collectAsState()
 
+    val isLowEndDevice = LocalLowEndDevice.current
     val detailsHazeState = rememberHazeState()
+    val effectiveDetailsHazeState = if (
+        !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    ) {
+        detailsHazeState
+    } else {
+        null
+    }
     var selectedTabIndex by remember { mutableIntStateOf(0) }
+    val tvDetailsFocusMemory = remember(mediaId, depth) { TvRouteFocusMemory() }
+    val tvDetailsFocusRoute = remember(mediaId, depth) { "details:$mediaId:$depth" }
+    val tvDetailsListState = remember(mediaId, depth) { LazyListState() }
 
     var showSeasonSheet by remember { mutableStateOf(false) }
     var showDownloadSheet by remember { mutableStateOf(false) }
@@ -385,7 +379,6 @@ fun MediaDetailsScreen(
     }
 
     CompositionLocalProvider(
-        LocalLongPressHazeState provides detailsHazeState,
         LocalHeroMoodState provides detailsMoodState
     ) {
         val isAnyMediaOverlayOpen = showSeasonSheet ||
@@ -435,14 +428,32 @@ fun MediaDetailsScreen(
                     }
                 }
         ) {
+            var cachedLoadingState by remember(mediaId) { mutableStateOf<MediaDetailsUiState.Loading?>(null) }
+            var cachedErrorState by remember(mediaId) { mutableStateOf<MediaDetailsUiState.Error?>(null) }
+            var cachedSuccessState by remember(mediaId) { mutableStateOf<MediaDetailsUiState.Success?>(null) }
+            when (val current = uiState) {
+                is MediaDetailsUiState.Loading -> cachedLoadingState = current
+                is MediaDetailsUiState.Error -> cachedErrorState = current
+                is MediaDetailsUiState.Success -> cachedSuccessState = current
+            }
+            val uiPhase = when (uiState) {
+                is MediaDetailsUiState.Loading -> 0
+                is MediaDetailsUiState.Error -> 1
+                is MediaDetailsUiState.Success -> 2
+            }
             Crossfade(
-                targetState = uiState,
+                targetState = uiPhase,
                 animationSpec = tween(
                     durationMillis = Motion.DurationEmphasized,
                     easing = FastOutSlowInEasing
                 ),
                 label = "MediaDetailsTransition"
-            ) { state ->
+            ) { phase ->
+                val state: MediaDetailsUiState = when (phase) {
+                    0 -> (uiState as? MediaDetailsUiState.Loading) ?: cachedLoadingState ?: uiState
+                    1 -> (uiState as? MediaDetailsUiState.Error) ?: cachedErrorState ?: uiState
+                    else -> (uiState as? MediaDetailsUiState.Success) ?: cachedSuccessState ?: uiState
+                }
             when (state) {
                 is MediaDetailsUiState.Loading -> {
                     val resolvedLogo = state.logoUrl
@@ -604,6 +615,9 @@ fun MediaDetailsScreen(
                             hasTrailerFailed = hasTrailerFailed,
                             isAnyExternalOverlayOpen = isExternalOverlayOpen,
                             hazeState = detailsHazeState,
+                            focusMemory = tvDetailsFocusMemory,
+                            focusRoute = tvDetailsFocusRoute,
+                            listState = tvDetailsListState,
                             onBack = { safeNavigate(onBack) },
                             onCloseToRoot = onCloseToRoot?.let { close -> { safeNavigate { close() } } },
                             onPlayPrimary = { handlePlayRequest(detail, targetEpisodeForPlay) },
@@ -650,7 +664,7 @@ fun MediaDetailsScreen(
                     showNoPluginsDialog = false
                     onNavigateToPluginManager?.invoke()
                 },
-                hazeState = detailsHazeState
+                hazeState = effectiveDetailsHazeState
             )
         }
 
@@ -671,7 +685,7 @@ fun MediaDetailsScreen(
                 onDismiss = {
                     showSeasonSheet = false
                 },
-                hazeState = detailsHazeState,
+                hazeState = effectiveDetailsHazeState,
                 seasonBanners = detail.seasonBanners,
                 seasonYears = detail.seasonYears,
                 seasonNames = detail.seasonNames,
@@ -703,7 +717,7 @@ fun MediaDetailsScreen(
                 episodeData = currentEp?.data,
                 initialScreen = SheetScreen.WATCHLIST_CATEGORY,
                 watchlistStatus = watchlistStatus,
-                hazeState = detailsHazeState,
+                hazeState = effectiveDetailsHazeState,
                 onSelectWatchlistCategory = { statusKey, label ->
                     val isMove = !watchlistStatus.isNullOrBlank() && watchlistStatus != statusKey
                     val toastMsg = if (isMove) "Moved to $label" else "Added to $label"
@@ -748,7 +762,7 @@ fun MediaDetailsScreen(
                 episodeNumber = currentEp?.episodeNumber,
                 episodeTitle = currentEp?.title,
                 episodeData = currentEp?.data,
-                hazeState = detailsHazeState,
+                hazeState = effectiveDetailsHazeState,
                 onDismiss = { showAddToPlaylistSheet = false },
                 onPlaylistAction = { msg -> snackbarController.show(msg) }
             )
@@ -769,7 +783,7 @@ fun MediaDetailsScreen(
                 episodeNumber = ep.episodeNumber,
                 episodeTitle = ep.title,
                 episodeData = ep.data ?: "${detail.id}:${ep.seasonNumber}:${ep.episodeNumber}",
-                hazeState = detailsHazeState,
+                hazeState = effectiveDetailsHazeState,
                 onDismiss = { selectedEpisodeForPlaylist = null },
                 onPlaylistAction = { msg -> snackbarController.show(msg) }
             )
@@ -785,7 +799,7 @@ fun MediaDetailsScreen(
                 isTvSeries = related.type == MediaType.TV_SERIES,
                 year = related.year,
                 provider = related.provider,
-                hazeState = detailsHazeState,
+                hazeState = effectiveDetailsHazeState,
                 onDismiss = { selectedRelatedMediaForPlaylist = null },
                 onPlaylistAction = { msg -> snackbarController.show(msg) }
             )
@@ -798,6 +812,7 @@ fun MediaDetailsScreen(
             exit = fadeOut(tween(160)) + scaleOut(tween(160), targetScale = 0.96f),
             modifier = Modifier.zIndex(100f)
         ) {
+            CompositionLocalProvider(LocalTvContentFocusMemory provides null) {
             val trailerDetail = successDetail
             val tUrl = trailerDetail?.trailerUrl
             if (trailerDetail != null && !tUrl.isNullOrBlank()) {
@@ -819,12 +834,17 @@ fun MediaDetailsScreen(
                 val overlayScope = rememberCoroutineScope()
                 val trailerPlayFocusRequester = remember { FocusRequester() }
 
-                LaunchedEffect(windowDims.isTV) {
-                    if (windowDims.isTV) {
-                        delay(80)
-                        try {
-                            trailerPlayFocusRequester.requestFocus()
-                        } catch (_: Throwable) {
+                LaunchedEffect(windowDims.isTV, showTrailerDialog) {
+                    if (windowDims.isTV && showTrailerDialog) {
+                        for (frame in 0 until 6) {
+                            withFrameNanos { }
+                            val focused = try {
+                                trailerPlayFocusRequester.requestFocus()
+                                true
+                            } catch (_: Throwable) {
+                                false
+                            }
+                            if (focused) break
                         }
                     }
                 }
@@ -845,16 +865,17 @@ fun MediaDetailsScreen(
                     }
                 }
 
-                BackHandler { closeTrailerOverlay() }
-
                 val dragProgress = (dragOffsetY / 600f).coerceIn(0f, 1f)
                 val cardScale = 1f - (dragProgress * 0.06f)
                 var trailerBackArmed by remember { mutableStateOf(false) }
 
+                BackHandler(enabled = !trailerBackArmed) { closeTrailerOverlay() }
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .onKeyEvent { event ->
+                        .focusProperties { canFocus = showTrailerDialog }
+                        .onPreviewKeyEvent { event ->
                             if (event.key == Key.Back || event.key == Key.Escape) {
                                 when (event.type) {
                                     KeyEventType.KeyDown -> {
@@ -877,17 +898,7 @@ fun MediaDetailsScreen(
                                 false
                             }
                         }
-                        .then(
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                Modifier.hazeEffect(state = detailsHazeState) {
-                                    blurRadius = 28.dp
-                                    tints = listOf(HazeTint(Color(0xFF07080D).copy(alpha = 0.84f * (1f - dragProgress * 0.4f))))
-                                    fallbackTint = HazeTint(Color(0xFF07080D).copy(alpha = 0.94f))
-                                }
-                            } else {
-                                Modifier.background(Color(0xFF07080D).copy(alpha = 0.94f * (1f - dragProgress * 0.4f)))
-                            }
-                        )
+                        .background(Color(0xFF07080D).copy(alpha = 0.94f * (1f - dragProgress * 0.4f)))
                         .then(
                             if (windowDims.isTV) Modifier
                             else Modifier
@@ -1012,8 +1023,8 @@ fun MediaDetailsScreen(
                                 .fillMaxWidth()
                                 .statusBarsPadding()
                                 .padding(
-                                    horizontal = if (windowDims.isTV) 28.dp else 16.dp,
-                                    vertical = if (windowDims.isTV) 22.dp else 12.dp
+                                    horizontal = if (windowDims.isTV) Dimens.TvOverscanPadding else 16.dp,
+                                    vertical = if (windowDims.isTV) Dimens.TvOverscanPadding else 12.dp
                                 ),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -1023,8 +1034,8 @@ fun MediaDetailsScreen(
                                 AsyncImage(
                                     model = ImageRequest.Builder(context)
                                         .data(trailerDetail.logoUrl)
-                                        .crossfade(200)
-                                        .transformations(TrimTransparentTransformation())
+                                        .precision(Precision.INEXACT)
+                                        .transformations(TrimTransparentTransformation.Default)
                                         .build(),
                                     contentDescription = trailerDetail.title,
                                     modifier = Modifier
@@ -1058,7 +1069,7 @@ fun MediaDetailsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     MediaDetailsGlassIconButton(
-                                        icon = Icons.Outlined.OpenInNew,
+                                        icon = LucideIcons.OpenInNew,
                                         contentDescription = "Open trailer externally",
                                         onClick = {
                                             try {
@@ -1068,17 +1079,17 @@ fun MediaDetailsScreen(
                                         size = 40.dp,
                                         radius = 12.dp,
                                         iconSize = 18.dp,
-                                        hazeState = detailsHazeState,
+                                        hazeState = effectiveDetailsHazeState,
                                         isOverArtwork = true
                                     )
                                     MediaDetailsGlassIconButton(
-                                        icon = Icons.Filled.Close,
+                                        icon = LucideIcons.Close,
                                         contentDescription = "Close trailer",
                                         onClick = { closeTrailerOverlay() },
                                         size = 40.dp,
                                         radius = 12.dp,
                                         iconSize = 18.dp,
-                                        hazeState = detailsHazeState,
+                                        hazeState = effectiveDetailsHazeState,
                                         isOverArtwork = true
                                     )
                                 }
@@ -1086,6 +1097,7 @@ fun MediaDetailsScreen(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -1143,7 +1155,8 @@ fun Modifier.mediaDetailsGlassSurface(
     hazeState: HazeState? = null,
     isOverArtwork: Boolean = false,
     alphaFill: Float = 0.07f
-): Modifier {
+): Modifier = composed {
+    val isLowEndDevice = LocalLowEndDevice.current
     val hairlineGradient = Brush.verticalGradient(
         0.0f to Color.White.copy(alpha = 0.32f),
         0.33f to Color.White.copy(alpha = 0.10f),
@@ -1152,12 +1165,13 @@ fun Modifier.mediaDetailsGlassSurface(
     )
     val standardHairline = Color.White.copy(alpha = 0.16f)
 
-    return this
+    this
         .clip(shape)
         .then(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isOverArtwork && hazeState != null) {
+            if (!isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isOverArtwork && hazeState != null) {
                 Modifier.hazeEffect(state = hazeState) {
                     blurRadius = 18.dp
+                    inputScale = HazeInputScale.Fixed(0.35f)
                     tints = listOf(
                         HazeTint(Color(0xFF0B0D13).copy(alpha = 0.36f)),
                         HazeTint(Color.White.copy(alpha = 0.06f))
@@ -1176,7 +1190,7 @@ fun Modifier.mediaDetailsGlassSurface(
             if (isOverArtwork) {
                 Modifier.border(1.dp, hairlineGradient, shape)
             } else {
-                Modifier.border(0.5.dp, standardHairline, shape)
+                Modifier.border(HairlineWidth, standardHairline, shape)
             }
         )
 }
@@ -1383,27 +1397,33 @@ private fun MediaDetailsLoadingView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val reduceMotion = LocalReduceMotion.current
     val cleanTitle = remember(title) { title?.let { sanitizeTitle(it) }.orEmpty() }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "LoadingBreathe")
-    val breatheAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.82f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = EaseInOutCubic),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "BreatheAlpha"
-    )
-    val breatheScale by infiniteTransition.animateFloat(
-        initialValue = 0.985f,
-        targetValue = 1.015f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = EaseInOutCubic),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "BreatheScale"
-    )
+    val (breatheAlpha, breatheScale) = if (!reduceMotion) {
+        val infiniteTransition = rememberInfiniteTransition(label = "LoadingBreathe")
+        val alpha by infiniteTransition.animateFloat(
+            initialValue = 0.82f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = EaseInOutCubic),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "BreatheAlpha"
+        )
+        val scale by infiniteTransition.animateFloat(
+            initialValue = 0.985f,
+            targetValue = 1.015f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = EaseInOutCubic),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "BreatheScale"
+        )
+        alpha to scale
+    } else {
+        1.0f to 1.0f
+    }
 
     Box(
         modifier = modifier
@@ -1416,7 +1436,7 @@ private fun MediaDetailsLoadingView(
             AsyncImage(
                 model = ImageRequest.Builder(context)
                     .data(posterUrl)
-                    .crossfade(250)
+                    .precision(Precision.INEXACT)
                     .build(),
                 contentDescription = null,
                 modifier = Modifier
@@ -1471,8 +1491,8 @@ private fun MediaDetailsLoadingView(
                 AsyncImage(
                     model = ImageRequest.Builder(context)
                         .data(logoUrl)
-                        .crossfade(260)
-                        .transformations(TrimTransparentTransformation())
+                        .precision(Precision.INEXACT)
+                        .transformations(TrimTransparentTransformation.Default)
                         .build(),
                     contentDescription = cleanTitle,
                     onError = { isLogoFailed = true },
@@ -1506,8 +1526,8 @@ private fun DetailsTitleHeader(
             AsyncImage(
                 model = ImageRequest.Builder(context)
                     .data(logoUrl)
-                    .crossfade(220)
-                    .transformations(TrimTransparentTransformation())
+                    .precision(Precision.INEXACT)
+                    .transformations(TrimTransparentTransformation.Default)
                     .build(),
                 contentDescription = cleanTitle,
                 modifier = Modifier
@@ -1586,19 +1606,11 @@ private fun DetailsMetaBlock(
     Column(modifier = Modifier.fillMaxWidth()) {
         // Line 1: Metadata line
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            metaTextItems.forEachIndexed { index, item ->
-                if (index > 0) {
-                    Text(
-                        text = "·",
-                        style = AppTypography.labelSmall,
-                        color = Color.White.copy(alpha = 0.60f),
-                        modifier = Modifier.align(Alignment.CenterVertically)
-                    )
-                }
+            metaTextItems.forEach { item ->
                 Text(
                     text = item,
                     style = AppTypography.labelSmall,
@@ -1775,11 +1787,11 @@ private fun DetailsActionBlock(
         else -> "Download"
     }
     val downloadIcon = when {
-        isDownloaded -> Icons.Outlined.Check
+        isDownloaded -> LucideIcons.Check
         isDownloading -> LucideIcons.Pause
         isPaused -> LucideIcons.Play
-        isDownloadFailed -> Icons.Outlined.Refresh
-        else -> Icons.Outlined.Download
+        isDownloadFailed -> LucideIcons.Refresh
+        else -> LucideIcons.Download
     }
 
     val handleDownloadClick: () -> Unit = {
@@ -1853,7 +1865,7 @@ private fun DetailsActionBlock(
             watchlistStatus == "TO_BE_WATCHED" -> "To Watch"
             else -> "Saved"
         }
-        val watchlistIcon = if (isInWatchlist) Icons.Outlined.Check else LucideIcons.Bookmark
+        val watchlistIcon = if (isInWatchlist) LucideIcons.Check else LucideIcons.Bookmark
 
         // Action Buttons Row: 5 equal columns, glass rounded squares (46x46dp, 15dp radius)
         Row(
@@ -1873,10 +1885,9 @@ private fun DetailsActionBlock(
             // Playlist Action
             if (onPlaylist != null) {
                 ActionButtonItem(
-                    icon = Icons.Outlined.PlaylistAdd,
+                    icon = if (isInPlaylist) LucideIcons.Check else LucideIcons.PlaylistAdd,
                     label = "Playlist",
                     onClick = onPlaylist,
-                    showDot = isInPlaylist,
                     isActive = isInPlaylist,
                     hazeState = hazeState,
                     modifier = Modifier.weight(1f)
@@ -1898,7 +1909,7 @@ private fun DetailsActionBlock(
 
             // Share Action
             ActionButtonItem(
-                icon = Icons.Outlined.Share,
+                icon = LucideIcons.Share,
                 label = "Share",
                 onClick = onShare,
                 hazeState = hazeState,
@@ -1908,7 +1919,7 @@ private fun DetailsActionBlock(
             // Trailer Action
             if (onTrailer != null) {
                 ActionButtonItem(
-                    icon = Icons.Outlined.Movie,
+                    icon = LucideIcons.Movie,
                     label = "Trailer",
                     onClick = onTrailer,
                     hazeState = hazeState,
@@ -1929,7 +1940,6 @@ private fun ActionButtonItem(
     isDownloading: Boolean = false,
     isPaused: Boolean = false,
     downloadProgress: Float = 0f,
-    showDot: Boolean = false,
     hazeState: HazeState? = null
 ) {
     val reduceMotion = LocalReduceMotion.current
@@ -2053,17 +2063,6 @@ private fun ActionButtonItem(
                         modifier = Modifier.size(20.dp)
                     )
                 }
-            }
-
-            if (showDot) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 6.dp, end = 6.dp)
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                )
             }
         }
         }
@@ -2420,7 +2419,7 @@ private fun EpisodesTabContent(
                         }
 
                         Icon(
-                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            imageVector = LucideIcons.ChevronDown,
                             contentDescription = null,
                             tint = Color.White.copy(alpha = 0.85f),
                             modifier = Modifier.size(16.dp)
@@ -2456,7 +2455,11 @@ private fun EpisodesTabContent(
                     .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(chunkCount) { chunkIdx ->
+                items(
+                    count = chunkCount,
+                    key = { chunkIdx -> "ep_chunk_${selectedSeason}_$chunkIdx" },
+                    contentType = { "ep_chunk_pill" }
+                ) { chunkIdx ->
                     val startEp = chunkIdx * chunkSize + 1
                     val endEp = minOf((chunkIdx + 1) * chunkSize, episodeCount)
                     val isSelected = chunkIdx == selectedChunkIndex
@@ -2560,7 +2563,7 @@ internal fun EpisodesPaginationButtons(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        imageVector = LucideIcons.ArrowBack,
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(16.dp)
@@ -2625,7 +2628,7 @@ internal fun EpisodesPaginationButtons(
                         overflow = TextOverflow.Ellipsis
                     )
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        imageVector = LucideIcons.ArrowForward,
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(16.dp)
@@ -2708,9 +2711,9 @@ private fun EpisodeRowItem(
     )
 
     val epDownloadIcon = when {
-        isEpDownloaded -> Icons.Outlined.Check
-        isEpDownloadFailed -> Icons.Outlined.Refresh
-        else -> Icons.Outlined.Download
+        isEpDownloaded -> LucideIcons.Check
+        isEpDownloadFailed -> LucideIcons.Refresh
+        else -> LucideIcons.Download
     }
 
     // Clean title to avoid "1. 1. Title" or duplicate numbering
@@ -2796,7 +2799,7 @@ private fun EpisodeRowItem(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Check,
+                                imageVector = LucideIcons.Check,
                                 contentDescription = "Watched",
                                 tint = Color.White,
                                 modifier = Modifier.size(12.dp)
@@ -2974,7 +2977,7 @@ private fun EpisodeRowItem(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.MoreVert,
+                        imageVector = MoreVerticalIcon,
                         contentDescription = "Episode options",
                         tint = Color.White.copy(alpha = 0.70f),
                         modifier = Modifier.size(18.dp)
@@ -2985,7 +2988,7 @@ private fun EpisodeRowItem(
                         onDismissRequest = { showOptions = false },
                         shape = RoundedCornerShape(14.dp),
                         containerColor = Color(0xFF12131A).copy(alpha = 0.96f),
-                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.16f))
+                        border = BorderStroke(HairlineWidth, Color.White.copy(alpha = 0.16f))
                     ) {
                         DropdownMenuItem(
                             text = {
@@ -2997,7 +3000,7 @@ private fun EpisodeRowItem(
                             },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = if (isWatched) Icons.Filled.CheckCircleOutline else Icons.Filled.CheckCircle,
+                                    imageVector = if (isWatched) LucideIcons.VisibilityOff else LucideIcons.CheckCircle,
                                     contentDescription = null,
                                     tint = if (isWatched) Color.White.copy(alpha = 0.70f) else Color.White
                                 )
@@ -3017,7 +3020,7 @@ private fun EpisodeRowItem(
                             },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Outlined.PlaylistAdd,
+                                    imageVector = LucideIcons.PlaylistAdd,
                                     contentDescription = null,
                                     tint = Color.White
                                 )
@@ -3101,12 +3104,26 @@ private fun RecommendationsTabContent(
         return
     }
 
+    val recommendationKeys = remember(recommendations) {
+        val seen = HashMap<String, Int>(recommendations.size)
+        recommendations.map { item ->
+            val baseKey = "${item.id}_${item.provider ?: ""}"
+            val count = seen[baseKey] ?: 0
+            seen[baseKey] = count + 1
+            if (count == 0) baseKey else "${baseKey}_$count"
+        }
+    }
+
     LazyRow(
         contentPadding = PaddingValues(horizontal = Dimens.spacing16),
         horizontalArrangement = Arrangement.spacedBy(Dimens.posterGap),
         modifier = Modifier.fillMaxWidth()
     ) {
-        itemsIndexed(recommendations, key = { index, item -> "${item.id}_$index" }) { _, item ->
+        itemsIndexed(
+            items = recommendations,
+            key = { index, _ -> recommendationKeys[index] },
+            contentType = { _, _ -> "recommendation_card" }
+        ) { _, item ->
             PosterCard(
                 posterUrl = item.posterUrl ?: item.backdropUrl,
                 title = item.title,
@@ -3138,11 +3155,25 @@ private fun DetailsMetaTabContent(
                     .semantics { heading() }
             )
 
+            val castKeys = remember(castMembers) {
+                val seen = HashMap<String, Int>(castMembers.size)
+                castMembers.map { member ->
+                    val baseKey = "${member.id}_${member.name}_${member.character ?: ""}"
+                    val count = seen[baseKey] ?: 0
+                    seen[baseKey] = count + 1
+                    if (count == 0) baseKey else "${baseKey}_$count"
+                }
+            }
+
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                itemsIndexed(castMembers, key = { index, it -> "${it.name}_${it.character}_$index" }) { _, cast ->
+                itemsIndexed(
+                    items = castMembers,
+                    key = { index, _ -> castKeys[index] },
+                    contentType = { _, _ -> "cast_card" }
+                ) { _, cast ->
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.width(80.dp)
@@ -3217,6 +3248,27 @@ private fun MetaRow(label: String, value: String) {
     }
 }
 
+
+private val MoreVerticalIcon: ImageVector by lazy(LazyThreadSafetyMode.NONE) {
+    ImageVector.Builder(
+        name = "MoreVertical",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        listOf(5f, 12f, 19f).forEach { cy ->
+            addPath(
+                pathData = addPathNodes("M12 ${cy - 1f} A1 1 0 1 0 12 ${cy + 1f} A1 1 0 1 0 12 ${cy - 1f} Z"),
+                stroke = SolidColor(Color.White),
+                fill = SolidColor(Color.White),
+                strokeLineWidth = 1.5f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            )
+        }
+    }.build()
+}
 
 private fun Context.findActivity(): Activity? {
     var ctx = this

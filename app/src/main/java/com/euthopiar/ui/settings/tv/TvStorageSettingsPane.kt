@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,8 +37,10 @@ import com.euthopiar.data.cache.CacheCategory
 import com.euthopiar.tv.companion.PortalSection
 import com.euthopiar.ui.components.EuthopiarGlassDialog
 import com.euthopiar.ui.components.LocalSnackbarController
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.settings.pages.StorageSettingsViewModel
 import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.HairlineWidth
 import java.util.Locale
 
 private val TV_MAX_CACHE_LIMITS_MB = listOf(250, 500, 1024, 2048)
@@ -102,7 +102,7 @@ fun TvStorageSettingsPane(
         TvSettingsSectionHeader("Backup & Restore")
         TvSettingsPhoneBannerCard(
             title = "Export & Restore Backup via Phone",
-            subtitle = "Download a portable JSON backup directly to your phone, or upload a backup file and confirm restore on TV",
+            subtitle = "Export or restore JSON backup via phone",
             buttonText = "Backup QR",
             onOpenQr = { onOpenQrPortal(PortalSection.BACKUP) }
         )
@@ -114,7 +114,7 @@ fun TvStorageSettingsPane(
             message = "Clears $cacheFormatted of cached artwork and stream buffers. Your watch history, watchlist, playlists, and plugins remain untouched.",
             confirmText = "Clear Cache",
             dismissText = "Cancel",
-            icon = Icons.Outlined.CleaningServices,
+            icon = LucideIcons.Delete,
             onConfirm = {
                 showClearCacheConfirm = false
                 viewModel.clearCache { snackbar.show("Cache cleared") }
@@ -135,13 +135,13 @@ private fun TvSmartCacheControlsSection(
     TvSettingsSectionHeader("Automatic Cache Policy")
     TvSettingsToggleRow(
         title = "Automatic cache cleanup",
-        subtitle = "Prune stale stream buffers and enforce storage ceiling on launch",
+        subtitle = "Enforce storage limit on launch",
         checked = autoCleanup,
         onCheckedChange = viewModel::setAutoCleanupEnabled
     )
     TvSettingsSegmentedRow(
         title = "Max cache ceiling",
-        subtitle = "Combined budget across poster artwork, stream buffers, and P2P chunks",
+        subtitle = "Combined budget for artwork and buffers",
         options = TV_MAX_CACHE_LIMITS_MB,
         selected = maxCacheLimitMb,
         labelProvider = { if (it >= 1024) "${it / 1024} GB" else "$it MB" },
@@ -149,7 +149,7 @@ private fun TvSmartCacheControlsSection(
     )
     TvSettingsSegmentedRow(
         title = "Cache retention period",
-        subtitle = "Automatically evict unused stream and metadata files older than threshold",
+        subtitle = "Evict unused cache files after threshold",
         options = TV_CACHE_RETENTION_DAYS,
         selected = retentionDays,
         labelProvider = { "${it}d" },
@@ -157,7 +157,7 @@ private fun TvSmartCacheControlsSection(
     )
     TvSettingsToggleRow(
         title = "Auto-clear P2P cache on player exit",
-        subtitle = "Immediately reclaim temporary torrent pieces when leaving a P2P stream",
+        subtitle = "Clear torrent pieces on playback exit",
         checked = autoClearP2pOnExit,
         showDivider = false,
         onCheckedChange = viewModel::setAutoClearP2pOnExit
@@ -176,35 +176,35 @@ private fun TvCacheBreakdownSection(
     TvSettingsSectionHeader("Cache Breakdown & Manual Cleanup")
     TvSettingsActionRow(
         title = "Poster & backdrop artwork",
-        subtitle = "Select to clear cached TMDB and addon images",
+        subtitle = "Cached TMDB and addon images",
         valueText = if (clearingCategory == CacheCategory.IMAGES) "Clearing..." else formatBytes(cacheBreakdown.imagesBytes),
         enabled = clearingCategory == null && !isClearingAll,
         onClick = { onClearCategory(CacheCategory.IMAGES, "artwork cache") }
     )
     TvSettingsActionRow(
         title = "Video playback buffers",
-        subtitle = "Select to clear ExoPlayer and sequential stream chunks",
+        subtitle = "ExoPlayer stream chunks",
         valueText = if (clearingCategory == CacheCategory.VIDEO_BUFFERS) "Clearing..." else formatBytes(cacheBreakdown.videoBuffersBytes),
         enabled = clearingCategory == null && !isClearingAll,
         onClick = { onClearCategory(CacheCategory.VIDEO_BUFFERS, "video buffers") }
     )
     TvSettingsActionRow(
         title = "P2P torrent pieces",
-        subtitle = "Select to clear idle BitTorrent swarm cache and metadata",
+        subtitle = "Idle BitTorrent cache",
         valueText = if (clearingCategory == CacheCategory.P2P_TORRENT) "Clearing..." else formatBytes(cacheBreakdown.p2pBytes),
         enabled = clearingCategory == null && !isClearingAll,
         onClick = { onClearCategory(CacheCategory.P2P_TORRENT, "P2P cache") }
     )
     TvSettingsActionRow(
         title = "HTTP metadata & temp files",
-        subtitle = "Select to clear DNS/HTTP disk cache and temporary update packages",
+        subtitle = "HTTP cache and temp update files",
         valueText = if (clearingCategory == CacheCategory.METADATA_AND_TEMP) "Clearing..." else formatBytes(cacheBreakdown.metadataAndTempBytes),
         enabled = clearingCategory == null && !isClearingAll,
         onClick = { onClearCategory(CacheCategory.METADATA_AND_TEMP, "metadata cache") }
     )
     TvSettingsActionRow(
         title = "Clear all cache",
-        subtitle = "Reclaims all cached posters, HTTP metadata, and temporary stream segments",
+        subtitle = "Clear all artwork, metadata, and stream caches",
         valueText = if (isClearingAll) "Clearing..." else cacheFormatted,
         enabled = !isClearingAll && clearingCategory == null,
         showDivider = false,
@@ -229,13 +229,13 @@ private fun TvStorageOverviewCard(
             .fillMaxWidth()
             .clip(shape)
             .background(Color.White.copy(alpha = 0.05f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.10f), shape)
+            .border(HairlineWidth, Color.White.copy(alpha = 0.10f), shape)
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(text = "TV app storage", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = Color.White.copy(alpha = 0.56f)))
+                Text(text = "TV app storage", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Color.White.copy(alpha = 0.56f)))
                 Text(
                     text = formatBytes(cacheBytes + configBytes),
                     style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 26.sp, fontFeatureSettings = "tnum", color = Color.White)
@@ -243,7 +243,7 @@ private fun TvStorageOverviewCard(
             }
             Text(
                 text = "$freeSpaceFormatted free on TV",
-                style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.5.sp, fontFeatureSettings = "tnum", color = Color.White.copy(alpha = 0.62f))
+                style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, fontFeatureSettings = "tnum", color = Color.White.copy(alpha = 0.62f))
             )
         }
 
@@ -259,19 +259,19 @@ private fun TvStorageOverviewCard(
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            TvStorageLegendDot("Cache", cacheFormatted, Color.White.copy(alpha = 0.88f))
-            TvStorageLegendDot("App data & config", formatBytes(configBytes), Color.White.copy(alpha = 0.36f))
+            TvStorageLegendItem("Cache", cacheFormatted, Color.White.copy(alpha = 0.88f))
+            TvStorageLegendItem("App data", formatBytes(configBytes), Color.White.copy(alpha = 0.36f))
         }
     }
 }
 
 @Composable
-private fun TvStorageLegendDot(label: String, size: String, color: Color) {
+private fun TvStorageLegendItem(label: String, size: String, color: Color) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
+        Box(modifier = Modifier.size(width = 10.dp, height = 4.dp).clip(CircleShape).background(color))
         Text(
-            text = "$label · $size",
-            style = TextStyle(fontFamily = AppFontFamily, fontSize = 13.sp, fontFeatureSettings = "tnum", color = Color.White.copy(alpha = 0.68f))
+            text = "$label: $size",
+            style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, fontFeatureSettings = "tnum", color = Color.White.copy(alpha = 0.68f))
         )
     }
 }

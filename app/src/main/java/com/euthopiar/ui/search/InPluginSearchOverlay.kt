@@ -11,10 +11,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,6 +32,7 @@ import com.euthopiar.ui.components.EmptyState
 import com.euthopiar.ui.components.LocalSnackbarController
 import com.euthopiar.ui.components.PosterCard
 import com.euthopiar.ui.components.tvFocusable
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.theme.*
 import com.euthopiar.ui.util.findActivity
 import kotlinx.coroutines.Job
@@ -99,6 +96,13 @@ fun InPluginSearchOverlay(
         }
     }
 
+    val tvTopPadding = if (windowDimensions.isTV) Dimens.TvOverscanPadding else 0.dp
+    val horizontalMargin = if (windowDimensions.isTV) {
+        maxOf(windowDimensions.horizontalMargin, Dimens.TvOverscanPadding)
+    } else {
+        windowDimensions.horizontalMargin
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -108,7 +112,7 @@ fun InPluginSearchOverlay(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = windowDimensions.horizontalMargin)
+                .padding(start = horizontalMargin, end = horizontalMargin, top = tvTopPadding)
         ) {
             // Search Input Header Bar
             Row(
@@ -127,7 +131,7 @@ fun InPluginSearchOverlay(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        imageVector = LucideIcons.ArrowBack,
                         contentDescription = "Close search",
                         tint = TextPrimary,
                         modifier = Modifier.size(20.dp)
@@ -152,7 +156,7 @@ fun InPluginSearchOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Search,
+                            imageVector = LucideIcons.Search,
                             contentDescription = null, // decorative - search field is labeled by placeholder and input semantics
                             tint = if (query.isNotEmpty()) TextPrimary else TextTertiary,
                             modifier = Modifier.size(18.dp)
@@ -208,7 +212,7 @@ fun InPluginSearchOverlay(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.Clear,
+                                        imageVector = LucideIcons.Close,
                                         contentDescription = "Clear search",
                                         tint = TextPrimary,
                                         modifier = Modifier.size(12.dp)
@@ -221,25 +225,14 @@ fun InPluginSearchOverlay(
             }
 
             // Scoped Provider Subtitle Indicator (no developer URLs)
-            Row(
+            Text(
+                text = "Searching in ${activePlugin.name}",
+                style = AppTypography.labelSmall,
+                color = TextSecondary,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(Accent)
-                )
-                Spacer(modifier = Modifier.width(Dimens.spacing8))
-                Text(
-                    text = "Searching in ${activePlugin.name}",
-                    style = AppTypography.labelSmall,
-                    color = TextSecondary
-                )
-            }
+                    .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4)
+            )
 
             Spacer(modifier = Modifier.height(Dimens.spacing12))
 
@@ -285,7 +278,11 @@ fun InPluginSearchOverlay(
                         verticalArrangement = Arrangement.spacedBy(Dimens.spacing12),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(distinctResults, key = { it.id }) { item ->
+                        items(
+                            items = distinctResults,
+                            key = { it.id },
+                            contentType = { "poster_card" }
+                        ) { item ->
                             PosterCard(
                                 id = item.id,
                                 posterUrl = item.posterUrl ?: item.backdropUrl,

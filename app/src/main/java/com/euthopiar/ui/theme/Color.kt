@@ -36,9 +36,13 @@ val BorderSubtle = Outline
 
 val TextPrimary = Color(0xFFFFFFFF)
 val TextSecondary = Color(0xFFB3B3BD)  // WCAG AA on Background (>= 4.5:1)
-val TextTertiary = Color(0xFF8A8A96)   // Captions, subtle metadata (>= 3:1)
+val TextTertiary = Color(0xFFA8AAB4)   // Captions, subtle metadata (>= 4.5:1 on dark canvas)
 
-val Accent = Color(0xFFE50914)         // Single vibrant accent for progress & active indicators
+/**
+ * Reserved strictly for watch-progress indicators (continue-watching bars and seek fill).
+ * UI chrome, focus halos, buttons, and status surfaces stay strictly monochrome.
+ */
+val Accent = Color(0xFFE50914)
 val Success = Color(0xFF34C759)
 val Warning = Color(0xFFFF9F0A)
 val Error = Color(0xFFFF453A)

@@ -6,7 +6,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -39,16 +38,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.WifiOff
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -80,6 +76,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -93,21 +90,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import coil3.request.crossfade
+import coil3.size.Precision
 import com.euthopiar.core.model.EpisodeItem
 import com.euthopiar.core.network.QualityConflict
 import com.euthopiar.data.local.PlaybackHistoryEntity
+import com.euthopiar.ui.components.TvModalButtonRow
+import com.euthopiar.ui.components.TvModalGlassContainer
 import com.euthopiar.ui.components.tvClickable
 import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.theme.Accent
 import com.euthopiar.ui.theme.AppTypography
-import com.euthopiar.ui.theme.ApplyDialogWindowBlur
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.HairlineWidth
+import com.euthopiar.ui.theme.HudEnterEasing
+import com.euthopiar.ui.theme.HudExitEasing
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
 import com.euthopiar.ui.theme.ShapeFull
 import com.euthopiar.ui.theme.TextPrimary
 import com.euthopiar.ui.theme.heroMoodGlassSurface
@@ -142,43 +144,36 @@ internal fun TvCinemaEpisodesSheet(
             it.seasonNumber == uiState.seasonNumber && it.episodeNumber == uiState.episodeNumber
         }.coerceAtLeast(0)
     }
-    var focusedEpisode by remember(selectedSeason, seasonEpisodes) {
+    var focusedEpisode by remember(selectedSeason) {
         mutableStateOf(seasonEpisodes.getOrNull(currentPlayingIndex) ?: seasonEpisodes.firstOrNull())
+    }
+    LaunchedEffect(selectedSeason, seasonEpisodes, currentPlayingIndex) {
+        val current = focusedEpisode
+        val stillPresent = current != null && seasonEpisodes.any {
+            it.seasonNumber == current.seasonNumber && it.episodeNumber == current.episodeNumber
+        }
+        if (!stillPresent) {
+            focusedEpisode = seasonEpisodes.getOrNull(currentPlayingIndex) ?: seasonEpisodes.firstOrNull()
+        }
     }
     var isSeasonBarFocused by remember { mutableStateOf(false) }
     val seasonBandAlpha by animateFloatAsState(
         targetValue = if (isSeasonBarFocused) 1f else 0.74f,
-        animationSpec = if (reduceMotion) snap() else tween(160),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationHudExit, easing = HudExitEasing),
         label = "tvSeasonBandAlpha"
     )
     val railBandAlpha by animateFloatAsState(
         targetValue = if (isSeasonBarFocused) 0.78f else 1f,
-        animationSpec = if (reduceMotion) snap() else tween(160),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationHudExit, easing = HudExitEasing),
         label = "tvEpisodesBandAlpha"
     )
 
     val seasonBarFocusRequester = remember { FocusRequester() }
     val episodesRowFocusRequester = remember { FocusRequester() }
     val activeEpisodeFocusRequester = remember { FocusRequester() }
-    val episodesListState = rememberLazyListState()
     val density = LocalDensity.current
     val horizontalBringSpec = rememberTvCleanListBringIntoViewSpec(topClearancePx = with(density) { 48.dp.toPx() })
     var hasInitiallyFocused by remember { mutableStateOf(false) }
-
-    TvEpisodesSheetFocusEffects(
-        seasonEpisodes = seasonEpisodes,
-        selectedSeason = selectedSeason,
-        playingSeason = uiState.seasonNumber,
-        currentPlayingIndex = currentPlayingIndex,
-        totalSeasons = totalSeasons,
-        episodesListState = episodesListState,
-        activeEpisodeFocusRequester = activeEpisodeFocusRequester,
-        episodesRowFocusRequester = episodesRowFocusRequester,
-        seasonBarFocusRequester = seasonBarFocusRequester,
-        hasInitiallyFocused = hasInitiallyFocused,
-        onMarkInitiallyFocused = { hasInitiallyFocused = true },
-        onUpdateFocusedEpisode = { focusedEpisode = it }
-    )
 
     Box(
         modifier = modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.56f)),
@@ -198,12 +193,14 @@ internal fun TvCinemaEpisodesSheet(
             }
             TvFocusedEpisodeInspector(episode = focusedEpisode, uiState = uiState)
             TvCinemaEpisodesRail(
-                uiState = uiState, selectedSeason = selectedSeason, seasonEpisodes = seasonEpisodes,
-                currentPlayingIndex = currentPlayingIndex, totalSeasons = totalSeasons,
-                episodesListState = episodesListState, horizontalBringSpec = horizontalBringSpec,
+                uiState = uiState, selectedSeason = selectedSeason,
+                totalSeasons = totalSeasons,
+                horizontalBringSpec = horizontalBringSpec,
                 episodesRowFocusRequester = episodesRowFocusRequester,
                 activeEpisodeFocusRequester = activeEpisodeFocusRequester,
                 seasonBarFocusRequester = seasonBarFocusRequester,
+                hasInitiallyFocused = hasInitiallyFocused,
+                onMarkInitiallyFocused = { hasInitiallyFocused = true },
                 onBandFocused = { isSeasonBarFocused = false },
                 onFocusEpisode = { focusedEpisode = it }, onSelectEpisode = onSelectEpisode,
                 modifier = Modifier.alpha(railBandAlpha)
@@ -228,50 +225,11 @@ private fun TvEpisodesSheetGradientContainer(
                     1.0f to Color(0xFF07070A)
                 )
             )
-            .padding(top = 34.dp, bottom = 26.dp)
+            .padding(top = 34.dp, bottom = Dimens.TvOverscanPadding)
             .focusGroup()
             .testTag("tv_player_episodes_sheet"),
         content = content
     )
-}
-
-@Composable
-private fun TvEpisodesSheetFocusEffects(
-    seasonEpisodes: List<EpisodeItem>,
-    selectedSeason: Int,
-    playingSeason: Int?,
-    currentPlayingIndex: Int,
-    totalSeasons: Int,
-    episodesListState: androidx.compose.foundation.lazy.LazyListState,
-    activeEpisodeFocusRequester: FocusRequester,
-    episodesRowFocusRequester: FocusRequester,
-    seasonBarFocusRequester: FocusRequester,
-    hasInitiallyFocused: Boolean,
-    onMarkInitiallyFocused: () -> Unit,
-    onUpdateFocusedEpisode: (EpisodeItem?) -> Unit
-) {
-    LaunchedEffect(seasonEpisodes.isNotEmpty(), totalSeasons) {
-        if (!hasInitiallyFocused) {
-            if (seasonEpisodes.isNotEmpty()) {
-                runCatching { episodesListState.scrollToItem(currentPlayingIndex) }
-                delay(80L)
-                val focusedActive = runCatching { activeEpisodeFocusRequester.requestFocus(); true }.getOrDefault(false)
-                if (!focusedActive) runCatching { episodesRowFocusRequester.requestFocus() }
-                onMarkInitiallyFocused()
-            } else if (totalSeasons > 1) {
-                delay(80L)
-                runCatching { seasonBarFocusRequester.requestFocus() }
-            }
-        }
-    }
-
-    LaunchedEffect(selectedSeason) {
-        if (hasInitiallyFocused && seasonEpisodes.isNotEmpty()) {
-            val targetIdx = if (selectedSeason == playingSeason) currentPlayingIndex else 0
-            runCatching { episodesListState.scrollToItem(targetIdx) }
-            onUpdateFocusedEpisode(seasonEpisodes.getOrNull(targetIdx) ?: seasonEpisodes.firstOrNull())
-        }
-    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
@@ -279,14 +237,13 @@ private fun TvEpisodesSheetFocusEffects(
 private fun TvCinemaEpisodesRail(
     uiState: PlayerUiState,
     selectedSeason: Int,
-    seasonEpisodes: List<EpisodeItem>,
-    currentPlayingIndex: Int,
     totalSeasons: Int,
-    episodesListState: androidx.compose.foundation.lazy.LazyListState,
     horizontalBringSpec: BringIntoViewSpec,
     episodesRowFocusRequester: FocusRequester,
     activeEpisodeFocusRequester: FocusRequester,
     seasonBarFocusRequester: FocusRequester,
+    hasInitiallyFocused: Boolean,
+    onMarkInitiallyFocused: () -> Unit,
     onBandFocused: () -> Unit,
     onFocusEpisode: (EpisodeItem) -> Unit,
     onSelectEpisode: (EpisodeItem) -> Unit,
@@ -299,69 +256,133 @@ private fun TvCinemaEpisodesRail(
             if (reduceMotion) {
                 fadeIn(snap()).togetherWith(fadeOut(snap()))
             } else if (targetState > initialState) {
-                (slideInHorizontally { width -> width / 6 } + fadeIn(tween(180)))
-                    .togetherWith(slideOutHorizontally { width -> -width / 6 } + fadeOut(tween(140)))
+                (slideInHorizontally(tween(180, easing = HudEnterEasing)) { width -> width / 6 } +
+                    fadeIn(tween(180, easing = HudEnterEasing)))
+                    .togetherWith(
+                        slideOutHorizontally(tween(Motion.DurationHudExit, easing = HudExitEasing)) { width -> -width / 6 } +
+                            fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing))
+                    )
             } else {
-                (slideInHorizontally { width -> -width / 6 } + fadeIn(tween(180)))
-                    .togetherWith(slideOutHorizontally { width -> width / 6 } + fadeOut(tween(140)))
+                (slideInHorizontally(tween(180, easing = HudEnterEasing)) { width -> -width / 6 } +
+                    fadeIn(tween(180, easing = HudEnterEasing)))
+                    .togetherWith(
+                        slideOutHorizontally(tween(Motion.DurationHudExit, easing = HudExitEasing)) { width -> width / 6 } +
+                            fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing))
+                    )
             }
         },
         label = "tvSeasonRailTransition",
         modifier = modifier
-    ) { _ ->
-        if (uiState.isEpisodesLoading && seasonEpisodes.isEmpty()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(horizontal = 48.dp, vertical = 48.dp)
-            ) {
-                BufferingSpinnerArc(modifier = Modifier.size(18.dp))
-                Text(
-                    text = "Loading episodes from TMDB…",
-                    style = AppTypography.labelLarge,
-                    color = Color.White.copy(alpha = 0.72f)
-                )
-            }
-        } else if (seasonEpisodes.isEmpty()) {
-            Text(
-                text = "No episodes available for Season $selectedSeason.",
-                style = AppTypography.bodyMedium,
-                color = Color.White.copy(alpha = 0.60f),
-                modifier = Modifier.padding(horizontal = 48.dp, vertical = 44.dp)
-            )
+    ) { pageSeason ->
+        val isCurrentSeasonPage = pageSeason == selectedSeason
+        val pageEpisodes = remember(uiState.availableEpisodes, pageSeason) {
+            val exact = uiState.availableEpisodes.filter { it.seasonNumber == pageSeason }
+            if (exact.isNotEmpty()) exact else uiState.availableEpisodes
+        }
+        val pagePlayingIndex = remember(pageEpisodes, uiState.seasonNumber, uiState.episodeNumber) {
+            pageEpisodes.indexOfFirst {
+                it.seasonNumber == uiState.seasonNumber && it.episodeNumber == uiState.episodeNumber
+            }.coerceAtLeast(0)
+        }
+        val pageTargetIndex = remember(pageSeason, uiState.seasonNumber, pagePlayingIndex) {
+            if (pageSeason == uiState.seasonNumber) pagePlayingIndex else 0
+        }
+        val pageListState = remember(pageSeason) {
+            LazyListState(firstVisibleItemIndex = pageTargetIndex)
+        }
+        val pageRowFocusRequester = if (isCurrentSeasonPage) {
+            episodesRowFocusRequester
         } else {
-            CompositionLocalProvider(LocalBringIntoViewSpec provides horizontalBringSpec) {
-                LazyRow(
-                    state = episodesListState,
-                    contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onFocusChanged { if (it.hasFocus) onBandFocused() }
-                        .focusRequester(episodesRowFocusRequester)
-                        .focusRestorer()
-                        .focusGroup()
-                        .testTag("tv_episodes_card_rail")
+            remember(pageSeason) { FocusRequester() }
+        }
+        val pageActiveFocusRequester = if (isCurrentSeasonPage) {
+            activeEpisodeFocusRequester
+        } else {
+            remember(pageSeason) { FocusRequester() }
+        }
+
+        LaunchedEffect(isCurrentSeasonPage, pageSeason, pageEpisodes.size, uiState.isEpisodesLoading, hasInitiallyFocused) {
+            if (!isCurrentSeasonPage) return@LaunchedEffect
+            if (pageEpisodes.isNotEmpty()) {
+                runCatching { pageListState.scrollToItem(pageTargetIndex) }
+                if (!hasInitiallyFocused) {
+                    var focused = false
+                    for (frame in 0 until 6) {
+                        withFrameNanos { }
+                        focused = runCatching { pageActiveFocusRequester.requestFocus(); true }.getOrDefault(false)
+                        if (focused) break
+                    }
+                    if (!focused) {
+                        runCatching { pageRowFocusRequester.requestFocus() }
+                    }
+                    onMarkInitiallyFocused()
+                }
+            } else if (totalSeasons > 1 && !uiState.isEpisodesLoading && !hasInitiallyFocused) {
+                repeat(2) { withFrameNanos { } }
+                runCatching { seasonBarFocusRequester.requestFocus() }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusProperties { canFocus = isCurrentSeasonPage }
+        ) {
+            if (uiState.isEpisodesLoading && pageEpisodes.isEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 48.dp, vertical = 48.dp)
                 ) {
-                    itemsIndexed(
-                        items = seasonEpisodes,
-                        key = { _, ep -> "${ep.seasonNumber}_${ep.episodeNumber}_${ep.id}" }
-                    ) { index, episode ->
-                        val isPlayingNow = episode.seasonNumber == uiState.seasonNumber &&
-                            episode.episodeNumber == uiState.episodeNumber
-                        val history = uiState.episodePlaybackMap[episode.seasonNumber to episode.episodeNumber]
-                        TvCinemaEpisodeStillCard(
-                            episode = episode,
-                            fallbackBackdrop = uiState.backdropUrl ?: uiState.posterUrl,
-                            isPlayingNow = isPlayingNow,
-                            history = history,
-                            isFirst = index == 0,
-                            isLast = index == seasonEpisodes.lastIndex,
-                            upFocusRequester = if (totalSeasons > 1) seasonBarFocusRequester else null,
-                            focusRequester = if (index == currentPlayingIndex) activeEpisodeFocusRequester else null,
-                            onFocused = { onFocusEpisode(episode) },
-                            onClick = { onSelectEpisode(episode) }
-                        )
+                    BufferingSpinnerArc(modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "Loading episodes from TMDB…",
+                        style = AppTypography.labelLarge.copy(fontSize = 16.sp),
+                        color = Color.White.copy(alpha = 0.72f)
+                    )
+                }
+            } else if (pageEpisodes.isEmpty()) {
+                Text(
+                    text = "No episodes available for Season $pageSeason.",
+                    style = AppTypography.bodyMedium.copy(fontSize = 16.sp),
+                    color = Color.White.copy(alpha = 0.60f),
+                    modifier = Modifier.padding(horizontal = Dimens.TvOverscanPadding, vertical = 44.dp)
+                )
+            } else {
+                CompositionLocalProvider(LocalBringIntoViewSpec provides horizontalBringSpec) {
+                    LazyRow(
+                        state = pageListState,
+                        contentPadding = PaddingValues(horizontal = Dimens.TvOverscanPadding, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { if (it.hasFocus) onBandFocused() }
+                            .focusRequester(pageRowFocusRequester)
+                            .focusRestorer()
+                            .focusGroup()
+                            .testTag("tv_episodes_card_rail")
+                    ) {
+                        itemsIndexed(
+                            items = pageEpisodes,
+                            key = { index, ep -> "${ep.seasonNumber}_${ep.episodeNumber}_${ep.id.ifBlank { index.toString() }}" },
+                            contentType = { _, _ -> "episode_card" }
+                        ) { index, episode ->
+                            val isPlayingNow = episode.seasonNumber == uiState.seasonNumber &&
+                                episode.episodeNumber == uiState.episodeNumber
+                            val history = uiState.episodePlaybackMap[episode.seasonNumber to episode.episodeNumber]
+                            TvCinemaEpisodeStillCard(
+                                episode = episode,
+                                fallbackBackdrop = uiState.backdropUrl ?: uiState.posterUrl,
+                                isPlayingNow = isPlayingNow,
+                                history = history,
+                                isFirst = index == 0,
+                                isLast = index == pageEpisodes.lastIndex,
+                                upFocusRequester = if (totalSeasons > 1) seasonBarFocusRequester else null,
+                                focusRequester = if (index == pageTargetIndex) pageActiveFocusRequester else null,
+                                onFocused = { onFocusEpisode(episode) },
+                                onClick = { onSelectEpisode(episode) }
+                            )
+                        }
                     }
                 }
             }
@@ -390,7 +411,7 @@ private fun TvEpisodesSeasonBar(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 48.dp)
+            .padding(horizontal = Dimens.TvOverscanPadding)
             .onFocusChanged { if (it.hasFocus) onBandFocused() }
     ) {
         Box(
@@ -398,7 +419,7 @@ private fun TvEpisodesSeasonBar(
                 .weight(1f, fill = false)
                 .clip(trackShape)
                 .background(Color.White.copy(alpha = 0.05f), trackShape)
-                .border(0.5.dp, Color.White.copy(alpha = 0.09f), trackShape)
+                .border(HairlineWidth, Color.White.copy(alpha = 0.09f), trackShape)
                 .padding(4.dp)
         ) {
             LazyRow(
@@ -410,7 +431,11 @@ private fun TvEpisodesSeasonBar(
                     .focusRestorer(onRestoreFailed = { selectedSeasonFocusRequester })
                     .focusGroup()
             ) {
-                itemsIndexed(seasons, key = { _, s -> s }) { index, season ->
+                itemsIndexed(
+                    items = seasons,
+                    key = { _, s -> "season_$s" },
+                    contentType = { _, _ -> "season_pill" }
+                ) { index, season ->
                     val customName = seasonNames[season]?.trim()?.takeIf {
                         it.isNotBlank() && !it.equals("Season $season", ignoreCase = true)
                     }
@@ -441,7 +466,7 @@ private fun TvEpisodesSeasonBar(
         ).joinToString(" · ")
         Text(
             text = summary,
-            style = AppTypography.labelMedium.copy(fontSize = 12.5.sp, fontFeatureSettings = "tnum"),
+            style = AppTypography.labelMedium.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
             color = Color.White.copy(alpha = 0.54f),
             maxLines = 1
         )
@@ -469,7 +494,7 @@ private fun TvSeasonPillButton(
             isSelected -> Color.White.copy(alpha = 0.14f)
             else -> Color.Transparent
         },
-        animationSpec = if (reduceMotion || !isFocused) snap() else tween(110),
+        animationSpec = if (reduceMotion || !isFocused) snap() else tween(110, easing = HudEnterEasing),
         label = "tvSeasonPillBg"
     )
     val inkColor = when {
@@ -481,7 +506,7 @@ private fun TvSeasonPillButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .height(34.dp)
+            .height(40.dp)
             .clip(segmentShape)
             .background(bgColor, segmentShape)
             .focusProperties {
@@ -507,7 +532,7 @@ private fun TvSeasonPillButton(
         Text(
             text = label,
             style = AppTypography.labelMedium.copy(
-                fontSize = 13.sp,
+                fontSize = 16.sp,
                 fontWeight = if (isFocused || isSelected) FontWeight.SemiBold else FontWeight.Medium
             ),
             color = inkColor,
@@ -535,7 +560,7 @@ private fun TvFocusedEpisodeInspector(
         else -> null
     }
 
-    val epCode = "S${episode.seasonNumber.toString().padStart(2, '0')} · E${episode.episodeNumber.toString().padStart(2, '0')}"
+    val epCode = "S${episode.seasonNumber.toString().padStart(2, '0')}E${episode.episodeNumber.toString().padStart(2, '0')}"
     val cleanTitle = episode.title.ifBlank { "Episode ${episode.episodeNumber}" }
     val badgeShape = remember { RoundedCornerShape(7.dp) }
 
@@ -543,7 +568,7 @@ private fun TvFocusedEpisodeInspector(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 48.dp)
+            .padding(horizontal = Dimens.TvOverscanPadding)
             .testTag("tv_episode_inspector")
     ) {
         Row(
@@ -551,7 +576,7 @@ private fun TvFocusedEpisodeInspector(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "$epCode  ·  $cleanTitle",
+                text = "$epCode · $cleanTitle",
                 style = AppTypography.titleMedium.copy(
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Medium,
@@ -565,28 +590,24 @@ private fun TvFocusedEpisodeInspector(
             episode.duration?.takeIf { it.isNotBlank() }?.let { dur ->
                 Text(
                     text = dur,
-                    style = AppTypography.labelMedium.copy(fontSize = 12.5.sp, fontFeatureSettings = "tnum"),
+                    style = AppTypography.labelMedium.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
                     color = Color.White.copy(alpha = 0.60f),
                     maxLines = 1
                 )
             }
             if (statusBadge != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .clip(badgeShape)
                         .background(Color.White.copy(alpha = if (isCurrent) 0.16f else 0.10f), badgeShape)
-                        .border(0.5.dp, Color.White.copy(alpha = if (isCurrent) 0.24f else 0.14f), badgeShape)
+                        .border(HairlineWidth, Color.White.copy(alpha = if (isCurrent) 0.24f else 0.14f), badgeShape)
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
-                    if (isCurrent) {
-                        Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(Color.White))
-                    }
                     Text(
                         text = statusBadge,
                         style = AppTypography.labelSmall.copy(
-                            fontSize = 11.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                             letterSpacing = 0.sp,
                             fontFeatureSettings = "tnum"
@@ -601,7 +622,7 @@ private fun TvFocusedEpisodeInspector(
         if (desc != null) {
             Text(
                 text = desc,
-                style = AppTypography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 19.sp),
+                style = AppTypography.bodyMedium.copy(fontSize = 16.sp, lineHeight = 22.sp),
                 color = Color.White.copy(alpha = 0.66f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -669,7 +690,7 @@ private fun TvCinemaEpisodeStillCard(
         Text(
             text = episode.title.ifBlank { "Episode ${episode.episodeNumber}" },
             style = AppTypography.labelLarge.copy(
-                fontSize = 13.5.sp,
+                fontSize = 16.sp,
                 fontWeight = if (isFocused || isPlayingNow) FontWeight.SemiBold else FontWeight.Medium
             ),
             color = if (isFocused) Color.White else Color.White.copy(alpha = 0.78f),
@@ -697,7 +718,7 @@ private fun TvEpisodeStillArtworkBox(
             .clip(cardShape)
             .background(Color(0xFF14141B))
             .border(
-                width = if (isFocused) 2.dp else if (isPlayingNow) 1.dp else 0.5.dp,
+                width = if (isFocused) 2.dp else if (isPlayingNow) 1.dp else HairlineWidth,
                 color = when {
                     isFocused -> Color.White
                     isPlayingNow -> Color.White.copy(alpha = 0.40f)
@@ -708,7 +729,11 @@ private fun TvEpisodeStillArtworkBox(
     ) {
         if (!artworkUrl.isNullOrBlank()) {
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(artworkUrl).crossfade(220).build(),
+                model = ImageRequest.Builder(LocalContext.current)
+                    .data(artworkUrl)
+                    .size(504, 284)
+                    .precision(Precision.INEXACT)
+                    .build(),
                 contentDescription = episode.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -734,13 +759,13 @@ private fun TvEpisodeStillArtworkBox(
         ) {
             Text(
                 text = "E${episode.episodeNumber.toString().padStart(2, '0')}",
-                style = AppTypography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                style = AppTypography.labelMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
                 color = Color.White
             )
             episode.duration?.takeIf { it.isNotBlank() }?.let { dur ->
                 Text(
                     text = dur,
-                    style = AppTypography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
+                    style = AppTypography.labelSmall.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
                     color = Color.White.copy(alpha = 0.80f)
                 )
             }
@@ -763,19 +788,17 @@ private fun TvEpisodeStillStatusBadge(
 ) {
     if (isPlayingNow) {
         val badgeShape = remember { RoundedCornerShape(7.dp) }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = modifier
                 .clip(badgeShape)
                 .background(Color.Black.copy(alpha = 0.78f), badgeShape)
-                .border(0.5.dp, Color.White.copy(alpha = 0.28f), badgeShape)
+                .border(HairlineWidth, Color.White.copy(alpha = 0.28f), badgeShape)
                 .padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
-            Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(Color.White))
             Text(
                 text = "Playing",
-                style = AppTypography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
+                style = AppTypography.labelSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
                 color = Color.White
             )
         }
@@ -786,9 +809,9 @@ private fun TvEpisodeStillStatusBadge(
                 .size(22.dp)
                 .clip(CircleShape)
                 .background(Color.Black.copy(alpha = 0.74f))
-                .border(0.5.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                .border(HairlineWidth, Color.White.copy(alpha = 0.30f), CircleShape)
         ) {
-            Icon(imageVector = Icons.Rounded.Check, contentDescription = "Watched", tint = Color.White, modifier = Modifier.size(13.dp))
+            Icon(imageVector = LucideIcons.Check, contentDescription = "Watched", tint = Color.White, modifier = Modifier.size(13.dp))
         }
     }
 }
@@ -826,8 +849,10 @@ fun TvSkipIntroOverlay(
 
     LaunchedEffect(visible, controlsVisible) {
         if (visible && !controlsVisible) {
-            delay(90L)
-            runCatching { skipFocusRequester.requestFocus() }
+            for (frame in 0 until 6) {
+                withFrameNanos { }
+                if (runCatching { skipFocusRequester.requestFocus(); true }.getOrDefault(false)) break
+            }
         }
     }
 
@@ -835,8 +860,8 @@ fun TvSkipIntroOverlay(
 
     AnimatedVisibility(
         visible = visible,
-        enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(200)) + scaleIn(initialScale = 0.95f),
-        exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(160)) + scaleOut(targetScale = 0.96f),
+        enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(200, easing = HudEnterEasing)) + scaleIn(tween(200, easing = HudEnterEasing), initialScale = 0.95f),
+        exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing)) + scaleOut(tween(Motion.DurationHudExit, easing = HudExitEasing), targetScale = 0.96f),
         modifier = modifier
     ) {
         TvSkipIntroActionRow(
@@ -866,23 +891,42 @@ private fun TvSkipIntroActionRow(
     onDismiss: () -> Unit,
     onOpenControls: () -> Unit
 ) {
+    var skipBackArmed by remember { mutableStateOf(false) }
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .focusGroup()
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown) {
-                    val isBack = event.key == Key.Back || event.key == Key.Escape ||
-                        event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK ||
-                        event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE
-                    if (isBack) {
-                        onDismiss()
-                        true
-                    } else if (!controlsVisible && event.key == Key.DirectionUp) {
-                        onOpenControls()
-                        true
-                    } else false
+                val isBack = event.key == Key.Back || event.key == Key.Escape ||
+                    event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK ||
+                    event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE
+                if (isBack) {
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            if (event.nativeKeyEvent.repeatCount == 0) skipBackArmed = true
+                            true
+                        }
+                        KeyEventType.KeyUp -> {
+                            val armed = skipBackArmed
+                            skipBackArmed = false
+                            if (armed && !event.nativeKeyEvent.isCanceled) onDismiss()
+                            true
+                        }
+                        else -> false
+                    }
+                } else if (event.type == KeyEventType.KeyDown && !controlsVisible) {
+                    when (event.key) {
+                        Key.DirectionUp -> {
+                            onOpenControls()
+                            true
+                        }
+                        Key.DirectionDown -> {
+                            onDismiss()
+                            true
+                        }
+                        else -> false
+                    }
                 } else false
             }
     ) {
@@ -895,7 +939,7 @@ private fun TvSkipIntroActionRow(
             onSkip = onSkip
         )
         TvCinemaCircleIconButton(
-            icon = Icons.Rounded.Close,
+            icon = LucideIcons.Close,
             contentDescription = "Dismiss",
             size = 40.dp,
             restingAlpha = 0.14f,
@@ -921,7 +965,7 @@ private fun TvSkipIntroCountdownPill(
     val badgeShape = remember { RoundedCornerShape(6.dp) }
     val bgColor by animateColorAsState(
         targetValue = if (isSkipFocused) Color.White else TvOverlayCardSurface,
-        animationSpec = if (reduceMotion || !isSkipFocused) snap() else tween(110),
+        animationSpec = if (reduceMotion || !isSkipFocused) snap() else tween(110, easing = HudEnterEasing),
         label = "tvSkipBg"
     )
     val inkColor = if (isSkipFocused) TvFocusInk else Color.White
@@ -932,7 +976,7 @@ private fun TvSkipIntroCountdownPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
-            .height(42.dp)
+            .height(44.dp)
             .clip(pillShape)
             .background(bgColor, pillShape)
             .drawWithContent {
@@ -968,11 +1012,11 @@ private fun TvSkipIntroCountdownPill(
             .padding(horizontal = 16.dp)
             .testTag(if (isOutro) "tv_skip_outro_pill" else "tv_skip_intro_pill")
     ) {
-        Icon(imageVector = LucideIcons.FastForward, contentDescription = null, tint = inkColor, modifier = Modifier.size(15.dp))
-        Text(text = skipLabel, style = AppTypography.labelLarge.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Medium), color = inkColor, maxLines = 1)
+        Icon(imageVector = LucideIcons.FastForward, contentDescription = null, tint = inkColor, modifier = Modifier.size(16.dp))
+        Text(text = skipLabel, style = AppTypography.labelLarge.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium), color = inkColor, maxLines = 1)
         Text(
             text = "${remainingSeconds}s",
-            style = AppTypography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+            style = AppTypography.labelSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
             color = if (isSkipFocused) Color.White else Color.White.copy(alpha = 0.90f),
             modifier = Modifier
                 .clip(badgeShape)
@@ -1002,22 +1046,25 @@ fun TvUpNextCountdownCard(
     val playNextFocusRequester = remember { FocusRequester() }
     LaunchedEffect(visible, controlsVisible) {
         if (visible && !controlsVisible) {
-            delay(90L)
-            runCatching { playNextFocusRequester.requestFocus() }
+            for (frame in 0 until 6) {
+                withFrameNanos { }
+                if (runCatching { playNextFocusRequester.requestFocus(); true }.getOrDefault(false)) break
+            }
         }
     }
 
+    val reduceMotion = LocalReduceMotion.current
     val safeTotal = totalSeconds.coerceAtLeast(1)
     val progress by animateFloatAsState(
         targetValue = (countdownSeconds.coerceIn(0, safeTotal).toFloat() / safeTotal.toFloat()),
-        animationSpec = tween(durationMillis = 320, easing = LinearEasing),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 320, easing = LinearEasing),
         label = "tvUpNextProgress"
     )
 
     AnimatedVisibility(
         visible = visible && nextEpisode != null,
-        enter = fadeIn(tween(220)) + slideInVertically { it / 3 },
-        exit = fadeOut(tween(160)) + slideOutVertically { it / 3 },
+        enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(220, easing = HudEnterEasing)) + slideInVertically(tween(220, easing = HudEnterEasing)) { it / 3 },
+        exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing)) + slideOutVertically(tween(Motion.DurationHudExit, easing = HudExitEasing)) { it / 3 },
         modifier = modifier
     ) {
         if (nextEpisode != null) {
@@ -1052,19 +1099,46 @@ private fun TvUpNextCountdownSurface(
     val moodColor = rememberHeroMoodGlassColor(label = "tvUpNextMood")
     val cardShape = remember { RoundedCornerShape(20.dp) }
     val thumbUrl = nextEpisode.thumbnail?.takeIf { it.isNotBlank() } ?: fallbackBackdrop
+    var upNextBackArmed by remember { mutableStateOf(false) }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .width(388.dp)
             .heroMoodGlassSurface(shape = cardShape, moodColor = moodColor, isAmoled = isAmoled, solidAlpha = 0.92f)
-            .border(1.dp, Color.White.copy(alpha = 0.16f), cardShape)
+            .border(HairlineWidth, Color.White.copy(alpha = 0.16f), cardShape)
             .padding(18.dp)
             .focusGroup()
             .onPreviewKeyEvent { event ->
-                if (!controlsVisible && event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
-                    onOpenControls()
-                    true
+                val isBack = event.key == Key.Back || event.key == Key.Escape ||
+                    event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK ||
+                    event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE
+                if (isBack) {
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            if (event.nativeKeyEvent.repeatCount == 0) upNextBackArmed = true
+                            true
+                        }
+                        KeyEventType.KeyUp -> {
+                            val armed = upNextBackArmed
+                            upNextBackArmed = false
+                            if (armed && !event.nativeKeyEvent.isCanceled) onDismiss()
+                            true
+                        }
+                        else -> false
+                    }
+                } else if (!controlsVisible && event.type == KeyEventType.KeyDown) {
+                    when (event.key) {
+                        Key.DirectionUp -> {
+                            onOpenControls()
+                            true
+                        }
+                        Key.DirectionDown -> {
+                            onDismiss()
+                            true
+                        }
+                        else -> false
+                    }
                 } else false
             }
             .testTag("tv_up_next_card")
@@ -1076,11 +1150,11 @@ private fun TvUpNextCountdownSurface(
         ) {
             Text(
                 text = "Up next in ${countdownSeconds.coerceAtLeast(0)}s",
-                style = AppTypography.labelMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp, fontFeatureSettings = "tnum"),
-                color = Color.White.copy(alpha = 0.66f)
+                style = AppTypography.labelMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp, fontFeatureSettings = "tnum"),
+                color = Color.White.copy(alpha = 0.68f)
             )
             TvCinemaCircleIconButton(
-                icon = Icons.Rounded.Close, contentDescription = "Dismiss Up Next", size = 30.dp, restingAlpha = 0.08f,
+                icon = LucideIcons.Close, contentDescription = "Dismiss Up Next", size = 30.dp, restingAlpha = 0.08f,
                 onClick = onDismiss, modifier = Modifier.testTag("tv_up_next_dismiss_button")
             )
         }
@@ -1115,11 +1189,15 @@ private fun TvUpNextEpisodePreviewRow(
                 .size(width = 112.dp, height = 63.dp)
                 .clip(thumbShape)
                 .background(Color(0xFF16161E))
-                .border(0.5.dp, Color.White.copy(alpha = 0.14f), thumbShape)
+                .border(HairlineWidth, Color.White.copy(alpha = 0.14f), thumbShape)
         ) {
             if (!thumbUrl.isNullOrBlank()) {
                 AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current).data(thumbUrl).crossfade(200).build(),
+                    model = ImageRequest.Builder(LocalContext.current)
+                        .data(thumbUrl)
+                        .size(224, 126)
+                        .precision(Precision.INEXACT)
+                        .build(),
                     contentDescription = nextEpisode.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -1128,18 +1206,18 @@ private fun TvUpNextEpisodePreviewRow(
         }
         Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
             val codeAndDur = listOfNotNull(
-                "S${nextEpisode.seasonNumber} · E${nextEpisode.episodeNumber}",
+                "S${nextEpisode.seasonNumber}E${nextEpisode.episodeNumber}",
                 nextEpisode.duration?.takeIf { it.isNotBlank() }
             ).joinToString(" · ")
             Text(
                 text = codeAndDur,
-                style = AppTypography.labelSmall.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
-                color = Color.White.copy(alpha = 0.60f),
+                style = AppTypography.labelSmall.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
+                color = Color.White.copy(alpha = 0.66f),
                 maxLines = 1
             )
             Text(
                 text = nextEpisode.title.ifBlank { "Episode ${nextEpisode.episodeNumber}" },
-                style = AppTypography.titleSmall.copy(fontSize = 14.5.sp, fontWeight = FontWeight.Medium),
+                style = AppTypography.titleSmall.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium),
                 color = TextPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -1160,10 +1238,12 @@ fun TvResumeNoticeOverlay(
     onOpenControls: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val isAmoled = LocalAmoledMode.current
     val moodColor = rememberHeroMoodGlassColor(label = "tvResumeNoticeMood")
     val animProgress = remember { Animatable(1f) }
     val startOverFocusRequester = remember { FocusRequester() }
+    var resumeBackArmed by remember { mutableStateOf(false) }
 
     LaunchedEffect(resumeNotice) {
         if (resumeNotice != null) {
@@ -1177,34 +1257,54 @@ fun TvResumeNoticeOverlay(
 
     LaunchedEffect(resumeNotice, controlsVisible) {
         if (resumeNotice != null && !controlsVisible) {
-            delay(100L)
-            runCatching { startOverFocusRequester.requestFocus() }
+            for (frame in 0 until 6) {
+                withFrameNanos { }
+                if (runCatching { startOverFocusRequester.requestFocus(); true }.getOrDefault(false)) break
+            }
         }
     }
 
     AnimatedVisibility(
         visible = resumeNotice != null,
-        enter = fadeIn(tween(200)) + slideInVertically { it / 2 },
-        exit = fadeOut(tween(160)) + slideOutVertically { it / 2 },
+        enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(200, easing = HudEnterEasing)) + slideInVertically(tween(200, easing = HudEnterEasing)) { it / 2 },
+        exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing)) + slideOutVertically(tween(Motion.DurationHudExit, easing = HudExitEasing)) { it / 2 },
         modifier = modifier
     ) {
         val shape = remember { RoundedCornerShape(14.dp) }
         Column(
             modifier = Modifier
                 .heroMoodGlassSurface(shape = shape, moodColor = moodColor, isAmoled = isAmoled, solidAlpha = 0.92f)
-                .border(0.75.dp, Color.White.copy(alpha = 0.16f), shape)
+                .border(HairlineWidth, Color.White.copy(alpha = 0.16f), shape)
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown) {
-                        val isBack = event.key == Key.Back || event.key == Key.Escape ||
-                            event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK ||
-                            event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE
-                        if (isBack) {
-                            onDismiss()
-                            true
-                        } else if (!controlsVisible && event.key == Key.DirectionUp) {
-                            onOpenControls()
-                            true
-                        } else false
+                    val isBack = event.key == Key.Back || event.key == Key.Escape ||
+                        event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK ||
+                        event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE
+                    if (isBack) {
+                        when (event.type) {
+                            KeyEventType.KeyDown -> {
+                                if (event.nativeKeyEvent.repeatCount == 0) resumeBackArmed = true
+                                true
+                            }
+                            KeyEventType.KeyUp -> {
+                                val armed = resumeBackArmed
+                                resumeBackArmed = false
+                                if (armed && !event.nativeKeyEvent.isCanceled) onDismiss()
+                                true
+                            }
+                            else -> false
+                        }
+                    } else if (event.type == KeyEventType.KeyDown && !controlsVisible) {
+                        when (event.key) {
+                            Key.DirectionUp -> {
+                                onOpenControls()
+                                true
+                            }
+                            Key.DirectionDown -> {
+                                onDismiss()
+                                true
+                            }
+                            else -> false
+                        }
                     } else false
                 }
                 .testTag("tv_resume_notice_overlay")
@@ -1216,13 +1316,13 @@ fun TvResumeNoticeOverlay(
             ) {
                 Text(
                     text = resumeNotice ?: "",
-                    style = AppTypography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+                    style = AppTypography.labelLarge.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
                     color = Color.White,
                     maxLines = 1
                 )
                 TvCinemaActionPill(
                     label = "Start Over",
-                    icon = Icons.Rounded.Refresh,
+                    icon = LucideIcons.Refresh,
                     isPrimary = true,
                     height = 34.dp,
                     horizontalPadding = 12.dp,
@@ -1259,8 +1359,10 @@ fun TvFailoverBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val isAmoled = LocalAmoledMode.current
     val moodColor = rememberHeroMoodGlassColor(label = "tvFailoverMood")
+    val density = LocalDensity.current
     var activeNotice by remember { mutableStateOf<FailoverNotice?>(null) }
     var visible by remember { mutableStateOf(false) }
     val progress = remember { Animatable(1f) }
@@ -1282,17 +1384,20 @@ fun TvFailoverBanner(
         }
     }
 
-    val topOffset by animateDpAsState(
-        targetValue = if (controlsVisible) 88.dp else 22.dp,
-        animationSpec = tween(220),
-        label = "tvFailoverTopOffset"
+    val targetTopShiftPx = with(density) { if (controlsVisible) 48.dp.toPx() else 0f }
+    val topShiftPx by animateFloatAsState(
+        targetValue = targetTopShiftPx,
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringFocus,
+        label = "tvFailoverTopShift"
     )
 
     AnimatedVisibility(
         visible = visible && activeNotice != null,
-        enter = fadeIn(tween(180)) + slideInVertically { -it / 2 },
-        exit = fadeOut(tween(150)) + slideOutVertically { -it / 2 },
-        modifier = modifier.padding(top = topOffset)
+        enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(180, easing = HudEnterEasing)) + slideInVertically(tween(180, easing = HudEnterEasing)) { -it / 2 },
+        exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing)) + slideOutVertically(tween(Motion.DurationHudExit, easing = HudExitEasing)) { -it / 2 },
+        modifier = modifier
+            .padding(top = Dimens.TvOverscanPadding)
+            .graphicsLayer { translationY = topShiftPx }
     ) {
         val current = activeNotice ?: return@AnimatedVisibility
         val provider = current.provider.ifBlank { current.serverName }.ifBlank { "Stream" }
@@ -1302,7 +1407,7 @@ fun TvFailoverBanner(
         Column(
             modifier = Modifier
                 .heroMoodGlassSurface(shape = shape, moodColor = moodColor, isAmoled = isAmoled, solidAlpha = 0.92f)
-                .border(0.75.dp, Color.White.copy(alpha = 0.16f), shape)
+                .border(HairlineWidth, Color.White.copy(alpha = 0.16f), shape)
                 .testTag("tv_failover_banner")
         ) {
             Row(
@@ -1312,8 +1417,8 @@ fun TvFailoverBanner(
             ) {
                 BufferingSpinnerArc(modifier = Modifier.size(14.dp))
                 Text(
-                    text = "Switching · $provider · $quality",
-                    style = AppTypography.labelMedium.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+                    text = "Switching to $provider · $quality",
+                    style = AppTypography.labelMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
                     color = Color.White,
                     maxLines = 1
                 )
@@ -1345,87 +1450,66 @@ fun TvQualityConflictDialog(
     onContinueAnyway: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val isAmoled = LocalAmoledMode.current
-    val moodColor = rememberHeroMoodGlassColor(label = "tvConflictDialogMood")
     val reqMbps = (conflict.requiredBitrateBps / 1_000_000L).coerceAtLeast(1)
     val estMbps = (conflict.estimatedBitrateBps / 1_000_000L).coerceAtLeast(1)
     val primaryFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(conflict) {
-        delay(70L)
-        runCatching { primaryFocusRequester.requestFocus() }
-    }
-
-    Dialog(
+    TvModalGlassContainer(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        maxWidth = 500.dp,
+        contentPadding = PaddingValues(28.dp),
+        disableWindowBlur = true,
+        initialFocusRequester = primaryFocusRequester,
+        modifier = Modifier.testTag("tv_quality_conflict_dialog")
     ) {
-        ApplyDialogWindowBlur()
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.72f))
-                .padding(32.dp)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            val shape = remember { RoundedCornerShape(22.dp) }
-            Column(
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier
-                    .widthIn(max = 500.dp)
-                    .heroMoodGlassSurface(shape = shape, moodColor = moodColor, isAmoled = isAmoled, solidAlpha = 0.94f)
-                    .border(1.dp, Color.White.copy(alpha = 0.18f), shape)
-                    .padding(28.dp)
-                    .focusGroup()
-                    .testTag("tv_quality_conflict_dialog")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.WifiOff,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.80f),
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Text(
-                        text = "Bandwidth Warning",
-                        style = AppTypography.titleLarge.copy(fontSize = 19.sp, fontWeight = FontWeight.Medium),
-                        color = TextPrimary
-                    )
-                }
-
-                Text(
-                    text = "Streaming in ${conflict.requestedQuality} needs ~$reqMbps Mbps, while your current network speed is estimated at ~$estMbps Mbps.",
-                    style = AppTypography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 20.sp),
-                    color = Color.White.copy(alpha = 0.68f)
+                Icon(
+                    imageVector = LucideIcons.WifiOff,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.84f),
+                    modifier = Modifier.size(22.dp)
                 )
+                Text(
+                    text = "Bandwidth Warning",
+                    style = AppTypography.titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.Medium),
+                    color = TextPrimary
+                )
+            }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                ) {
-                    TvCinemaActionPill(
-                        label = "Switch to ${conflict.recommendedQuality}",
-                        icon = null,
-                        isPrimary = true,
-                        onClick = onSwitchRecommended,
-                        modifier = Modifier
-                            .weight(1f)
-                            .focusRequester(primaryFocusRequester)
-                            .testTag("tv_conflict_switch_button")
-                    )
-                    TvCinemaActionPill(
-                        label = "Continue Anyway",
-                        icon = null,
-                        isPrimary = false,
-                        onClick = onContinueAnyway,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("tv_conflict_continue_button")
-                    )
-                }
+            Text(
+                text = "Streaming in ${conflict.requestedQuality} needs ~$reqMbps Mbps, while your current network speed is estimated at ~$estMbps Mbps.",
+                style = AppTypography.bodyMedium.copy(fontSize = 16.sp, lineHeight = 22.sp),
+                color = Color.White.copy(alpha = 0.78f)
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+            ) {
+                com.euthopiar.ui.components.TvModalPillButton(
+                    text = "Continue Anyway",
+                    isPrimary = false,
+                    onClick = onContinueAnyway,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("tv_conflict_continue_button")
+                )
+                com.euthopiar.ui.components.TvModalPillButton(
+                    text = "Switch to ${conflict.recommendedQuality}",
+                    isPrimary = true,
+                    onClick = onSwitchRecommended,
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(primaryFocusRequester)
+                        .testTag("tv_conflict_switch_button")
+                )
             }
         }
     }
@@ -1440,32 +1524,37 @@ fun TvPlayerToastPill(
     controlsVisible: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val isAmoled = LocalAmoledMode.current
     val moodColor = rememberHeroMoodGlassColor(label = "tvToastMood")
-    val topOffset by animateDpAsState(
-        targetValue = if (controlsVisible) 88.dp else 22.dp,
-        animationSpec = tween(200),
-        label = "tvToastTopOffset"
+    val density = LocalDensity.current
+    val targetTopShiftPx = with(density) { if (controlsVisible) 48.dp.toPx() else 0f }
+    val topShiftPx by animateFloatAsState(
+        targetValue = targetTopShiftPx,
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringFocus,
+        label = "tvToastTopShift"
     )
 
     AnimatedVisibility(
         visible = message != null,
-        enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { -it / 2 },
-        exit = fadeOut(tween(220)),
-        modifier = modifier.padding(top = topOffset)
+        enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(150, easing = HudEnterEasing)) + slideInVertically(tween(150, easing = HudEnterEasing)) { -it / 2 },
+        exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing)),
+        modifier = modifier
+            .padding(top = Dimens.TvOverscanPadding)
+            .graphicsLayer { translationY = topShiftPx }
     ) {
         message?.let { msg ->
             val shape = remember { RoundedCornerShape(10.dp) }
             Box(
                 modifier = Modifier
                     .heroMoodGlassSurface(shape = shape, moodColor = moodColor, isAmoled = isAmoled, solidAlpha = 0.92f)
-                    .border(0.75.dp, Color.White.copy(alpha = 0.16f), shape)
+                    .border(HairlineWidth, Color.White.copy(alpha = 0.16f), shape)
                     .padding(horizontal = 16.dp, vertical = 9.dp)
                     .testTag("tv_player_toast")
             ) {
                 Text(
                     text = msg,
-                    style = AppTypography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                    style = AppTypography.labelLarge.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium),
                     color = Color.White,
                     maxLines = 1
                 )
@@ -1491,8 +1580,10 @@ fun TvPlayerErrorOverlay(
     val moodColor = rememberHeroMoodGlassColor(label = "tvErrorOverlayMood")
     val primaryFocusRequester = remember { FocusRequester() }
     LaunchedEffect(activeError) {
-        delay(80L)
-        runCatching { primaryFocusRequester.requestFocus() }
+        for (frame in 0 until 6) {
+            withFrameNanos { }
+            if (runCatching { primaryFocusRequester.requestFocus(); true }.getOrDefault(false)) break
+        }
     }
 
     Box(
@@ -1500,7 +1591,7 @@ fun TvPlayerErrorOverlay(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.86f))
-            .padding(32.dp)
+            .padding(Dimens.TvOverscanPadding)
             .testTag("tv_player_error_overlay")
     ) {
         val cardShape = remember { RoundedCornerShape(22.dp) }
@@ -1508,14 +1599,14 @@ fun TvPlayerErrorOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
-                .widthIn(max = 540.dp)
+                .widthIn(max = 600.dp)
                 .heroMoodGlassSurface(shape = cardShape, moodColor = moodColor, isAmoled = isAmoled, solidAlpha = 0.94f)
-                .border(1.dp, Color.White.copy(alpha = 0.18f), cardShape)
+                .border(HairlineWidth, Color.White.copy(alpha = 0.18f), cardShape)
                 .padding(28.dp)
                 .focusGroup()
         ) {
             Icon(
-                imageVector = Icons.Outlined.WifiOff,
+                imageVector = LucideIcons.WifiOff,
                 contentDescription = null,
                 tint = Color.White.copy(alpha = 0.72f),
                 modifier = Modifier.size(36.dp)
@@ -1531,8 +1622,8 @@ fun TvPlayerErrorOverlay(
                 } else {
                     "This stream stopped responding. Return to Sources to pick another mirror or retry."
                 },
-                style = AppTypography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 20.sp),
-                color = Color.White.copy(alpha = 0.64f)
+                style = AppTypography.bodyMedium.copy(fontSize = 16.sp, lineHeight = 22.sp),
+                color = Color.White.copy(alpha = 0.74f)
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1550,7 +1641,7 @@ fun TvPlayerErrorOverlay(
                 }
                 TvCinemaActionPill(
                     label = primaryLabel,
-                    icon = Icons.Rounded.Refresh,
+                    icon = LucideIcons.Refresh,
                     isPrimary = true,
                     onClick = primaryClick,
                     modifier = Modifier

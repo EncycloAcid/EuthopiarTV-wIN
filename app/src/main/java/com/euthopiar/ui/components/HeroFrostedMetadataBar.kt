@@ -54,7 +54,9 @@ import com.euthopiar.R
 import com.euthopiar.core.model.MediaType
 import com.euthopiar.ui.theme.AppFontFamily
 import com.euthopiar.ui.theme.GlassDefaults
+import com.euthopiar.ui.theme.HairlineWidth
 import com.euthopiar.ui.theme.LocalAmoledMode
+import com.euthopiar.ui.theme.LocalLowEndDevice
 import com.euthopiar.ui.theme.RottenTomatoesFresh
 import com.euthopiar.ui.theme.RottenTomatoesRotten
 import com.euthopiar.ui.theme.rememberWindowDimensions
@@ -221,7 +223,8 @@ private fun HeroMetadataChipsLayout(
         }
     }
 
-    val isUsingHaze = hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val isLowEndDevice = LocalLowEndDevice.current
+    val isUsingHaze = !isLowEndDevice && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     Box(modifier = modifier) {
         // Unified Frosted Glass Blur Background Layer
@@ -233,7 +236,7 @@ private fun HeroMetadataChipsLayout(
                     .clip(chipMaskShape)
                     .hazeEffect(state = hazeState!!) {
                         blurRadius = 20.dp
-                        inputScale = HazeInputScale.Fixed(0.75f)
+                        inputScale = HazeInputScale.Fixed(0.35f)
                         tints = listOf(
                             HazeTint(anchorColor.copy(alpha = anchorAlpha)),
                             HazeTint(Color.White.copy(alpha = whiteLiftAlpha))
@@ -357,7 +360,7 @@ private fun HeroGlassChip(
             .clip(chipShape)
             .then(chipBgModifier)
             .border(
-                width = 0.5.dp,
+                width = if (isTV) HairlineWidth else 0.5.dp,
                 brush = specularBorderBrush,
                 shape = chipShape
             )

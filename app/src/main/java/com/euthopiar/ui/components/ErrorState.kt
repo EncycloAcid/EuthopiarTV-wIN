@@ -12,9 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,12 +29,15 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.euthopiar.R
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.theme.AppTypography
 import com.euthopiar.ui.theme.Dimens
 import com.euthopiar.ui.theme.Error
+import com.euthopiar.ui.theme.HairlineWidth
 import com.euthopiar.ui.theme.TextPrimary
 import com.euthopiar.ui.theme.TextSecondary
 import com.euthopiar.ui.theme.rememberWindowDimensions
@@ -55,7 +55,7 @@ fun ErrorState(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     title: String = stringResource(R.string.error_generic_title),
-    icon: ImageVector = Icons.Outlined.WifiOff,
+    icon: ImageVector = LucideIcons.WifiOff,
     retryLabel: String = stringResource(R.string.action_retry),
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null
@@ -72,7 +72,7 @@ fun ErrorState(
                 .size(64.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(Color.White.copy(alpha = 0.06f))
-                .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp)),
+                .border(HairlineWidth, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -99,7 +99,7 @@ fun ErrorState(
 
         Text(
             text = message,
-            style = if (isTv) AppTypography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp) else AppTypography.bodyMedium,
+            style = if (isTv) AppTypography.bodyMedium.copy(fontSize = 16.sp, lineHeight = 24.sp) else AppTypography.bodyMedium,
             color = TextSecondary,
             textAlign = TextAlign.Center
         )
@@ -135,8 +135,8 @@ fun ErrorState(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector = when (error) {
-        is UserError.Offline -> Icons.Outlined.WifiOff
-        else -> Icons.Outlined.ErrorOutline
+        is UserError.Offline -> LucideIcons.WifiOff
+        else -> LucideIcons.ErrorOutline
     },
     retryLabel: String = stringResource(R.string.action_retry),
     secondaryActionLabel: String? = null,
@@ -183,7 +183,7 @@ fun CompactErrorState(
             horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
         ) {
             Icon(
-                imageVector = Icons.Outlined.ErrorOutline,
+                imageVector = LucideIcons.ErrorOutline,
                 contentDescription = null, // decorative - error message conveys context
                 tint = Error,
                 modifier = Modifier.size(Dimens.iconM)
@@ -191,13 +191,13 @@ fun CompactErrorState(
             val isTv = rememberWindowDimensions().isTV
             Text(
                 text = message,
-                style = if (isTv) AppTypography.bodyMedium.copy(fontSize = 14.5.sp) else AppTypography.bodySmall,
+                style = if (isTv) AppTypography.bodyMedium.copy(fontSize = 16.sp, lineHeight = 22.sp) else AppTypography.bodySmall,
                 color = TextSecondary,
                 maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis
             )
         }
-        androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.size(Dimens.spacing8))
+        Spacer(modifier = Modifier.size(Dimens.spacing8))
         SecondaryButton(
             text = retryLabel,
             onClick = onRetry

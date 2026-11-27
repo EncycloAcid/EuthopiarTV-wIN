@@ -1,54 +1,58 @@
 package com.euthopiar.ui.components
 
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -57,7 +61,17 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupProperties
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.theme.AppTypography
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.HairlineWidth
+import com.euthopiar.ui.theme.LocalAmoledMode
+import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.TextPrimary
+import com.euthopiar.ui.theme.TextSecondary
+import kotlinx.coroutines.launch
 
 /**
  * Data model for an option in [GlassDropdownRow].
@@ -86,10 +100,16 @@ fun <T> GlassDropdownRow(
     showTopDivider: Boolean = true,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var triggerFocused by remember { mutableStateOf(false) }
     var triggerWidthDp by remember { mutableStateOf(0.dp) }
 
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
+    val isAmoled = LocalAmoledMode.current
+    val coroutineScope = rememberCoroutineScope()
+    val triggerFocusRequester = remember { FocusRequester() }
+    val currentExpanded by rememberUpdatedState(expanded)
 
     val selectedOption = remember(options, selected) {
         options.firstOrNull { it.value == selected }
@@ -98,17 +118,29 @@ fun <T> GlassDropdownRow(
 
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(durationMillis = 200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringFocus,
         label = "chevronRotation",
     )
 
-    // Remembered shapes, brushes and tokens to prevent per-frame allocations
+    val focusColors = rememberTvGlassFocusColors(
+        isFocused = triggerFocused,
+        isSelected = expanded,
+        unfocusedContainer = Color.White.copy(alpha = 0.08f),
+        selectedContainer = Color.White.copy(alpha = 0.16f),
+        unfocusedContentColor = Color.White,
+        unselectedContentColor = Color.White,
+        unfocusedBorderAlpha = 0.14f,
+        selectedBorderAlpha = 0.28f,
+        reduceMotion = reduceMotion,
+    )
+
     val triggerShape = remember { RoundedCornerShape(20.dp) }
-    val triggerBorderBrush = remember { SolidColor(Color.White.copy(alpha = 0.12f)) }
-    val triggerFillColor = remember { Color.White.copy(alpha = 0.08f) }
     val menuShape = remember { RoundedCornerShape(16.dp) }
-    val menuBorderStroke = remember { BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)) }
-    val menuContainerColor = remember { Color(0xFF1F1F25) }
+    val badgeShape = remember { RoundedCornerShape(3.dp) }
+    val menuBorderStroke = remember { BorderStroke(HairlineWidth, Color.White.copy(alpha = 0.14f)) }
+    val menuContainerColor = remember(isAmoled) {
+        if (isAmoled) Color(0xFF0A0C10) else Color(0xFF1F1F25)
+    }
     val itemShape = remember { RoundedCornerShape(10.dp) }
     val dividerColor = remember { Color.White.copy(alpha = 0.08f) }
     val menuDividerColor = remember { Color.White.copy(alpha = 0.10f) }
@@ -118,7 +150,7 @@ fun <T> GlassDropdownRow(
     ) {
         if (showTopDivider) {
             HorizontalDivider(
-                thickness = 1.dp,
+                thickness = HairlineWidth,
                 color = dividerColor,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -131,7 +163,6 @@ fun <T> GlassDropdownRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Start: Label & optional description
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -140,29 +171,29 @@ fun <T> GlassDropdownRow(
                 Text(
                     text = label,
                     style = AppTypography.titleSmall.copy(
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
                     ),
-                    color = Color.White,
+                    color = TextPrimary,
                 )
 
                 if (!description.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = description,
-                        style = AppTypography.bodySmall.copy(
-                            fontSize = 12.sp,
+                        style = AppTypography.bodyMedium.copy(
+                            fontSize = 16.sp,
+                            lineHeight = 22.sp,
                             fontWeight = FontWeight.Normal,
                         ),
-                        color = Color.White.copy(alpha = 0.50f),
+                        color = TextSecondary,
                     )
                 }
             }
 
-            // End: Trigger and DropdownMenu anchor
             Box(
                 modifier = Modifier
-                    .sizeIn(minHeight = 48.dp)
                     .wrapContentHeight(Alignment.CenterVertically)
                     .onGloballyPositioned { coordinates ->
                         triggerWidthDp = with(density) { coordinates.size.width.toDp() }
@@ -171,6 +202,7 @@ fun <T> GlassDropdownRow(
             ) {
                 Row(
                     modifier = Modifier
+                        .defaultMinSize(minHeight = Dimens.minTouchTarget)
                         .semantics {
                             role = Role.DropdownList
                             contentDescription = if (description != null) {
@@ -180,18 +212,32 @@ fun <T> GlassDropdownRow(
                             }
                             stateDescription = if (expanded) "Expanded" else "Collapsed"
                         }
-                        .clip(triggerShape)
-                        .background(triggerFillColor)
-                        .border(1.dp, triggerBorderBrush, triggerShape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
+                        .focusRequester(triggerFocusRequester)
+                        .tvClickable(
+                            shape = triggerShape,
+                            role = Role.DropdownList,
                             onClickLabel = if (expanded) "Collapse $label menu" else "Expand $label menu",
+                            focusedScale = 1.035f,
+                            pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
+                            focusedBorderWidth = 0.dp,
+                            focusedElevation = 0.dp,
+                            onFocusChange = { triggerFocused = it },
                             onClick = {
-                                expanded = !expanded
+                                if (options.isNotEmpty()) {
+                                    expanded = !expanded
+                                }
                             },
                         )
-                        .padding(start = 14.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
+                        .clip(triggerShape)
+                        .background(focusColors.containerColor)
+                        .then(
+                            if (focusColors.hairlineBorderAlpha > 0.01f) {
+                                Modifier.border(HairlineWidth, focusColors.borderColor, triggerShape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
@@ -199,20 +245,21 @@ fun <T> GlassDropdownRow(
                         Box(
                             modifier = Modifier
                                 .size(10.dp)
-                                .clip(RoundedCornerShape(3.dp))
+                                .clip(badgeShape)
                                 .background(selectedOption.colorBadge)
-                                .border(0.5.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(3.dp))
+                                .border(HairlineWidth, Color.White.copy(alpha = 0.4f), badgeShape),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                     }
 
                     Text(
                         text = selectedTitle,
-                        style = AppTypography.labelMedium.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
+                        style = AppTypography.labelLarge.copy(
+                            fontSize = 16.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
                         ),
-                        color = Color.White,
+                        color = focusColors.contentColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -220,20 +267,20 @@ fun <T> GlassDropdownRow(
                     Spacer(modifier = Modifier.width(6.dp))
 
                     Icon(
-                        imageVector = Icons.Filled.KeyboardArrowDown,
+                        imageVector = LucideIcons.ChevronDown,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = focusColors.contentColor,
                         modifier = Modifier
-                            .size(16.dp)
+                            .size(18.dp)
                             .graphicsLayer {
                                 rotationZ = chevronRotation
                             },
                     )
                 }
 
-                // DropdownMenu aligned to trigger's end edge, opening below it
-                val menuWidth = 236.dp
+                val menuWidth = 280.dp
                 val xOffset = if (triggerWidthDp > 0.dp) triggerWidthDp - menuWidth else 0.dp
+                val isMenuExpanded = expanded && options.isNotEmpty()
 
                 MaterialTheme(
                     colorScheme = MaterialTheme.colorScheme.copy(
@@ -241,9 +288,14 @@ fun <T> GlassDropdownRow(
                     ),
                 ) {
                     DropdownMenu(
-                        expanded = expanded,
+                        expanded = isMenuExpanded,
                         onDismissRequest = { expanded = false },
                         offset = DpOffset(x = xOffset, y = 4.dp),
+                        properties = PopupProperties(
+                            focusable = true,
+                            dismissOnBackPress = true,
+                            dismissOnClickOutside = true,
+                        ),
                         shape = menuShape,
                         containerColor = menuContainerColor,
                         shadowElevation = 0.dp,
@@ -251,15 +303,64 @@ fun <T> GlassDropdownRow(
                         border = menuBorderStroke,
                         modifier = Modifier.width(menuWidth),
                     ) {
+                        val initialFocusIndex = remember(options, selected) {
+                            options.indexOfFirst { it.value == selected }.coerceAtLeast(0)
+                        }
+                        val initialItemFocusRequester = remember { FocusRequester() }
+                        var armedBackKeyDown by remember { mutableStateOf(false) }
+
+                        LaunchedEffect(isMenuExpanded, initialFocusIndex) {
+                            if (isMenuExpanded) {
+                                armedBackKeyDown = false
+                                withFrameNanos { }
+                                withFrameNanos { }
+                                runCatching { initialItemFocusRequester.requestFocus() }
+                            }
+                        }
+
+                        DisposableEffect(Unit) {
+                            onDispose {
+                                coroutineScope.launch {
+                                    withFrameNanos { }
+                                    withFrameNanos { }
+                                    if (!currentExpanded) {
+                                        runCatching { triggerFocusRequester.requestFocus() }
+                                    }
+                                }
+                            }
+                        }
+
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .onPreviewKeyEvent { event ->
+                                    if (event.key == Key.Back || event.key == Key.Escape) {
+                                        when (event.type) {
+                                            KeyEventType.KeyDown -> {
+                                                if (event.nativeKeyEvent.repeatCount == 0) {
+                                                    armedBackKeyDown = true
+                                                }
+                                                true
+                                            }
+                                            KeyEventType.KeyUp -> {
+                                                if (armedBackKeyDown && !event.nativeKeyEvent.isCanceled) {
+                                                    armedBackKeyDown = false
+                                                    expanded = false
+                                                }
+                                                true
+                                            }
+                                            else -> true
+                                        }
+                                    } else {
+                                        false
+                                    }
+                                }
                                 .padding(6.dp),
                         ) {
-                            options.forEach { option ->
+                            options.forEachIndexed { index, option ->
                                 if (option.dividerBefore) {
                                     HorizontalDivider(
-                                        thickness = 1.dp,
+                                        thickness = HairlineWidth,
                                         color = menuDividerColor,
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -268,21 +369,40 @@ fun <T> GlassDropdownRow(
                                 }
 
                                 val isSelected = option.value == selected
-                                val itemInteractionSource = remember { MutableInteractionSource() }
-                                val isPressed by itemInteractionSource.collectIsPressedAsState()
+                                var itemFocused by remember { mutableStateOf(false) }
+                                val itemColors = rememberTvGlassFocusColors(
+                                    isFocused = itemFocused,
+                                    isSelected = isSelected,
+                                    unfocusedContainer = Color.Transparent,
+                                    selectedContainer = Color.White.copy(alpha = 0.12f),
+                                    unfocusedContentColor = Color.White,
+                                    unselectedContentColor = Color.White.copy(alpha = 0.90f),
+                                    unfocusedBorderAlpha = 0f,
+                                    selectedBorderAlpha = 0.18f,
+                                    reduceMotion = reduceMotion,
+                                )
 
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(itemShape)
-                                        .background(
-                                            if (isPressed) Color.White.copy(alpha = 0.06f) else Color.Transparent,
+                                        .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                        .then(
+                                            if (index == initialFocusIndex) {
+                                                Modifier.focusRequester(initialItemFocusRequester)
+                                            } else {
+                                                Modifier
+                                            },
                                         )
-                                        .selectable(
-                                            selected = isSelected,
-                                            interactionSource = itemInteractionSource,
-                                            indication = null,
+                                        .semantics { this.selected = isSelected }
+                                        .tvClickable(
+                                            shape = itemShape,
                                             role = Role.RadioButton,
+                                            onClickLabel = option.title,
+                                            focusedScale = 1.02f,
+                                            pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
+                                            focusedBorderWidth = 0.dp,
+                                            focusedElevation = 0.dp,
+                                            onFocusChange = { itemFocused = it },
                                             onClick = {
                                                 try {
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -295,19 +415,27 @@ fun <T> GlassDropdownRow(
                                                 expanded = false
                                             },
                                         )
-                                        .padding(horizontal = 8.dp, vertical = 9.dp),
+                                        .clip(itemShape)
+                                        .background(itemColors.containerColor)
+                                        .then(
+                                            if (itemColors.hairlineBorderAlpha > 0.01f) {
+                                                Modifier.border(HairlineWidth, itemColors.borderColor, itemShape)
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    // Fixed 18dp leading slot
                                     Box(
                                         modifier = Modifier.size(18.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         if (isSelected) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Check,
+                                                imageVector = LucideIcons.Check,
                                                 contentDescription = "Selected",
-                                                tint = Color.White,
+                                                tint = itemColors.contentColor,
                                                 modifier = Modifier.size(16.dp),
                                             )
                                         }
@@ -319,9 +447,9 @@ fun <T> GlassDropdownRow(
                                         Box(
                                             modifier = Modifier
                                                 .size(12.dp)
-                                                .clip(RoundedCornerShape(3.dp))
+                                                .clip(badgeShape)
                                                 .background(option.colorBadge)
-                                                .border(0.5.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(3.dp))
+                                                .border(HairlineWidth, Color.White.copy(alpha = 0.4f), badgeShape),
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                     }
@@ -331,11 +459,12 @@ fun <T> GlassDropdownRow(
                                     ) {
                                         Text(
                                             text = option.title,
-                                            style = AppTypography.titleSmall.copy(
-                                                fontSize = 14.sp,
+                                            style = AppTypography.bodyMedium.copy(
+                                                fontSize = 16.sp,
+                                                lineHeight = 22.sp,
                                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                             ),
-                                            color = Color.White,
+                                            color = itemColors.contentColor,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -345,10 +474,11 @@ fun <T> GlassDropdownRow(
                                             Text(
                                                 text = option.subtitle,
                                                 style = AppTypography.bodySmall.copy(
-                                                    fontSize = 12.sp,
+                                                    fontSize = 16.sp,
+                                                    lineHeight = 22.sp,
                                                     fontWeight = FontWeight.Normal,
                                                 ),
-                                                color = Color.White.copy(alpha = 0.50f),
+                                                color = itemColors.secondaryContentColor,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )

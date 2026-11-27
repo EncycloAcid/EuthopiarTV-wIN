@@ -6,7 +6,10 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import com.euthopiar.ui.theme.HudEnterEasing
+import com.euthopiar.ui.theme.HudExitEasing
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -17,9 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import com.euthopiar.ui.icons.LucideIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -42,7 +43,6 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.material.icons.outlined.Close
 import com.euthopiar.ui.components.AppAsyncImage
 import com.euthopiar.core.model.EpisodeItem
 import com.euthopiar.data.local.PlaybackHistoryEntity
@@ -92,11 +92,11 @@ fun EpisodeSelectorPill(
             Text(
                 text = "S$s · E$e",
                 color = Color.White,
-                style = PlayerTokens.PillText
+                style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum")
             )
             Spacer(modifier = Modifier.width(4.dp))
             Icon(
-                imageVector = Icons.Outlined.KeyboardArrowDown,
+                imageVector = LucideIcons.ChevronDown,
                 contentDescription = if (isOpen) "Close Episode Selector" else "Open Episode Selector",
                 tint = Color.White,
                 modifier = Modifier
@@ -137,19 +137,10 @@ fun TopBarSpeedPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            if (isCustomSpeed) {
-                Box(
-                    modifier = Modifier
-                        .size(PlayerTokens.SizeActiveDot)
-                        .clip(PlayerTokens.RadiusCircle)
-                        .background(Color.White)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-            }
             Text(
                 text = speedLabel,
                 color = Color.White,
-                style = PlayerTokens.PillText
+                style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum")
             )
         }
     }
@@ -179,6 +170,7 @@ fun EpisodeSelectorPanel(
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val haptic = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
 
     BackHandler(enabled = isOpen) {
         onDismiss()
@@ -203,16 +195,24 @@ fun EpisodeSelectorPanel(
 
         AnimatedVisibility(
             visible = isOpen,
-            enter = fadeIn(animationSpec = tween(PlayerTokens.SidePanelEnterMs, easing = PlayerTokens.EaseOut)) +
+            enter = if (reduceMotion) {
+                fadeIn(snap())
+            } else {
+                fadeIn(animationSpec = tween(PlayerTokens.SidePanelEnterMs, easing = HudEnterEasing)) +
                     scaleIn(
                         initialScale = 0.98f,
-                        animationSpec = tween(PlayerTokens.SidePanelEnterMs, easing = PlayerTokens.EaseOut)
-                    ),
-            exit = fadeOut(animationSpec = tween(PlayerTokens.SidePanelExitMs, easing = PlayerTokens.EaseIn)) +
+                        animationSpec = tween(PlayerTokens.SidePanelEnterMs, easing = HudEnterEasing)
+                    )
+            },
+            exit = if (reduceMotion) {
+                fadeOut(snap())
+            } else {
+                fadeOut(animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)) +
                     scaleOut(
                         targetScale = 0.98f,
-                        animationSpec = tween(PlayerTokens.SidePanelExitMs, easing = PlayerTokens.EaseIn)
-                    ),
+                        animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing)
+                    )
+            },
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
@@ -281,7 +281,7 @@ fun EpisodeSelectorPanel(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Close,
+                                imageVector = LucideIcons.Close,
                                 contentDescription = "Close",
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
@@ -295,7 +295,12 @@ fun EpisodeSelectorPanel(
                     AnimatedContent(
                         targetState = selectedSeasonInPanel,
                         transitionSpec = {
-                            fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+                            if (reduceMotion) {
+                                fadeIn(snap()).togetherWith(fadeOut(snap()))
+                            } else {
+                                fadeIn(tween(150, easing = HudEnterEasing))
+                                    .togetherWith(fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing)))
+                            }
                         },
                         label = "episodesListCrossfade",
                         modifier = Modifier.weight(1f, fill = false)
@@ -316,7 +321,7 @@ fun EpisodeSelectorPanel(
                                 Text(
                                     text = "No episodes available",
                                     color = Color.White.copy(alpha = 0.50f),
-                                    style = PlayerTokens.SheetSubtitle
+                                    style = PlayerTokens.SheetSubtitle.copy(fontSize = 16.sp)
                                 )
                             }
                         } else {
@@ -338,7 +343,8 @@ fun EpisodeSelectorPanel(
                             ) {
                                 items(
                                     items = seasonEpisodes,
-                                    key = { it.id.ifBlank { "${it.seasonNumber}_${it.episodeNumber}" } }
+                                    key = { it.id.ifBlank { "${it.seasonNumber}_${it.episodeNumber}" } },
+                                    contentType = { "episode_row" }
                                 ) { episodeItem ->
                                     val isNowPlaying = (currentSeason ?: 1) == episodeItem.seasonNumber &&
                                             (currentEpisode ?: 1) == episodeItem.episodeNumber
@@ -424,6 +430,7 @@ private fun EpisodeSelectorRow(
                 contentDescription = episode.title,
                 contentScale = ContentScale.Crop,
                 titleForFallback = "E${episode.episodeNumber}",
+                targetSize = coil3.size.Size(320, 180),
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -439,7 +446,7 @@ private fun EpisodeSelectorRow(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Check,
+                        imageVector = LucideIcons.Check,
                         contentDescription = "Watched",
                         tint = PlayerTokens.LabelDark,
                         modifier = Modifier.size(PlayerTokens.IconCheck)
@@ -478,7 +485,7 @@ private fun EpisodeSelectorRow(
             Text(
                 text = episode.title.ifBlank { "Episode ${episode.episodeNumber}" },
                 color = Color.White,
-                style = PlayerTokens.RowTitle,
+                style = PlayerTokens.RowTitle.copy(fontSize = 16.sp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -486,33 +493,29 @@ private fun EpisodeSelectorRow(
             Spacer(modifier = Modifier.height(2.dp))
 
             if (isNowPlaying) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(PlayerTokens.SizeActiveDot)
-                            .clip(PlayerTokens.RadiusCircle)
-                            .background(Color.White)
+                Text(
+                    text = "NOW PLAYING",
+                    color = Color.White,
+                    style = PlayerTokens.SectionLabel.copy(
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        fontFeatureSettings = "tnum",
+                        color = Color.White
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "NOW PLAYING",
-                        color = Color.White,
-                        style = PlayerTokens.SectionLabel.copy(color = Color.White)
-                    )
-                }
+                )
             } else {
                 val dur = episode.duration?.ifBlank { null } ?: "45m"
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "E${episode.episodeNumber}",
                         color = Color.White.copy(alpha = 0.70f),
-                        style = PlayerTokens.RowMeta
+                        style = PlayerTokens.RowMeta.copy(fontSize = 14.sp, fontFeatureSettings = "tnum")
                     )
-                    Dot()
+                    Dot(style = PlayerTokens.RowMeta.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"))
                     Text(
                         text = dur,
                         color = Color.White.copy(alpha = 0.70f),
-                        style = PlayerTokens.RowMeta
+                        style = PlayerTokens.RowMeta.copy(fontSize = 14.sp, fontFeatureSettings = "tnum")
                     )
                 }
             }
@@ -522,8 +525,8 @@ private fun EpisodeSelectorRow(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = epDesc.trim(),
-                    color = Color.White.copy(alpha = 0.45f),
-                    style = PlayerTokens.RowMeta.copy(fontSize = 11.sp, lineHeight = 15.sp),
+                    color = Color.White.copy(alpha = 0.56f),
+                    style = PlayerTokens.RowMeta.copy(fontSize = 14.sp, lineHeight = 18.sp, fontFeatureSettings = "tnum"),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -623,11 +626,11 @@ private fun SeasonGlassDropdown(
                 Text(
                     text = "Season $selectedSeason",
                     color = Color.White,
-                    style = PlayerTokens.PillText.copy(fontSize = 13.sp)
+                    style = PlayerTokens.PillText.copy(fontSize = 14.sp, fontFeatureSettings = "tnum")
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    imageVector = LucideIcons.ChevronDown,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier
@@ -655,12 +658,12 @@ private fun SeasonGlassDropdown(
                     LazyColumn(
                         modifier = Modifier.heightIn(max = 240.dp)
                     ) {
-                        items(seasons, key = { it }) { seasonNum ->
+                        items(seasons, key = { it }, contentType = { "season_row" }) { seasonNum ->
                             val isSelected = seasonNum == selectedSeason
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(40.dp)
+                                    .height(48.dp)
                                     .clip(PlayerTokens.RadiusSmall)
                                     .background(if (isSelected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
                                     .tvFocusable(shape = PlayerTokens.RadiusSmall)
@@ -679,7 +682,7 @@ private fun SeasonGlassDropdown(
                                 Text(
                                     text = "Season $seasonNum",
                                     color = Color.White,
-                                    style = PlayerTokens.RowTitle.copy(fontSize = 13.sp)
+                                    style = PlayerTokens.RowTitle.copy(fontSize = 16.sp)
                                 )
                                 if (isSelected) {
                                     Box(
@@ -690,7 +693,7 @@ private fun SeasonGlassDropdown(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.Check,
+                                            imageVector = LucideIcons.Check,
                                             contentDescription = "Selected",
                                             tint = PlayerTokens.LabelDark,
                                             modifier = Modifier.size(PlayerTokens.IconCheck)

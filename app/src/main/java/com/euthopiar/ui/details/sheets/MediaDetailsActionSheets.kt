@@ -1,19 +1,15 @@
 package com.euthopiar.ui.details.sheets
 
 import android.os.Build
+import android.view.View
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -25,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -35,21 +32,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -58,25 +51,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ChevronRight
 import com.euthopiar.ui.icons.LucideIcons
-import androidx.compose.material.icons.outlined.PlaylistAdd
-import androidx.compose.material.icons.outlined.VideoLibrary
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import com.euthopiar.ui.theme.pressable
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -107,49 +87,55 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import kotlin.math.roundToInt
 import coil3.compose.AsyncImage
 import com.euthopiar.data.repository.Playlist
 import com.euthopiar.data.repository.PlaylistItem
 import com.euthopiar.data.repository.PlaylistRepository
 import com.euthopiar.ui.components.LocalTvContentFocusMemory
+import com.euthopiar.ui.components.LocalTvContentFocusRoute
+import com.euthopiar.ui.components.TvModalButtonRow
 import com.euthopiar.ui.components.rememberTvGlassFocusColors
+import com.euthopiar.ui.components.restoreFocusAfterFrame
 import com.euthopiar.ui.components.tvClickable
-import com.euthopiar.ui.library.LibraryColors
-import com.euthopiar.ui.library.LibraryDimens
 import com.euthopiar.ui.library.sanitizeTitle
 import com.euthopiar.ui.navigation.LocalNavbarVisible
 import com.euthopiar.ui.theme.AppFontFamily
-import com.euthopiar.ui.theme.ApplyDialogWindowBlur
+import com.euthopiar.ui.theme.Dimens
 import com.euthopiar.ui.theme.EuthopiarGlassTokens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.HairlineWidth
+import com.euthopiar.ui.theme.HudExitEasing
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
 import com.euthopiar.ui.theme.heroMoodGlassSurface
 import com.euthopiar.ui.theme.rememberHeroMoodGlassColor
 import com.euthopiar.ui.theme.rememberWindowDimensions
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -199,16 +185,15 @@ fun MediaDetailsActionSheet(
     val density = LocalDensity.current
     val navbarVisible = LocalNavbarVisible.current
     val isTv = rememberWindowDimensions().isTV
+    val parentFocusMemory = LocalTvContentFocusMemory.current
+    val parentFocusRoute = LocalTvContentFocusRoute.current ?: parentFocusMemory?.activeRoute
+    val parentView = LocalView.current
 
-    DisposableEffect(isTv) {
-        if (isTv) {
-            onDispose { }
-        } else {
-            val previousVisible = navbarVisible.value
-            navbarVisible.value = false
-            onDispose {
-                navbarVisible.value = previousVisible
-            }
+    DisposableEffect(navbarVisible) {
+        val previousVisible = navbarVisible.value
+        navbarVisible.value = false
+        onDispose {
+            navbarVisible.value = previousVisible
         }
     }
 
@@ -222,7 +207,7 @@ fun MediaDetailsActionSheet(
         } else {
             sheetProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f)
+                animationSpec = EuthopiarMotionTokens.SpringDialogScale
             )
         }
     }
@@ -236,7 +221,7 @@ fun MediaDetailsActionSheet(
                 } else {
                     sheetProgress.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 160, easing = LinearOutSlowInEasing)
+                        animationSpec = tween(durationMillis = Motion.DurationHudExit, easing = HudExitEasing)
                     )
                     onDismiss()
                 }
@@ -288,7 +273,9 @@ fun MediaDetailsActionSheet(
             SheetScreen.WATCHLIST_CATEGORY -> dismissWithAnim()
         }
     }
-    BackHandler(enabled = true, onBack = handleSheetBack)
+    if (!isTv) {
+        BackHandler(enabled = true, onBack = handleSheetBack)
+    }
 
     val isAmoled = LocalAmoledMode.current
     val maxSheetHeight = (configuration.screenHeightDp * if (isTv) 0.78f else 0.85f).dp
@@ -418,18 +405,73 @@ fun MediaDetailsActionSheet(
     }
 
     if (isTv) {
+        DisposableEffect(parentView, parentFocusMemory, parentFocusRoute) {
+            onDispose {
+                if (parentFocusMemory != null && parentFocusRoute != null) {
+                    val lifecycleOwner = parentView.findViewTreeLifecycleOwner()
+                    if (lifecycleOwner != null) {
+                        lifecycleOwner.lifecycleScope.launch {
+                            awaitFrame()
+                            var remainingFrames = 6
+                            while (parentView.isAttachedToWindow &&
+                                !parentView.hasWindowFocus() &&
+                                remainingFrames > 0
+                            ) {
+                                awaitFrame()
+                                remainingFrames--
+                            }
+                            if (parentView.isAttachedToWindow &&
+                                parentView.hasWindowFocus() &&
+                                parentFocusMemory.activeRoute == parentFocusRoute
+                            ) {
+                                parentFocusMemory.restoreFocusAfterFrame(parentFocusRoute)
+                            }
+                        }
+                    } else {
+                        parentView.postOnAnimation {
+                            if (parentView.isAttachedToWindow &&
+                                parentView.hasWindowFocus() &&
+                                parentFocusMemory.activeRoute == parentFocusRoute
+                            ) {
+                                parentFocusMemory.tryRestoreExactForRoute(parentFocusRoute) ||
+                                    parentFocusMemory.restoreFallbackForRoute(parentFocusRoute)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         Dialog(
             onDismissRequest = dismissWithAnim,
             properties = DialogProperties(
-                dismissOnBackPress = false,
+                dismissOnBackPress = !isEditingPlaylistName,
                 dismissOnClickOutside = true,
                 usePlatformDefaultWidth = false,
                 decorFitsSystemWindows = false
             )
         ) {
-            ApplyDialogWindowBlur(enabled = !isAmoled)
-            BackHandler(enabled = !isEditingPlaylistName, onBack = handleSheetBack)
+            val dialogView = LocalView.current
+            androidx.compose.runtime.SideEffect {
+                val window = (dialogView.parent as? DialogWindowProvider)?.window
+                    ?: generateSequence(dialogView.parent) { it.parent }
+                        .filterIsInstance<DialogWindowProvider>()
+                        .firstOrNull()?.window
+                if (window != null) {
+                    window.setDimAmount(0f)
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val lp = window.attributes
+                        if (lp.blurBehindRadius != 0) {
+                            lp.blurBehindRadius = 0
+                            window.attributes = lp
+                        }
+                    }
+                }
+            }
+
             var sheetBackArmed by remember { mutableStateOf(false) }
+            BackHandler(enabled = !isEditingPlaylistName && !sheetBackArmed, onBack = handleSheetBack)
             CompositionLocalProvider(LocalTvContentFocusMemory provides null) {
                 Box(
                     modifier = modifier
@@ -438,7 +480,6 @@ fun MediaDetailsActionSheet(
                             val a = if (reduceMotion) 1f else (sheetProgress.value / (250f / 340f)).coerceIn(0f, 1f)
                             drawRect(Color.Black.copy(alpha = (EuthopiarGlassTokens.ScrimAlpha * a).coerceIn(0f, EuthopiarGlassTokens.ScrimAlpha)))
                         }
-                        .focusProperties { canFocus = false }
                         .onPreviewKeyEvent { event ->
                             if (!isEditingPlaylistName && (event.key == Key.Back || event.key == Key.Escape)) {
                                 when (event.type) {
@@ -456,51 +497,46 @@ fun MediaDetailsActionSheet(
                                         }
                                         true
                                     }
-                                    else -> false
+                                    else -> true
                                 }
                             } else {
                                 false
                             }
                         }
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = dismissWithAnim
-                        ),
+                        .pointerInput(Unit) {
+                            detectTapGestures { dismissWithAnim() }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
-                    modifier = Modifier
-                        .widthIn(min = 420.dp, max = 520.dp)
-                        .heightIn(max = maxSheetHeight)
-                        .padding(24.dp)
-                        .graphicsLayer {
-                            val v = if (reduceMotion) 1f else sheetProgress.value.coerceIn(0f, 1f)
-                            val scale = if (reduceMotion) 1f else 0.94f + 0.06f * v
-                            scaleX = scale
-                            scaleY = scale
-                            alpha = v
-                        }
-                        .focusProperties { canFocus = false }
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { /* prevent click through */ }
-                        )
-                        .heroMoodGlassSurface(
-                            shape = sheetShape,
-                            moodColor = heroMoodColor,
-                            isAmoled = isAmoled,
-                            hazeState = null,
-                            blurRadius = EuthopiarGlassTokens.BlurRadius,
-                            borderWidth = EuthopiarGlassTokens.HairlineWidth,
-                            topLightAlpha = 0.12f,
-                            catchlightAlpha = 0.40f,
-                            useWindowBlurTranslucentFill = !isAmoled
-                        )
-                ) {
-                    SheetScreenHost(includeDragHandle = false)
-                }
+                        modifier = Modifier
+                            .widthIn(min = 420.dp, max = 520.dp)
+                            .heightIn(max = maxSheetHeight)
+                            .padding(Dimens.TvOverscanPadding)
+                            .graphicsLayer {
+                                val v = if (reduceMotion) 1f else sheetProgress.value.coerceIn(0f, 1f)
+                                val scale = if (reduceMotion) 1f else 0.94f + 0.06f * v
+                                scaleX = scale
+                                scaleY = scale
+                                alpha = v
+                            }
+                            .pointerInput(Unit) {
+                                detectTapGestures { }
+                            }
+                            .heroMoodGlassSurface(
+                                shape = sheetShape,
+                                moodColor = heroMoodColor,
+                                isAmoled = isAmoled,
+                                hazeState = null,
+                                blurRadius = EuthopiarGlassTokens.BlurRadius,
+                                borderWidth = HairlineWidth,
+                                topLightAlpha = 0.12f,
+                                catchlightAlpha = 0.40f,
+                                useWindowBlurTranslucentFill = false
+                            )
+                    ) {
+                        SheetScreenHost(includeDragHandle = false)
+                    }
                 }
             }
         }
@@ -603,7 +639,7 @@ private fun WatchlistCategoryContent(
     val firstFocusRequester = remember { FocusRequester() }
     LaunchedEffect(isTv) {
         if (isTv) {
-            kotlinx.coroutines.yield()
+            withFrameNanos { }
             runCatching { firstFocusRequester.requestFocus() }
         }
     }
@@ -630,16 +666,16 @@ private fun WatchlistCategoryContent(
             style = TextStyle(
                 fontFamily = AppFontFamily,
                 fontWeight = FontWeight.Normal,
-                fontSize = if (isTv) 15.sp else 12.sp,
-                lineHeight = if (isTv) 20.sp else 16.sp,
-                color = Color.White.copy(alpha = 0.62f)
+                fontSize = if (isTv) 16.sp else 12.sp,
+                lineHeight = if (isTv) 22.sp else 16.sp,
+                color = Color.White.copy(alpha = 0.68f)
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
 
         Spacer(modifier = Modifier.height(12.dp))
-        HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
+        HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.14f))
         if (isTv) Spacer(modifier = Modifier.height(10.dp))
 
         val categories = remember {
@@ -661,7 +697,7 @@ private fun WatchlistCategoryContent(
                 val icon = when (key) {
                     "TO_BE_WATCHED" -> LucideIcons.Bookmark
                     "WATCHING" -> LucideIcons.Play
-                    else -> Icons.Outlined.CheckCircle
+                    else -> LucideIcons.CheckCircle
                 }
                 val isSelected = selectedCategoryKey == key
 
@@ -685,29 +721,29 @@ private fun WatchlistCategoryContent(
                 )
 
                 if (!isTv) {
-                    HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
+                    HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.14f))
                 }
             }
         }
 
         if (isTv) {
             Spacer(modifier = Modifier.height(10.dp))
-            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
+            HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.14f))
             Spacer(modifier = Modifier.height(10.dp))
         }
 
         SheetActionRow(
-            icon = Icons.Outlined.PlaylistAdd,
+            icon = LucideIcons.PlaylistAdd,
             title = "Add to playlist",
             hint = null,
-            trailingIcon = Icons.Outlined.ChevronRight,
+            trailingIcon = LucideIcons.ChevronRight,
             isTv = isTv,
             onClick = onNavigateToPlaylist
         )
 
         if (!currentStatus.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(if (isTv) 10.dp else 0.dp))
-            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
+            HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.14f))
             Spacer(modifier = Modifier.height(10.dp))
             var removeFocused by remember { mutableStateOf(false) }
             val removeColors = if (isTv) {
@@ -715,9 +751,9 @@ private fun WatchlistCategoryContent(
                     isFocused = removeFocused,
                     unfocusedContainer = Color.White.copy(alpha = 0.06f),
                     focusedContainer = Color.White,
-                    focusedContentColor = Color(0xFFB91C1C),
-                    unfocusedContentColor = Color.White.copy(alpha = 0.84f),
-                    unselectedContentColor = Color.White.copy(alpha = 0.84f),
+                    focusedContentColor = Color(0xFF991B1B),
+                    unfocusedContentColor = Color.White.copy(alpha = 0.86f),
+                    unselectedContentColor = Color.White.copy(alpha = 0.86f),
                     unfocusedBorderAlpha = 0.14f,
                     reduceMotion = LocalReduceMotion.current
                 )
@@ -732,8 +768,8 @@ private fun WatchlistCategoryContent(
                             Modifier
                                 .tvClickable(
                                     shape = RoundedCornerShape(14.dp),
-                                    focusedScale = 1.03f,
-                                    pressScale = 0.965f,
+                                    focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                                    pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                                     focusedBorderWidth = 0.dp,
                                     focusedElevation = 6.dp,
                                     onFocusChange = { removeFocused = it },
@@ -742,7 +778,7 @@ private fun WatchlistCategoryContent(
                                 )
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(removeColors.containerColor)
-                                .border(0.6.dp, removeColors.borderColor, RoundedCornerShape(14.dp))
+                                .border(HairlineWidth, removeColors.borderColor, RoundedCornerShape(14.dp))
                         } else {
                             Modifier.clickable(
                                 role = Role.Button,
@@ -757,7 +793,7 @@ private fun WatchlistCategoryContent(
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontWeight = if (isTv && removeFocused) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = if (isTv) 15.sp else 13.sp,
+                        fontSize = if (isTv) 16.sp else 13.sp,
                         color = if (isTv && removeColors != null) removeColors.contentColor else Color.White.copy(alpha = 0.65f)
                     )
                 )
@@ -783,7 +819,7 @@ private fun AddToPlaylistContent(
     val primaryFocusRequester = remember { FocusRequester() }
     LaunchedEffect(isTv) {
         if (isTv) {
-            kotlinx.coroutines.yield()
+            withFrameNanos { }
             runCatching { primaryFocusRequester.requestFocus() }
         }
     }
@@ -806,7 +842,8 @@ private fun AddToPlaylistContent(
                             if (isTv) {
                                 Modifier.tvClickable(
                                     shape = RoundedCornerShape(12.dp),
-                                    focusedScale = 1.06f,
+                                    focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                                    pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                                     focusedBorderWidth = 0.dp,
                                     onFocusChange = { backFocused = it },
                                     onClickLabel = "Back to categories",
@@ -823,11 +860,11 @@ private fun AddToPlaylistContent(
                             .size(36.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (isTv && backFocused) Color.White else Color.White.copy(alpha = 0.07f))
-                            .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
+                            .border(HairlineWidth, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            imageVector = LucideIcons.ArrowBack,
                             contentDescription = "Back to categories",
                             tint = if (isTv && backFocused) Color(0xFF0B0B0F) else Color.White,
                             modifier = Modifier.size(18.dp)
@@ -855,9 +892,9 @@ private fun AddToPlaylistContent(
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Normal,
-                        fontSize = if (isTv) 15.sp else 12.sp,
-                        lineHeight = if (isTv) 20.sp else 16.sp,
-                        color = Color.White.copy(alpha = 0.62f)
+                        fontSize = if (isTv) 16.sp else 12.sp,
+                        lineHeight = if (isTv) 22.sp else 16.sp,
+                        color = Color.White.copy(alpha = 0.68f)
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -866,21 +903,21 @@ private fun AddToPlaylistContent(
         }
 
         Spacer(modifier = Modifier.height(12.dp))
-        HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
+        HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.14f))
         if (isTv) Spacer(modifier = Modifier.height(10.dp))
 
         SheetActionRow(
-            icon = Icons.Outlined.Add,
+            icon = LucideIcons.Add,
             title = "New playlist",
-            hint = "Name it and add this title",
-            trailingIcon = Icons.Outlined.ChevronRight,
+            hint = null,
+            trailingIcon = LucideIcons.ChevronRight,
             isTv = isTv,
             modifier = if (isTv) Modifier.focusRequester(primaryFocusRequester) else Modifier,
             onClick = onNewPlaylistClick
         )
 
         if (isTv) Spacer(modifier = Modifier.height(10.dp))
-        HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
+        HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.14f))
 
         if (playlists.isEmpty()) {
             Column(
@@ -894,11 +931,11 @@ private fun AddToPlaylistContent(
                         .size(52.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(Color.White.copy(alpha = 0.07f))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp)),
+                        .border(HairlineWidth, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.PlaylistAdd,
+                        imageVector = LucideIcons.PlaylistAdd,
                         contentDescription = null,
                         tint = Color.White.copy(alpha = 0.70f),
                         modifier = Modifier.size(24.dp)
@@ -912,7 +949,7 @@ private fun AddToPlaylistContent(
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Medium,
-                        fontSize = if (isTv) 17.sp else 16.sp,
+                        fontSize = if (isTv) 18.sp else 16.sp,
                         color = Color.White
                     )
                 )
@@ -924,12 +961,12 @@ private fun AddToPlaylistContent(
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Normal,
-                        fontSize = if (isTv) 15.sp else 12.sp,
-                        color = Color.White.copy(alpha = 0.58f)
+                        fontSize = if (isTv) 16.sp else 12.sp,
+                        color = Color.White.copy(alpha = 0.64f)
                     )
                 )
             }
-            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
+            HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.14f))
         } else {
             val playlistListState = rememberLazyListState()
             Box(modifier = Modifier.fillMaxWidth()) {
@@ -943,7 +980,8 @@ private fun AddToPlaylistContent(
                 ) {
                     items(
                         items = playlists,
-                        key = { it.id }
+                        key = { it.id },
+                        contentType = { "sheet_playlist_row" }
                     ) { playlist ->
                         val isAlreadyIn = remember(playlist.items, playlistItem.uniqueKey) {
                             playlist.items.any { it.uniqueKey == playlistItem.uniqueKey }
@@ -962,7 +1000,7 @@ private fun AddToPlaylistContent(
                         )
 
                         if (!isTv) {
-                            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
+                            HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.14f))
                         }
                     }
                 }
@@ -1000,6 +1038,7 @@ private fun NewPlaylistNamingContent(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val namePillRequester = remember { FocusRequester() }
     val textInputRequester = remember { FocusRequester() }
+    val cancelButtonRequester = remember { FocusRequester() }
     val confirmButtonRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     val reduceMotion = LocalReduceMotion.current
@@ -1009,11 +1048,10 @@ private fun NewPlaylistNamingContent(
 
     LaunchedEffect(isTv) {
         onEditingStateChange(false)
+        withFrameNanos { }
         if (isTv) {
-            delay(60)
             runCatching { namePillRequester.requestFocus() }
         } else {
-            delay(100)
             runCatching { textInputRequester.requestFocus() }
         }
     }
@@ -1080,7 +1118,8 @@ private fun NewPlaylistNamingContent(
                         if (isTv) {
                             Modifier.tvClickable(
                                 shape = RoundedCornerShape(12.dp),
-                                focusedScale = 1.06f,
+                                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                                 focusedBorderWidth = 0.dp,
                                 onFocusChange = { backFocused = it },
                                 onClickLabel = "Back",
@@ -1102,11 +1141,11 @@ private fun NewPlaylistNamingContent(
                         .size(36.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (isTv && backFocused) Color.White else Color.White.copy(alpha = 0.07f))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
+                        .border(HairlineWidth, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                        imageVector = LucideIcons.ArrowBack,
                         contentDescription = "Back",
                         tint = if (isTv && backFocused) Color(0xFF0B0B0F) else Color.White,
                         modifier = Modifier.size(18.dp)
@@ -1143,8 +1182,8 @@ private fun NewPlaylistNamingContent(
                     .focusRequester(namePillRequester)
                     .tvClickable(
                         shape = RoundedCornerShape(14.dp),
-                        focusedScale = 1.03f,
-                        pressScale = 0.97f,
+                        focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                        pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                         focusedBorderWidth = 0.dp,
                         focusedElevation = 6.dp,
                         onFocusChange = { isPillFocused = it },
@@ -1154,7 +1193,7 @@ private fun NewPlaylistNamingContent(
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color.White.copy(alpha = if (isPillFocused) 0.15f else 0.08f))
                     .border(
-                        width = if (isPillFocused) 1.5.dp else 0.6.dp,
+                        width = if (isPillFocused) 1.5.dp else HairlineWidth,
                         color = when {
                             isPillFocused -> Color.White
                             errorMessage != null -> Color.White.copy(alpha = 0.55f)
@@ -1166,7 +1205,7 @@ private fun NewPlaylistNamingContent(
                 contentAlignment = Alignment.CenterStart
             ) {
                 Text(
-                    text = if (name.isEmpty()) "Press OK to enter playlist name" else name,
+                    text = if (name.isEmpty()) "Enter playlist name" else name,
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontWeight = if (name.isNotEmpty()) FontWeight.Medium else FontWeight.Normal,
@@ -1188,7 +1227,7 @@ private fun NewPlaylistNamingContent(
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color.White.copy(alpha = if (isTv && isNameFieldFocused) 0.11f else 0.07f))
                     .border(
-                        width = if (isTv && isNameFieldFocused) 1.4.dp else 0.5.dp,
+                        width = if (isTv && isNameFieldFocused) 1.4.dp else HairlineWidth,
                         color = when {
                             isTv && isNameFieldFocused -> Color.White
                             errorMessage != null -> Color.White.copy(alpha = 0.50f)
@@ -1284,8 +1323,8 @@ private fun NewPlaylistNamingContent(
                     text = errorMessage!!,
                     style = TextStyle(
                         fontFamily = AppFontFamily,
-                        fontSize = if (isTv) 14.sp else 12.sp,
-                        color = Color.White.copy(alpha = 0.78f)
+                        fontSize = if (isTv) 16.sp else 12.sp,
+                        color = Color.White.copy(alpha = 0.82f)
                     )
                 )
             } else {
@@ -1297,9 +1336,9 @@ private fun NewPlaylistNamingContent(
                     text = "${name.length}/40",
                     style = TextStyle(
                         fontFamily = AppFontFamily,
-                        fontSize = if (isTv) 13.sp else 11.sp,
+                        fontSize = if (isTv) 14.sp else 11.sp,
                         fontFeatureSettings = "tnum",
-                        color = Color.White.copy(alpha = 0.64f)
+                        color = Color.White.copy(alpha = 0.68f)
                     )
                 )
             }
@@ -1307,9 +1346,7 @@ private fun NewPlaylistNamingContent(
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        // White Pill Button "Create and add"
         val isButtonActive = trimmed.isNotEmpty() && !isDuplicate
-        var confirmFocused by remember { mutableStateOf(false) }
         val onSubmitClick = {
             if (trimmed.isEmpty()) {
                 errorMessage = "Enter a name"
@@ -1321,61 +1358,45 @@ private fun NewPlaylistNamingContent(
                 onConfirm(trimmed)
             }
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (isTv) 50.dp else 48.dp)
-                .zIndex(if (isTv && confirmFocused) 2f else 0f)
-                .then(
-                    if (isTv) {
-                        val confirmColors = rememberTvGlassFocusColors(
-                            isFocused = confirmFocused,
-                            isPrimary = isButtonActive,
-                            unfocusedContainer = Color.White.copy(alpha = 0.14f),
-                            primaryUnfocusedContainer = Color.White.copy(alpha = 0.88f),
-                            focusedContainer = Color.White,
-                            focusedContentColor = Color(0xFF0B0B0F),
-                            unfocusedContentColor = Color(0xFF0B0B0F),
-                            unselectedContentColor = Color.White.copy(alpha = 0.72f),
-                            unfocusedBorderAlpha = if (isButtonActive) 0.35f else 0.18f,
-                            reduceMotion = reduceMotion
-                        )
-                        Modifier
-                            .focusRequester(confirmButtonRequester)
-                            .tvClickable(
-                                shape = RoundedCornerShape(14.dp),
-                                focusedScale = 1.03f,
-                                pressScale = 0.965f,
-                                focusedBorderWidth = 0.dp,
-                                focusedElevation = 6.dp,
-                                onFocusChange = { confirmFocused = it },
-                                onClickLabel = "Create and add",
-                                onClick = onSubmitClick
-                            )
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(confirmColors.containerColor)
-                            .border(0.6.dp, confirmColors.borderColor, RoundedCornerShape(14.dp))
-                    } else {
-                        Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (isButtonActive) Color.White else Color.White.copy(alpha = 0.30f))
-                            .clickable(
-                                role = Role.Button,
-                                onClick = onSubmitClick
-                            )
-                    }
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "Create and add",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = if (isTv && confirmFocused) FontWeight.Bold else FontWeight.SemiBold,
-                    fontSize = if (isTv) 16.sp else 15.sp,
-                    color = if (isButtonActive || confirmFocused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.76f)
-                )
+        if (isTv) {
+            TvModalButtonRow(
+                confirmText = "Create and add",
+                onConfirm = onSubmitClick,
+                dismissText = "Cancel",
+                onDismiss = {
+                    isEditingName = false
+                    onEditingStateChange(false)
+                    keyboardController?.hide()
+                    onBack()
+                },
+                confirmEnabled = isButtonActive,
+                cancelFocusRequester = cancelButtonRequester,
+                confirmFocusRequester = confirmButtonRequester,
+                upFocusTarget = if (!isEditingName) namePillRequester else textInputRequester
             )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isButtonActive) Color.White else Color.White.copy(alpha = 0.30f))
+                    .clickable(
+                        role = Role.Button,
+                        onClick = onSubmitClick
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Create and add",
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
+                        color = if (isButtonActive) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.76f)
+                    )
+                )
+            }
         }
     }
 }
@@ -1384,7 +1405,7 @@ private fun NewPlaylistNamingContent(
  * Standard Action Row inside sheets:
  * - >=48dp touch target
  * - 36x36 glass icon tile
- * - Title 16sp, hint 12sp
+ * - Title >=16sp
  * - Selection indicator or chevron
  */
 @Composable
@@ -1405,7 +1426,7 @@ private fun SheetActionRow(
     var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (!isTv && isPressed && !reduceMotion) 0.98f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringFocus,
         label = "rowScale"
     )
     val rowShape = RoundedCornerShape(14.dp)
@@ -1426,7 +1447,7 @@ private fun SheetActionRow(
     } else null
     val tvHighlighted = isTv && isFocused
     val titleColor = if (isTv && tvGlassColors != null) tvGlassColors.contentColor else Color.White
-    val hintColor = if (tvHighlighted) Color(0xFF0B0B0F).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.60f)
+    val hintColor = if (tvHighlighted) Color(0xFF0B0B0F).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.64f)
 
     Row(
         modifier = modifier
@@ -1445,8 +1466,8 @@ private fun SheetActionRow(
                         .tvClickable(
                             shape = rowShape,
                             role = if (showRadio) Role.RadioButton else Role.Button,
-                            focusedScale = 1.03f,
-                            pressScale = 0.965f,
+                            focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                            pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                             focusedBorderWidth = 0.dp,
                             focusedElevation = 6.dp,
                             onFocusChange = { isFocused = it },
@@ -1455,7 +1476,7 @@ private fun SheetActionRow(
                         )
                         .clip(rowShape)
                         .background(tvGlassColors.containerColor)
-                        .border(0.6.dp, tvGlassColors.borderColor, rowShape)
+                        .border(HairlineWidth, tvGlassColors.borderColor, rowShape)
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 } else {
                     Modifier
@@ -1475,7 +1496,7 @@ private fun SheetActionRow(
                 .size(if (isTv) 40.dp else 36.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(if (tvHighlighted) Color(0xFF0B0B0F).copy(alpha = 0.10f) else Color.White.copy(alpha = 0.07f))
-                .border(0.5.dp, if (tvHighlighted) Color(0xFF0B0B0F).copy(alpha = 0.18f) else Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+                .border(HairlineWidth, if (tvHighlighted) Color(0xFF0B0B0F).copy(alpha = 0.18f) else Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1508,7 +1529,7 @@ private fun SheetActionRow(
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Normal,
-                        fontSize = if (isTv) 14.sp else 12.sp,
+                        fontSize = if (isTv) 16.sp else 12.sp,
                         color = hintColor
                     ),
                     maxLines = 1,
@@ -1549,7 +1570,7 @@ private fun SheetPlaylistRow(
     var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (!isTv && isPressed && !reduceMotion) 0.98f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringFocus,
         label = "plRowScale"
     )
     val rowShape = RoundedCornerShape(14.dp)
@@ -1570,7 +1591,7 @@ private fun SheetPlaylistRow(
     } else null
     val tvHighlighted = isTv && isFocused
     val titleColor = if (isTv && tvGlassColors != null) tvGlassColors.contentColor else Color.White
-    val subColor = if (tvHighlighted) Color(0xFF0B0B0F).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.60f)
+    val subColor = if (tvHighlighted) Color(0xFF0B0B0F).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.64f)
 
     Row(
         modifier = Modifier
@@ -1589,8 +1610,8 @@ private fun SheetPlaylistRow(
                         .tvClickable(
                             shape = rowShape,
                             role = Role.Checkbox,
-                            focusedScale = 1.03f,
-                            pressScale = 0.965f,
+                            focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                            pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                             focusedBorderWidth = 0.dp,
                             focusedElevation = 6.dp,
                             onFocusChange = { isFocused = it },
@@ -1599,7 +1620,7 @@ private fun SheetPlaylistRow(
                         )
                         .clip(rowShape)
                         .background(tvGlassColors.containerColor)
-                        .border(0.6.dp, tvGlassColors.borderColor, rowShape)
+                        .border(HairlineWidth, tvGlassColors.borderColor, rowShape)
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 } else {
                     Modifier
@@ -1619,7 +1640,7 @@ private fun SheetPlaylistRow(
                 .size(if (isTv) 40.dp else 36.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (tvHighlighted) Color(0xFF0B0B0F).copy(alpha = 0.10f) else Color.White.copy(alpha = 0.07f))
-                .border(0.5.dp, if (tvHighlighted) Color(0xFF0B0B0F).copy(alpha = 0.18f) else Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
+                .border(HairlineWidth, if (tvHighlighted) Color(0xFF0B0B0F).copy(alpha = 0.18f) else Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center
         ) {
             if (!posterUrl.isNullOrBlank()) {
@@ -1631,7 +1652,7 @@ private fun SheetPlaylistRow(
                 )
             } else {
                 Icon(
-                    imageVector = Icons.Outlined.VideoLibrary,
+                    imageVector = LucideIcons.Movie,
                     contentDescription = null,
                     tint = if (tvHighlighted) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.70f),
                     modifier = Modifier.size(18.dp)
@@ -1661,7 +1682,7 @@ private fun SheetPlaylistRow(
                 style = TextStyle(
                     fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Normal,
-                    fontSize = if (isTv) 14.sp else 12.sp,
+                    fontSize = if (isTv) 16.sp else 12.sp,
                     fontFeatureSettings = "tnum",
                     color = subColor
                 ),
@@ -1690,7 +1711,7 @@ fun RoundSelectionIndicator(
     val reduceMotion = LocalReduceMotion.current
     val checkScale by animateFloatAsState(
         targetValue = if (isSelected) 1f else 0.92f,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.6f, stiffness = 500f),
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringFocus,
         label = "checkScale"
     )
 
@@ -1715,7 +1736,7 @@ fun RoundSelectionIndicator(
     ) {
         if (isSelected) {
             Icon(
-                imageVector = Icons.Outlined.Check,
+                imageVector = LucideIcons.Check,
                 contentDescription = "Selected",
                 tint = selectedIconTint,
                 modifier = Modifier

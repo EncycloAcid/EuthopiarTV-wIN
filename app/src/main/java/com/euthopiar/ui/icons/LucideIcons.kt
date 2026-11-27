@@ -291,4 +291,399 @@ object LucideIcons {
             "M14,3.5H20.5V10M20.5,3.5L11,13"
         )
     }
+
+    val OpenInNew: ImageVector by lazy { External }
+
+    val Search: ImageVector by lazy {
+        strokedIcon(
+            "Search",
+            "M 19 11 A 8 8 0 1 1 3 11 A 8 8 0 1 1 19 11 Z",
+            "M 21 21 L 16.65 16.65"
+        )
+    }
+
+    val Close: ImageVector by lazy {
+        strokedIcon(
+            "Close",
+            "M 18 6 L 6 18",
+            "M 6 6 L 18 18"
+        )
+    }
+
+    val Clear: ImageVector by lazy { Close }
+
+    val Paste: ImageVector by lazy {
+        strokedIcon(
+            "Paste",
+            "M 9 2 H 15 A 1 1 0 0 1 16 3 V 5 A 1 1 0 0 1 15 6 H 9 A 1 1 0 0 1 8 5 V 3 A 1 1 0 0 1 9 2 Z",
+            "M 16 4 H 18 A 2 2 0 0 1 20 6 V 7.344",
+            "M 8 4 H 6 A 2 2 0 0 0 4 6 V 20 A 2 2 0 0 0 6 22 H 18 A 2 2 0 0 0 19.793 20.887",
+            "M 11 14 H 21",
+            "M 17 18 L 21 14 L 17 10"
+        )
+    }
+
+    val ContentCopy: ImageVector by lazy {
+        strokedIcon(
+            "ContentCopy",
+            "M 10 8 H 20 A 2 2 0 0 1 22 10 V 20 A 2 2 0 0 1 20 22 H 10 A 2 2 0 0 1 8 20 V 10 A 2 2 0 0 1 10 8 Z",
+            "M 4 16 C 2.9 16 2 15.1 2 14 V 4 C 2 2.9 2.9 2 4 2 H 14 C 15.1 2 16 2.9 16 4"
+        )
+    }
+
+    val ArrowBack: ImageVector by lazy {
+        strokedIcon(
+            "ArrowBack",
+            "M 12 19 L 5 12 L 12 5",
+            "M 19 12 H 5"
+        )
+    }
+
+    val ArrowForward: ImageVector by lazy {
+        strokedIcon(
+            "ArrowForward",
+            "M 5 12 H 19",
+            "M 12 5 L 19 12 L 12 19"
+        )
+    }
+
+    val ChevronLeft: ImageVector by lazy {
+        strokedIcon("ChevronLeft", "M 15 18 L 9 12 L 15 6")
+    }
+
+    val ChevronRight: ImageVector by lazy {
+        strokedIcon("ChevronRight", "M 9 18 L 15 12 L 9 6")
+    }
+
+    val ChevronDown: ImageVector by lazy {
+        strokedIcon("ChevronDown", "M 6 9 L 12 15 L 18 9")
+    }
+
+    val ChevronUp: ImageVector by lazy {
+        strokedIcon("ChevronUp", "M 18 15 L 12 9 L 6 15")
+    }
+
+    val Check: ImageVector by lazy {
+        strokedIcon("Check", "M 20 6 L 9 17 L 4 12")
+    }
+
+    val CheckCircle: ImageVector by lazy {
+        strokedIcon(
+            "CheckCircle",
+            "M 22 12 A 10 10 0 1 1 2 12 A 10 10 0 1 1 22 12 Z",
+            "M 9 12 L 11 14 L 15 10"
+        )
+    }
+
+    val Download: ImageVector by lazy {
+        strokedIcon(
+            "Download",
+            "M 21 15 V 19 A 2 2 0 0 1 19 21 H 5 A 2 2 0 0 1 3 19 V 15",
+            "M 7 10 L 12 15 L 17 10",
+            "M 12 15 V 3"
+        )
+    }
+
+    val DownloadDone: ImageVector by lazy {
+        strokedIcon(
+            "DownloadDone",
+            "M 21 15 V 19 A 2 2 0 0 1 19 21 H 5 A 2 2 0 0 1 3 19 V 15",
+            "M 8 10 L 11 13 L 16.5 6.5"
+        )
+    }
+
+    val Schedule: ImageVector by lazy {
+        strokedIcon(
+            "Schedule",
+            "M 22 12 A 10 10 0 1 1 2 12 A 10 10 0 1 1 22 12 Z",
+            "M 12 6 V 12 L 16 14"
+        )
+    }
+
+    val Wifi: ImageVector by lazy {
+        strokedIcon(
+            "Wifi",
+            "M 12 20 H 12.01",
+            "M 8.5 16.429 A 5 5 0 0 1 15.5 16.429",
+            "M 5 12.859 A 10 10 0 0 1 19 12.859",
+            "M 2 8.82 A 15 15 0 0 1 22 8.82"
+        )
+    }
+
+    val WifiOff: ImageVector by lazy {
+        strokedIcon(
+            "WifiOff",
+            "M 12 20 H 12.01",
+            "M 8.5 16.429 A 5 5 0 0 1 15.5 16.429",
+            "M 5 12.859 A 10 10 0 0 1 9.3 10.37",
+            "M 14.5 10.32 A 10 10 0 0 1 19 12.859",
+            "M 2 8.82 A 15 15 0 0 1 5.4 6.53",
+            "M 10.2 5.11 A 15 15 0 0 1 22 8.82",
+            "M 2 2 L 22 22"
+        )
+    }
+
+    val ErrorOutline: ImageVector by lazy {
+        strokedIcon(
+            "ErrorOutline",
+            "M 22 12 A 10 10 0 1 1 2 12 A 10 10 0 1 1 22 12 Z",
+            "M 12 8 V 12",
+            "M 12 16 H 12.01"
+        )
+    }
+
+    val Info: ImageVector by lazy {
+        strokedIcon(
+            "Info",
+            "M 22 12 A 10 10 0 1 1 2 12 A 10 10 0 1 1 22 12 Z",
+            "M 12 16 V 12",
+            "M 12 8 H 12.01"
+        )
+    }
+
+    val Movie: ImageVector by lazy {
+        strokedIcon(
+            "Movie",
+            "M 4 2 H 20 A 2 2 0 0 1 22 4 V 20 A 2 2 0 0 1 20 22 H 4 A 2 2 0 0 1 2 20 V 4 A 2 2 0 0 1 4 2 Z",
+            "M 7 2 V 22",
+            "M 17 2 V 22",
+            "M 2 12 H 22",
+            "M 2 7 H 7",
+            "M 2 17 H 7",
+            "M 17 17 H 22",
+            "M 17 7 H 22"
+        )
+    }
+
+    val Share: ImageVector by lazy {
+        strokedIcon(
+            "Share",
+            "M 21 5 A 3 3 0 1 1 15 5 A 3 3 0 1 1 21 5 Z",
+            "M 9 12 A 3 3 0 1 1 3 12 A 3 3 0 1 1 9 12 Z",
+            "M 21 19 A 3 3 0 1 1 15 19 A 3 3 0 1 1 21 19 Z",
+            "M 8.59 13.51 L 15.42 17.49",
+            "M 15.41 6.51 L 8.59 10.49"
+        )
+    }
+
+    val Upgrade: ImageVector by lazy {
+        strokedIcon(
+            "Upgrade",
+            "M 22 12 A 10 10 0 1 1 2 12 A 10 10 0 1 1 22 12 Z",
+            "M 16 12 L 12 8 L 8 12",
+            "M 12 16 V 8"
+        )
+    }
+
+    val Refresh: ImageVector by lazy {
+        strokedIcon(
+            "Refresh",
+            "M 21 12 A 9 9 0 1 1 18.364 5.636 L 21 8",
+            "M 21 3 V 8 H 16"
+        )
+    }
+
+    val Add: ImageVector by lazy {
+        strokedIcon(
+            "Add",
+            "M 5 12 H 19",
+            "M 12 5 V 19"
+        )
+    }
+
+    val Remove: ImageVector by lazy {
+        strokedIcon("Remove", "M 5 12 H 19")
+    }
+
+    val Delete: ImageVector by lazy {
+        strokedIcon(
+            "Delete",
+            "M 3 6 H 21",
+            "M 19 6 V 20 C 19 21 18 22 17 22 H 7 C 6 22 5 21 5 20 V 6",
+            "M 8 6 V 4 C 8 3 9 2 10 2 H 14 C 15 2 16 3 16 4 V 6",
+            "M 10 11 V 17",
+            "M 14 11 V 17"
+        )
+    }
+
+    val Edit: ImageVector by lazy {
+        strokedIcon(
+            "Edit",
+            "M 21.174 6.812 A 2.82 2.82 0 0 0 17.188 2.826 L 3.842 16.174 A 2 2 0 0 0 3.34 17.026 L 2.02 21.352 A 0.5 0.5 0 0 0 2.648 21.98 L 6.974 20.66 A 2 2 0 0 0 7.826 20.158 Z",
+            "M 15 5 L 19 9"
+        )
+    }
+
+    val Settings: ImageVector by lazy {
+        strokedIcon(
+            "Settings",
+            "M 9.671 4.136 a 2.34 2.34 0 0 1 4.659 0 a 2.34 2.34 0 0 0 3.319 1.915 a 2.34 2.34 0 0 1 2.33 4.033 a 2.34 2.34 0 0 0 0 3.831 a 2.34 2.34 0 0 1 -2.33 4.033 a 2.34 2.34 0 0 0 -3.319 1.915 a 2.34 2.34 0 0 1 -4.659 0 a 2.34 2.34 0 0 0 -3.32 -1.915 a 2.34 2.34 0 0 1 -2.33 -4.033 a 2.34 2.34 0 0 0 0 -3.831 A 2.34 2.34 0 0 1 6.35 6.051 a 2.34 2.34 0 0 0 3.321 -1.915 Z",
+            "M 15 12 A 3 3 0 1 1 9 12 A 3 3 0 1 1 15 12 Z"
+        )
+    }
+
+    val Extension: ImageVector by lazy {
+        strokedIcon(
+            "Extension",
+            "M 4 8.5 A 1.5 1.5 0 0 1 5.5 7 H 9.92 A 2.4 2.4 0 1 1 14.08 7 H 16.5 A 1.5 1.5 0 0 1 18 8.5 V 11.42 A 2.4 2.4 0 1 1 18 15.58 V 18.5 A 1.5 1.5 0 0 1 16.5 20 H 14.2 A 2.2 2.2 0 0 0 9.8 20 H 5.5 A 1.5 1.5 0 0 1 4 18.5 V 15.7 A 2.2 2.2 0 0 0 4 11.3 Z"
+        )
+    }
+
+    val Subtitles: ImageVector by lazy {
+        strokedIcon(
+            "Subtitles",
+            "M 4 4 H 20 A 2 2 0 0 1 22 6 V 18 A 2 2 0 0 1 20 20 H 4 A 2 2 0 0 1 2 18 V 6 A 2 2 0 0 1 4 4 Z",
+            "M 7 15 H 11",
+            "M 15 15 H 17",
+            "M 7 11 H 9",
+            "M 13 11 H 17"
+        )
+    }
+
+    val History: ImageVector by lazy {
+        strokedIcon(
+            "History",
+            "M 3 12 A 9 9 0 1 0 5.636 5.636 L 3 8",
+            "M 3 3 V 8 H 8",
+            "M 12 7 V 12 L 16 14"
+        )
+    }
+
+    val Star: ImageVector by lazy {
+        strokedIcon(
+            "Star",
+            "M 12 2 L 15.09 8.26 L 22 9.27 L 17 14.14 L 18.18 21.02 L 12 17.77 L 5.82 21.02 L 7 14.14 L 2 9.27 L 8.91 8.26 Z"
+        )
+    }
+
+    val FavoriteBorder: ImageVector by lazy {
+        strokedIcon(
+            "FavoriteBorder",
+            "M 19 14 C 20.49 12.54 22 10.79 22 8.5 A 5.5 5.5 0 0 0 16.5 3 C 14.74 3 13.5 3.5 12 5 C 10.5 3.5 9.26 3 7.5 3 A 5.5 5.5 0 0 0 2 8.5 C 2 10.8 3.5 12.55 5 14 L 12 21 Z"
+        )
+    }
+
+    val Favorite: ImageVector by lazy {
+        filledIcon(
+            "Favorite",
+            "M 19 14 C 20.49 12.54 22 10.79 22 8.5 A 5.5 5.5 0 0 0 16.5 3 C 14.74 3 13.5 3.5 12 5 C 10.5 3.5 9.26 3 7.5 3 A 5.5 5.5 0 0 0 2 8.5 C 2 10.8 3.5 12.55 5 14 L 12 21 Z"
+        )
+    }
+
+    val ThumbUp: ImageVector by lazy {
+        strokedIcon(
+            "ThumbUp",
+            "M 7 10 V 22",
+            "M 15 5.88 L 14 10 H 19.83 A 2 2 0 0 1 21.75 12.56 L 19.42 20.56 A 2 2 0 0 1 17.5 22 H 4 A 2 2 0 0 1 2 20 V 12 A 2 2 0 0 1 4 10 H 6.76 A 2 2 0 0 0 8.55 8.89 L 12 2 A 3.13 3.13 0 0 1 15 5.88 Z"
+        )
+    }
+
+    val ThumbDown: ImageVector by lazy {
+        strokedIcon(
+            "ThumbDown",
+            "M 17 14 V 2",
+            "M 9 18.12 L 10 14 H 4.17 A 2 2 0 0 1 2.25 11.44 L 4.58 3.44 A 2 2 0 0 1 6.5 2 H 20 A 2 2 0 0 1 22 4 V 12 A 2 2 0 0 1 20 14 H 17.24 A 2 2 0 0 0 15.45 15.11 L 12 22 A 3.13 3.13 0 0 1 9 18.12 Z"
+        )
+    }
+
+    val SkipNext: ImageVector by lazy {
+        strokedIcon(
+            "SkipNext",
+            "M 5 4 L 15 12 L 5 20 Z",
+            "M 19 5 V 19"
+        )
+    }
+
+    val SkipPrevious: ImageVector by lazy {
+        strokedIcon(
+            "SkipPrevious",
+            "M 19 20 L 9 12 L 19 4 Z",
+            "M 5 19 V 5"
+        )
+    }
+
+    val Replay10: ImageVector by lazy {
+        strokedIcon(
+            "Replay10",
+            "M 3 12 A 9 9 0 1 0 5.636 5.636 L 3 8",
+            "M 3 3 V 8 H 8",
+            "M 8.3 11.4 L 9.5 10.5 V 15.5",
+            "M 14.3 10.5 A 1.6 1.6 0 0 1 15.9 12.1 V 13.9 A 1.6 1.6 0 0 1 14.3 15.5 A 1.6 1.6 0 0 1 12.7 13.9 V 12.1 A 1.6 1.6 0 0 1 14.3 10.5 Z"
+        )
+    }
+
+    val Forward10: ImageVector by lazy {
+        strokedIcon(
+            "Forward10",
+            "M 21 12 A 9 9 0 1 1 18.364 5.636 L 21 8",
+            "M 21 3 V 8 H 16",
+            "M 8.3 11.4 L 9.5 10.5 V 15.5",
+            "M 14.3 10.5 A 1.6 1.6 0 0 1 15.9 12.1 V 13.9 A 1.6 1.6 0 0 1 14.3 15.5 A 1.6 1.6 0 0 1 12.7 13.9 V 12.1 A 1.6 1.6 0 0 1 14.3 10.5 Z"
+        )
+    }
+
+    val Sort: ImageVector by lazy {
+        strokedIcon(
+            "Sort",
+            "M 21 16 L 17 20 L 13 16",
+            "M 17 20 V 4",
+            "M 3 8 L 7 4 L 11 8",
+            "M 7 4 V 20"
+        )
+    }
+
+    val Visibility: ImageVector by lazy {
+        strokedIcon(
+            "Visibility",
+            "M 2.062 12.348 a 1 1 0 0 1 0 -0.696 a 10.75 10.75 0 0 1 19.876 0 a 1 1 0 0 1 0 0.696 a 10.75 10.75 0 0 1 -19.876 0 Z",
+            "M 15 12 A 3 3 0 1 1 9 12 A 3 3 0 1 1 15 12 Z"
+        )
+    }
+
+    val VisibilityOff: ImageVector by lazy {
+        strokedIcon(
+            "VisibilityOff",
+            "M 10.733 5.076 a 10.744 10.744 0 0 1 11.205 6.575 a 1 1 0 0 1 0 0.696 a 10.747 10.747 0 0 1 -1.444 2.49",
+            "M 14.084 14.158 a 3 3 0 0 1 -4.242 -4.242",
+            "M 17.479 17.499 a 10.75 10.75 0 0 1 -15.417 -5.151 a 1 1 0 0 1 0 -0.696 a 10.75 10.75 0 0 1 4.446 -5.143",
+            "M 2 2 L 22 22"
+        )
+    }
+
+    val PlaylistAdd: ImageVector by lazy {
+        strokedIcon(
+            "PlaylistAdd",
+            "M 11 12 H 3",
+            "M 16 6 H 3",
+            "M 16 18 H 3",
+            "M 18 9 V 15",
+            "M 21 12 H 15"
+        )
+    }
+
+    val QrCode: ImageVector by lazy {
+        strokedIcon(
+            "QrCode",
+            "M 4 3 H 7 A 1 1 0 0 1 8 4 V 7 A 1 1 0 0 1 7 8 H 4 A 1 1 0 0 1 3 7 V 4 A 1 1 0 0 1 4 3 Z",
+            "M 17 3 H 20 A 1 1 0 0 1 21 4 V 7 A 1 1 0 0 1 20 8 H 17 A 1 1 0 0 1 16 7 V 4 A 1 1 0 0 1 17 3 Z",
+            "M 4 16 H 7 A 1 1 0 0 1 8 17 V 20 A 1 1 0 0 1 7 21 H 4 A 1 1 0 0 1 3 20 V 17 A 1 1 0 0 1 4 16 Z",
+            "M 21 16 H 18 A 2 2 0 0 0 16 18 V 21",
+            "M 21 21 H 21.01",
+            "M 12 7 V 10 A 2 2 0 0 1 10 12 H 7",
+            "M 3 12 H 3.01",
+            "M 12 3 H 12.01",
+            "M 12 16 H 12.01",
+            "M 16 12 H 17",
+            "M 21 12 H 21.01",
+            "M 12 21 V 20"
+        )
+    }
+
+    val Phone: ImageVector by lazy {
+        strokedIcon(
+            "Phone",
+            "M 7 2 H 17 A 2 2 0 0 1 19 4 V 20 A 2 2 0 0 1 17 22 H 7 A 2 2 0 0 1 5 20 V 4 A 2 2 0 0 1 7 2 Z",
+            "M 12 18 H 12.01"
+        )
+    }
 }

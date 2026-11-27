@@ -351,7 +351,7 @@ class HeroCarouselOverhaulTest {
 
     @Test
     fun testGlassDefaultsParityTokens() {
-        assertEquals("Glass noise factor must match smooth optical glass at 0.015f", 0.015f, com.euthopiar.ui.theme.GlassDefaults.NoiseFactor, 0.0001f)
+        assertEquals("Glass noise factor must be 0f for TV GPU performance", 0f, com.euthopiar.ui.theme.GlassDefaults.NoiseFactor, 0.0001f)
         assertEquals("Glass blur radius must match 24.dp", 24f, com.euthopiar.ui.theme.GlassDefaults.BlurRadius.value, 0.01f)
     }
 }

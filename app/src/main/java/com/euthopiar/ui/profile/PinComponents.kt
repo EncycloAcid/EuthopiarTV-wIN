@@ -1,7 +1,5 @@
 package com.euthopiar.ui.profile
 
-import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -17,28 +15,25 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -47,20 +42,25 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -68,7 +68,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -78,28 +77,51 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.euthopiar.data.profile.UserProfile
 import com.euthopiar.data.profile.hashPin
 import com.euthopiar.ui.components.LocalTvContentFocusMemory
+import com.euthopiar.ui.components.TvModalGlassContainer
 import com.euthopiar.ui.components.tvClickable
 import com.euthopiar.ui.theme.AppFontFamily
-import com.euthopiar.ui.theme.ApplyDialogWindowBlur
+import com.euthopiar.ui.theme.AppTypography
+import com.euthopiar.ui.theme.Dimens
 import com.euthopiar.ui.theme.EuthopiarGlassTokens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.HairlineWidth
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
-import com.euthopiar.ui.theme.heroMoodGlassSurface
-import com.euthopiar.ui.theme.rememberHeroMoodGlassColor
 import com.euthopiar.ui.theme.rememberWindowDimensions
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val PinFocusInk = Color(0xFF0B0B0F)
 private val PinTileShape = RoundedCornerShape(12.dp)
-private val PinActionShape = RoundedCornerShape(10.dp)
+
+private val PinBackspaceIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "PinBackspace",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        val paths = listOf(
+            "M 20 5 H 9 L 2 12 L 9 19 H 20 A 2 2 0 0 0 22 17 V 7 A 2 2 0 0 0 20 5 Z",
+            "M 18 9 L 12 15",
+            "M 12 9 L 18 15"
+        )
+        for (p in paths) {
+            addPath(
+                pathData = addPathNodes(p),
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            )
+        }
+    }.build()
+}
 
 internal val LocalPinFooterFocusRequester = compositionLocalOf<FocusRequester?> { null }
 internal val LocalPinKeypadFocusRequester = compositionLocalOf<FocusRequester?> { null }
@@ -171,7 +193,7 @@ private fun PinDotSlot(
 ) {
     val dotScale by animateFloatAsState(
         targetValue = if (isFilled) 1f else 0.70f,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.72f, stiffness = 560f),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.90f, stiffness = 560f),
         label = "pinDotScale_$slotIndex"
     )
     val cellFill by animateColorAsState(
@@ -187,16 +209,16 @@ private fun PinDotSlot(
         isError -> Color.White.copy(alpha = 0.68f)
         isActiveSlot -> Color.White.copy(alpha = 0.56f)
         isFilled -> Color.White.copy(alpha = 0.28f)
-        else -> Color.White.copy(alpha = 0.12f)
+        else -> Color.White.copy(alpha = 0.14f)
     }
 
     Box(
         modifier = Modifier
-            .size(width = 44.dp, height = 52.dp)
+            .size(width = 48.dp, height = 52.dp)
             .clip(PinTileShape)
             .background(cellFill)
             .border(
-                width = if (isActiveSlot || isError) 1.dp else 0.5.dp,
+                width = if (isActiveSlot || isError) 1.dp else HairlineWidth,
                 color = cellBorder,
                 shape = PinTileShape
             ),
@@ -236,7 +258,7 @@ private fun PinDotSlot(
 }
 
 /**
- * Architectural 3x4 glass numeric keypad with crisp 12 dp rounded tiles and strict single-white-focus.
+ * Architectural 3x4 glass numeric keypad with crisp 12 dp rounded tiles and single-white-focus.
  */
 @Composable
 fun PinKeypad(
@@ -247,14 +269,18 @@ fun PinKeypad(
     buttonSize: Dp = 60.dp,
     rowSpacing: Dp = 8.dp,
     columnSpacing: Dp = 8.dp,
-    buttonWidth: Dp = maxOf(buttonSize, 64.dp),
+    buttonWidth: Dp = maxOf(buttonSize, 74.dp),
     buttonHeight: Dp = 52.dp,
     enteredLength: Int = 0,
     onClearAll: (() -> Unit)? = null,
     leftFocusRequester: FocusRequester? = null,
     onKeyFocused: ((FocusRequester) -> Unit)? = null,
+    allowBackspaceWhenEmpty: Boolean = false,
+    onRegisterZeroBackspaceFallback: ((() -> Unit)?) -> Unit = {},
 ) {
     val haptic = LocalHapticFeedback.current
+    val resolvedWidth = maxOf(buttonWidth, 72.dp)
+    val resolvedHeight = maxOf(buttonHeight, Dimens.minTouchTarget)
     val fallbackFirstFocus = remember { FocusRequester() }
     val firstDigitFocus = initialFocusRequester ?: fallbackFirstFocus
     val keyFocusMap = remember(firstDigitFocus) {
@@ -263,10 +289,45 @@ fun PinKeypad(
             "4" to FocusRequester(),
             "7" to FocusRequester(),
             "0" to FocusRequester(),
+            "CLR" to FocusRequester(),
+            "DEL" to FocusRequester(),
         )
     }
     val zeroFocusRequester = keyFocusMap.getValue("0")
+    val clearFocusRequester = keyFocusMap.getValue("CLR")
+    val delFocusRequester = keyFocusMap.getValue("DEL")
     val showClearAction = onClearAll != null && enteredLength > 0
+    val canBackspace = enteredLength > 0 || allowBackspaceWhenEmpty
+
+    var focusedKey by remember { mutableStateOf("1") }
+    var previousEnteredLength by remember { mutableIntStateOf(enteredLength) }
+
+    val syncMoveFocusOffClearOrDel = remember(zeroFocusRequester, firstDigitFocus) {
+        {
+            when (focusedKey) {
+                "DEL" -> runCatching { zeroFocusRequester.requestFocus() }
+                "CLR" -> runCatching { firstDigitFocus.requestFocus() }
+            }
+        }
+    }
+
+    LaunchedEffect(onRegisterZeroBackspaceFallback, syncMoveFocusOffClearOrDel) {
+        onRegisterZeroBackspaceFallback(syncMoveFocusOffClearOrDel)
+    }
+
+    LaunchedEffect(enteredLength, allowBackspaceWhenEmpty) {
+        if (previousEnteredLength > 0 && enteredLength == 0) {
+            if (focusedKey == "DEL" && !allowBackspaceWhenEmpty) {
+                withFrameNanos { }
+                runCatching { zeroFocusRequester.requestFocus() }
+            } else if (focusedKey == "CLR") {
+                withFrameNanos { }
+                runCatching { firstDigitFocus.requestFocus() }
+            }
+        }
+        previousEnteredLength = enteredLength
+    }
+
     val keypadRows = remember {
         listOf(
             listOf("1", "2", "3"),
@@ -295,20 +356,33 @@ fun PinKeypad(
                         if (colIndex == 0 || (key == "0" && !showClearAction)) {
                             left = leftFocusRequester ?: FocusRequester.Cancel
                         }
-                        if (key == "7" && !showClearAction) down = zeroFocusRequester
+                        when (key) {
+                            "7" -> down = if (showClearAction) clearFocusRequester else zeroFocusRequester
+                            "8" -> down = zeroFocusRequester
+                            "9" -> down = if (canBackspace) delFocusRequester else zeroFocusRequester
+                            "0" -> right = if (canBackspace) delFocusRequester else FocusRequester.Cancel
+                            "DEL" -> {
+                                canFocus = canBackspace
+                                left = zeroFocusRequester
+                            }
+                        }
                     }
                     PinKeypadCell(
                         key = key,
                         showClearAction = showClearAction,
-                        width = buttonWidth,
-                        height = buttonHeight,
+                        canBackspace = canBackspace,
+                        width = resolvedWidth,
+                        height = resolvedHeight,
                         cellRequester = cellRequester,
                         navModifier = navModifier,
                         onFocused = {
-                            if (cellRequester != null) {
-                                onKeyFocused?.invoke(cellRequester)
-                            } else if (key == "CLR") {
-                                onKeyFocused?.invoke(zeroFocusRequester)
+                            focusedKey = key
+                            when (key) {
+                                "CLR" -> onKeyFocused?.invoke(firstDigitFocus)
+                                "DEL" -> onKeyFocused?.invoke(
+                                    if (canBackspace) delFocusRequester else zeroFocusRequester
+                                )
+                                else -> if (cellRequester != null) onKeyFocused?.invoke(cellRequester)
                             }
                         },
                         onDigitClick = { digit ->
@@ -317,12 +391,15 @@ fun PinKeypad(
                         },
                         onBackspaceClick = {
                             runCatching { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+                            if (enteredLength <= 1 && !allowBackspaceWhenEmpty) {
+                                runCatching { zeroFocusRequester.requestFocus() }
+                            }
                             onBackspaceClick()
                         },
                         onClearAll = {
                             runCatching { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
-                            onClearAll?.invoke()
                             runCatching { firstDigitFocus.requestFocus() }
+                            onClearAll?.invoke()
                         }
                     )
                 }
@@ -335,6 +412,7 @@ fun PinKeypad(
 private fun PinKeypadCell(
     key: String,
     showClearAction: Boolean,
+    canBackspace: Boolean,
     width: Dp,
     height: Dp,
     cellRequester: FocusRequester?,
@@ -347,15 +425,23 @@ private fun PinKeypadCell(
     when (key) {
         "CLR" -> {
             if (showClearAction) {
-                KeypadTile(width = width, height = height, modifier = navModifier, onFocused = onFocused, onClick = onClearAll) { fg ->
+                val reqMod = if (cellRequester != null) Modifier.focusRequester(cellRequester) else Modifier
+                KeypadTile(
+                    width = width,
+                    height = height,
+                    modifier = reqMod.then(navModifier),
+                    onFocused = onFocused,
+                    onClick = onClearAll
+                ) { fg ->
                     Text(
                         text = "Clear",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
+                        style = AppTypography.labelLarge.copy(
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 13.5.sp,
-                            color = if (fg == Color.White) Color.White.copy(alpha = 0.78f) else fg
-                        )
+                            color = if (fg == Color.White) Color.White.copy(alpha = 0.84f) else fg
+                        ),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             } else {
@@ -363,11 +449,19 @@ private fun PinKeypadCell(
             }
         }
         "DEL" -> {
-            KeypadTile(width = width, height = height, modifier = navModifier, onFocused = onFocused, onClick = onBackspaceClick) { fg ->
+            val reqMod = if (cellRequester != null) Modifier.focusRequester(cellRequester) else Modifier
+            KeypadTile(
+                width = width,
+                height = height,
+                enabled = canBackspace,
+                modifier = reqMod.then(navModifier).alpha(if (canBackspace) 1f else 0.38f),
+                onFocused = onFocused,
+                onClick = onBackspaceClick
+            ) { fg ->
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.Backspace,
+                    imageVector = PinBackspaceIcon,
                     contentDescription = "Backspace",
-                    tint = if (fg == Color.White) Color.White.copy(alpha = 0.80f) else fg,
+                    tint = if (fg == Color.White) Color.White.copy(alpha = 0.84f) else fg,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -402,20 +496,27 @@ private fun KeypadTile(
     height: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onFocused: () -> Unit = {},
     content: @Composable (contentColor: Color) -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val bg = if (isFocused) Color.White else Color.White.copy(alpha = 0.06f)
-    val fg = if (isFocused) PinFocusInk else Color.White
+    val bg = when {
+        isFocused && enabled -> Color.White
+        enabled -> Color.White.copy(alpha = 0.07f)
+        else -> Color.White.copy(alpha = 0.04f)
+    }
+    val fg = if (isFocused && enabled) PinFocusInk else Color.White
 
     Box(
         modifier = modifier
+            .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
             .size(width = width, height = height)
             .tvClickable(
                 shape = PinTileShape,
-                focusedScale = 1.03f,
-                pressScale = 0.96f,
+                enabled = enabled,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 unfocusedBorderWidth = 0.dp,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderWidth = 0.dp,
@@ -430,7 +531,7 @@ private fun KeypadTile(
             .background(bg)
             .then(
                 if (!isFocused) {
-                    Modifier.border(0.5.dp, Color.White.copy(alpha = 0.14f), PinTileShape)
+                    Modifier.border(HairlineWidth, Color.White.copy(alpha = 0.16f), PinTileShape)
                 } else {
                     Modifier
                 }
@@ -442,7 +543,7 @@ private fun KeypadTile(
 }
 
 /**
- * Crisp 10 dp dialog action button for PIN modal footers (strict single-white-focus, zero ghost border).
+ * Crisp 48 dp CircleShape action pill for PIN modal footers.
  */
 @Composable
 internal fun PinModalActionButton(
@@ -452,21 +553,24 @@ internal fun PinModalActionButton(
     isPrimary: Boolean = false,
     isFooterFocusEntry: Boolean = false,
     routeRightToKeypad: Boolean = false,
-    blockLeftEdge: Boolean = false
+    blockLeftEdge: Boolean = false,
+    leftFocusTarget: FocusRequester? = null,
+    rightFocusTarget: FocusRequester? = null,
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val footerFocus = LocalPinFooterFocusRequester.current
     val keypadFocus = LocalPinKeypadFocusRequester.current
     val bg = when {
         isFocused -> Color.White
-        isPrimary -> Color.White.copy(alpha = 0.16f)
+        isPrimary -> Color.White.copy(alpha = 0.22f)
         else -> Color.White.copy(alpha = 0.08f)
     }
     val fg = if (isFocused) PinFocusInk else Color.White
 
     Box(
         modifier = modifier
-            .height(42.dp)
+            .defaultMinSize(minHeight = Dimens.buttonHeight)
+            .height(Dimens.buttonHeight)
             .then(
                 if (isFooterFocusEntry && footerFocus != null) {
                     Modifier.focusRequester(footerFocus)
@@ -477,43 +581,53 @@ internal fun PinModalActionButton(
             .focusProperties {
                 up = FocusRequester.Cancel
                 down = FocusRequester.Cancel
-                if (blockLeftEdge) left = FocusRequester.Cancel
-                if (routeRightToKeypad && keypadFocus != null) {
-                    right = keypadFocus
+                when {
+                    leftFocusTarget != null -> left = leftFocusTarget
+                    blockLeftEdge -> left = FocusRequester.Cancel
+                }
+                when {
+                    rightFocusTarget != null -> right = rightFocusTarget
+                    routeRightToKeypad && keypadFocus != null -> right = keypadFocus
                 }
             }
             .tvClickable(
-                shape = PinActionShape,
-                focusedScale = 1.02f,
-                pressScale = 0.97f,
+                shape = CircleShape,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 unfocusedBorderWidth = 0.dp,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderWidth = 0.dp,
                 focusedElevation = 0.dp,
                 onFocusChange = { isFocused = it },
+                onClickLabel = text,
                 onClick = onClick
             )
-            .clip(PinActionShape)
+            .clip(CircleShape)
             .background(bg)
             .then(
                 if (!isFocused) {
-                    Modifier.border(0.5.dp, Color.White.copy(alpha = if (isPrimary) 0.24f else 0.14f), PinActionShape)
+                    Modifier.border(
+                        HairlineWidth,
+                        Color.White.copy(alpha = if (isPrimary) 0.28f else 0.16f),
+                        CircleShape
+                    )
                 } else {
                     Modifier
                 }
             )
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            style = TextStyle(
-                fontFamily = AppFontFamily,
-                fontWeight = if (isFocused || isPrimary) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 14.sp,
+            style = AppTypography.labelLarge.copy(
+                fontWeight = if (isFocused || isPrimary) FontWeight.Bold else FontWeight.SemiBold,
+                fontSize = 16.sp,
+                lineHeight = 20.sp,
                 color = fg
             ),
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
     }
@@ -536,12 +650,11 @@ internal fun PinSetupStepIndicator(
     ) {
         Text(
             text = "Step $currentStep of $totalSteps",
-            style = TextStyle(
-                fontFamily = AppFontFamily,
+            style = AppTypography.labelMedium.copy(
                 fontWeight = FontWeight.Medium,
-                fontSize = 12.5.sp,
+                fontSize = 16.sp,
                 fontFeatureSettings = "tnum",
-                color = Color.White.copy(alpha = 0.64f)
+                color = EuthopiarGlassTokens.TextWhite72
             )
         )
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -549,7 +662,7 @@ internal fun PinSetupStepIndicator(
                 val active = step <= currentStep
                 val barWidth by animateDpAsState(
                     targetValue = if (step == currentStep) 26.dp else 16.dp,
-                    animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.82f, stiffness = 460f),
+                    animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.90f, stiffness = 460f),
                     label = "pinStepBar_$step"
                 )
                 Box(
@@ -564,14 +677,10 @@ internal fun PinSetupStepIndicator(
     }
 }
 
-private fun handlePinModalKeyEvent(
+private fun handlePinHardwareKeyEvent(
     event: KeyEvent,
-    isDismissArmed: Boolean,
-    sawBackOrEscapeDown: Boolean,
-    onSawBackDownChange: (Boolean) -> Unit,
     onDigitInput: (String) -> Unit,
     onBackspaceInput: () -> Unit,
-    onRequestDismiss: () -> Unit
 ): Boolean {
     val digit = when (event.key) {
         Key.Zero, Key.NumPad0 -> "0"
@@ -595,21 +704,12 @@ private fun handlePinModalKeyEvent(
             if (event.type == KeyEventType.KeyUp) onBackspaceInput()
             true
         }
-        event.key == Key.Escape || event.key == Key.Back -> {
-            if (event.type == KeyEventType.KeyDown) {
-                onSawBackDownChange(true)
-            } else if (event.type == KeyEventType.KeyUp && (sawBackOrEscapeDown || isDismissArmed)) {
-                onSawBackDownChange(false)
-                onRequestDismiss()
-            }
-            true
-        }
         else -> false
     }
 }
 
 /**
- * Shared frosted-glass TV-first PIN modal shell used by PIN challenge, unlock, and creation flows.
+ * Shared frosted-glass TV-first PIN modal shell built on [TvModalGlassContainer].
  */
 @Composable
 internal fun PinGlassModalShell(
@@ -631,205 +731,86 @@ internal fun PinGlassModalShell(
             blockLeftEdge = true
         )
     },
-    onClearAll: (() -> Unit)? = null
+    onClearAll: (() -> Unit)? = null,
+    allowBackspaceWhenEmpty: Boolean = false
 ) {
-    val reduceMotion = LocalReduceMotion.current
     val windowDims = rememberWindowDimensions()
     val useTvSplit = windowDims.isTV || windowDims.widthDp > windowDims.heightDp
-    val moodColor = rememberHeroMoodGlassColor(label = "tvPinModalMood")
-    val coroutineScope = rememberCoroutineScope()
-    val dialogAnim = remember { Animatable(0f) }
-    var isClosing by remember { mutableStateOf(false) }
-    var isDismissArmed by remember { mutableStateOf(false) }
-    var sawBackOrEscapeDown by remember { mutableStateOf(false) }
     val firstDigitFocus = remember { FocusRequester() }
     val footerFocus = remember { FocusRequester() }
     var lastKeypadFocus by remember { mutableStateOf(firstDigitFocus) }
+    var moveFocusOffClearOrDel by remember { mutableStateOf<(() -> Unit)?>(null) }
 
-    LaunchedEffect(Unit) {
-        launch {
-            withFrameNanos { }
-            withFrameNanos { }
-            runCatching { firstDigitFocus.requestFocus() }
-        }
-        launch {
-            delay(180L)
-            isDismissArmed = true
-        }
-        if (!reduceMotion) {
-            dialogAnim.animateTo(1f, spring(dampingRatio = 0.80f, stiffness = 540f))
-        } else {
-            dialogAnim.snapTo(1f)
-        }
-    }
-
-    fun animateDismiss() {
-        if (isClosing) return
-        isClosing = true
-        coroutineScope.launch {
-            if (!reduceMotion) dialogAnim.animateTo(0f, tween(150))
-            onDismissRequest()
-        }
-    }
-
-    Dialog(
-        onDismissRequest = { if (isDismissArmed) animateDismiss() },
-        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false, usePlatformDefaultWidth = false)
+    CompositionLocalProvider(
+        LocalAmoledMode provides isAmoled,
+        LocalTvContentFocusMemory provides null,
+        LocalPinFooterFocusRequester provides footerFocus,
+        LocalPinKeypadFocusRequester provides lastKeypadFocus
     ) {
-        ApplyDialogWindowBlur(enabled = true)
-        BackHandler(enabled = isDismissArmed) { animateDismiss() }
-        CompositionLocalProvider(
-            LocalTvContentFocusMemory provides null,
-            LocalPinFooterFocusRequester provides footerFocus,
-            LocalPinKeypadFocusRequester provides lastKeypadFocus
-        ) {
-            PinGlassModalScrim(
-                reduceMotion = reduceMotion,
-                animValue = dialogAnim.value,
-                isDismissArmed = isDismissArmed,
-                sawBackOrEscapeDown = sawBackOrEscapeDown,
-                onSawBackDownChange = { sawBackOrEscapeDown = it },
-                onDigitInput = onDigitInput,
-                onBackspaceInput = onBackspaceInput,
-                onRequestDismiss = ::animateDismiss
+        TvModalGlassContainer(
+            onDismissRequest = onDismissRequest,
+            maxWidth = if (useTvSplit) 760.dp else 440.dp,
+            horizontalMargin = 20.dp,
+            verticalMargin = 16.dp,
+            contentPadding = PaddingValues(
+                horizontal = if (useTvSplit) 30.dp else 24.dp,
+                vertical = if (useTvSplit) 26.dp else 22.dp
+            ),
+            hazeState = hazeState,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+            initialFocusRequester = firstDigitFocus
+        ) { dismiss ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onPreviewKeyEvent { ev ->
+                        handlePinHardwareKeyEvent(
+                            event = ev,
+                            onDigitInput = onDigitInput,
+                            onBackspaceInput = {
+                                if (enteredLength <= 1 && !allowBackspaceWhenEmpty) {
+                                    moveFocusOffClearOrDel?.invoke()
+                                }
+                                onBackspaceInput()
+                            }
+                        )
+                    }
             ) {
-                PinGlassModalCard(
-                    useTvSplit = useTvSplit,
-                    reduceMotion = reduceMotion,
-                    animValue = dialogAnim.value,
-                    moodColor = moodColor,
-                    isAmoled = isAmoled,
-                    hazeState = hazeState,
-                    enteredLength = enteredLength,
-                    isError = isError,
-                    errorMessage = errorMessage,
-                    firstDigitFocus = firstDigitFocus,
-                    footerFocus = footerFocus,
-                    onKeypadKeyFocused = { lastKeypadFocus = it },
-                    onDigitInput = onDigitInput,
-                    onBackspaceInput = onBackspaceInput,
-                    onClearAll = onClearAll,
-                    onRequestDismiss = ::animateDismiss,
-                    headerContent = headerContent,
-                    footerContent = footerContent
-                )
+                if (useTvSplit) {
+                    PinTvSplitLayout(
+                        enteredLength = enteredLength,
+                        isError = isError,
+                        errorMessage = errorMessage,
+                        firstDigitFocus = firstDigitFocus,
+                        footerFocus = footerFocus,
+                        allowBackspaceWhenEmpty = allowBackspaceWhenEmpty,
+                        onRegisterZeroBackspaceFallback = { moveFocusOffClearOrDel = it },
+                        onKeypadKeyFocused = { lastKeypadFocus = it },
+                        onDigitInput = onDigitInput,
+                        onBackspaceInput = onBackspaceInput,
+                        onClearAll = onClearAll,
+                        onRequestDismiss = dismiss,
+                        headerContent = headerContent,
+                        footerContent = footerContent
+                    )
+                } else {
+                    PinMobileStackedLayout(
+                        enteredLength = enteredLength,
+                        isError = isError,
+                        errorMessage = errorMessage,
+                        firstDigitFocus = firstDigitFocus,
+                        allowBackspaceWhenEmpty = allowBackspaceWhenEmpty,
+                        onRegisterZeroBackspaceFallback = { moveFocusOffClearOrDel = it },
+                        onDigitInput = onDigitInput,
+                        onBackspaceInput = onBackspaceInput,
+                        onClearAll = onClearAll,
+                        onRequestDismiss = dismiss,
+                        headerContent = headerContent,
+                        footerContent = footerContent
+                    )
+                }
             }
-        }
-    }
-}
-
-@Composable
-private fun PinGlassModalScrim(
-    reduceMotion: Boolean,
-    animValue: Float,
-    isDismissArmed: Boolean,
-    sawBackOrEscapeDown: Boolean,
-    onSawBackDownChange: (Boolean) -> Unit,
-    onDigitInput: (String) -> Unit,
-    onBackspaceInput: () -> Unit,
-    onRequestDismiss: () -> Unit,
-    content: @Composable () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .drawBehind {
-                val v = if (reduceMotion) 1f else animValue
-                drawRect(Color.Black.copy(alpha = (0.76f * v).coerceIn(0f, 0.76f)))
-            }
-            .onPreviewKeyEvent { ev ->
-                handlePinModalKeyEvent(
-                    event = ev,
-                    isDismissArmed = isDismissArmed,
-                    sawBackOrEscapeDown = sawBackOrEscapeDown,
-                    onSawBackDownChange = onSawBackDownChange,
-                    onDigitInput = onDigitInput,
-                    onBackspaceInput = onBackspaceInput,
-                    onRequestDismiss = onRequestDismiss
-                )
-            }
-            .pointerInput(Unit) { detectTapGestures { onRequestDismiss() } },
-        contentAlignment = Alignment.Center
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun PinGlassModalCard(
-    useTvSplit: Boolean,
-    reduceMotion: Boolean,
-    animValue: Float,
-    moodColor: Color,
-    isAmoled: Boolean,
-    hazeState: HazeState?,
-    enteredLength: Int,
-    isError: Boolean,
-    errorMessage: String?,
-    firstDigitFocus: FocusRequester,
-    footerFocus: FocusRequester,
-    onKeypadKeyFocused: (FocusRequester) -> Unit,
-    onDigitInput: (String) -> Unit,
-    onBackspaceInput: () -> Unit,
-    onClearAll: (() -> Unit)?,
-    onRequestDismiss: () -> Unit,
-    headerContent: @Composable ColumnScope.() -> Unit,
-    footerContent: @Composable RowScope.(requestDismiss: () -> Unit) -> Unit
-) {
-    val cardShape = RoundedCornerShape(24.dp)
-    val useWindowBlur = hazeState == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth(if (useTvSplit) 0.86f else 0.90f)
-            .widthIn(max = if (useTvSplit) 716.dp else 420.dp)
-            .graphicsLayer {
-                val v = if (reduceMotion) 1f else animValue
-                alpha = v
-                scaleX = if (reduceMotion) 1f else 0.95f + 0.05f * v
-                scaleY = if (reduceMotion) 1f else 0.95f + 0.05f * v
-                translationY = if (reduceMotion) 0f else (1f - v) * 20f
-            }
-            .heroMoodGlassSurface(
-                shape = cardShape,
-                moodColor = moodColor,
-                isAmoled = isAmoled,
-                hazeState = hazeState,
-                solidAlpha = 0.94f,
-                useWindowBlurTranslucentFill = useWindowBlur
-            )
-            .border(1.dp, Color.White.copy(alpha = 0.18f), cardShape)
-            .pointerInput(Unit) { detectTapGestures {} }
-            .padding(horizontal = if (useTvSplit) 30.dp else 24.dp, vertical = if (useTvSplit) 26.dp else 22.dp)
-    ) {
-        if (useTvSplit) {
-            PinTvSplitLayout(
-                enteredLength = enteredLength,
-                isError = isError,
-                errorMessage = errorMessage,
-                firstDigitFocus = firstDigitFocus,
-                footerFocus = footerFocus,
-                onKeypadKeyFocused = onKeypadKeyFocused,
-                onDigitInput = onDigitInput,
-                onBackspaceInput = onBackspaceInput,
-                onClearAll = onClearAll,
-                onRequestDismiss = onRequestDismiss,
-                headerContent = headerContent,
-                footerContent = footerContent
-            )
-        } else {
-            PinMobileStackedLayout(
-                enteredLength = enteredLength,
-                isError = isError,
-                errorMessage = errorMessage,
-                firstDigitFocus = firstDigitFocus,
-                onDigitInput = onDigitInput,
-                onBackspaceInput = onBackspaceInput,
-                onClearAll = onClearAll,
-                onRequestDismiss = onRequestDismiss,
-                headerContent = headerContent,
-                footerContent = footerContent
-            )
         }
     }
 }
@@ -841,6 +822,8 @@ private fun PinTvSplitLayout(
     errorMessage: String?,
     firstDigitFocus: FocusRequester,
     footerFocus: FocusRequester,
+    allowBackspaceWhenEmpty: Boolean,
+    onRegisterZeroBackspaceFallback: ((() -> Unit)?) -> Unit,
     onKeypadKeyFocused: (FocusRequester) -> Unit,
     onDigitInput: (String) -> Unit,
     onBackspaceInput: () -> Unit,
@@ -858,7 +841,7 @@ private fun PinTvSplitLayout(
     ) {
         Column(
             modifier = Modifier
-                .weight(0.47f)
+                .weight(0.46f)
                 .padding(vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -868,17 +851,16 @@ private fun PinTvSplitLayout(
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = errorMessage ?: "Use D-pad or remote 0–9 keys",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
+                style = AppTypography.bodyMedium.copy(
                     fontWeight = if (errorMessage != null) FontWeight.Medium else FontWeight.Normal,
-                    fontSize = 13.5.sp,
-                    color = if (errorMessage != null) Color.White else Color.White.copy(alpha = 0.56f)
+                    fontSize = 16.sp,
+                    color = if (errorMessage != null) Color.White else EuthopiarGlassTokens.TextWhite72
                 ),
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(20.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 footerContent(onRequestDismiss)
@@ -886,27 +868,29 @@ private fun PinTvSplitLayout(
         }
 
         VerticalDivider(
-            modifier = Modifier.height(228.dp),
-            thickness = 0.5.dp,
-            color = Color.White.copy(alpha = 0.10f)
+            modifier = Modifier.height(236.dp),
+            thickness = HairlineWidth,
+            color = EuthopiarGlassTokens.HairlineDivider
         )
 
         Box(
-            modifier = Modifier.weight(0.53f),
+            modifier = Modifier.weight(0.54f),
             contentAlignment = Alignment.Center
         ) {
             PinKeypad(
                 onDigitClick = onDigitInput,
                 onBackspaceClick = onBackspaceInput,
                 initialFocusRequester = firstDigitFocus,
-                buttonWidth = 66.dp,
+                buttonWidth = 74.dp,
                 buttonHeight = 52.dp,
                 rowSpacing = 8.dp,
                 columnSpacing = 8.dp,
                 enteredLength = enteredLength,
                 onClearAll = onClearAll,
                 leftFocusRequester = footerFocus,
-                onKeyFocused = onKeypadKeyFocused
+                onKeyFocused = onKeypadKeyFocused,
+                allowBackspaceWhenEmpty = allowBackspaceWhenEmpty,
+                onRegisterZeroBackspaceFallback = onRegisterZeroBackspaceFallback
             )
         }
     }
@@ -918,6 +902,8 @@ private fun PinMobileStackedLayout(
     isError: Boolean,
     errorMessage: String?,
     firstDigitFocus: FocusRequester,
+    allowBackspaceWhenEmpty: Boolean,
+    onRegisterZeroBackspaceFallback: ((() -> Unit)?) -> Unit,
     onDigitInput: (String) -> Unit,
     onBackspaceInput: () -> Unit,
     onClearAll: (() -> Unit)?,
@@ -938,10 +924,9 @@ private fun PinMobileStackedLayout(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = errorMessage,
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
+                style = AppTypography.bodyMedium.copy(
                     fontWeight = FontWeight.Medium,
-                    fontSize = 13.5.sp,
+                    fontSize = 16.sp,
                     color = Color.White
                 ),
                 textAlign = TextAlign.Center
@@ -952,12 +937,14 @@ private fun PinMobileStackedLayout(
             onDigitClick = onDigitInput,
             onBackspaceClick = onBackspaceInput,
             initialFocusRequester = firstDigitFocus,
-            buttonWidth = 68.dp,
+            buttonWidth = 74.dp,
             buttonHeight = 54.dp,
             rowSpacing = 10.dp,
             columnSpacing = 10.dp,
             enteredLength = enteredLength,
-            onClearAll = onClearAll
+            onClearAll = onClearAll,
+            allowBackspaceWhenEmpty = allowBackspaceWhenEmpty,
+            onRegisterZeroBackspaceFallback = onRegisterZeroBackspaceFallback
         )
         Spacer(modifier = Modifier.height(16.dp))
         Row(
@@ -970,7 +957,7 @@ private fun PinMobileStackedLayout(
 }
 
 /**
- * PIN Challenge Dialog shown when switching into a locked profile.
+ * Shared PIN verification dialog used for both in-app profile switching and cold-start unlock.
  */
 @Composable
 fun PinChallengeDialog(
@@ -979,12 +966,16 @@ fun PinChallengeDialog(
     onSuccess: () -> Unit,
     hazeState: HazeState? = null,
     isAmoled: Boolean = LocalAmoledMode.current,
+    subtitle: String = "Enter 4-digit PIN to switch in",
+    onSwitchProfileClick: (() -> Unit)? = null,
 ) {
     var enteredPin by remember { mutableStateOf("") }
     var isError by remember { mutableStateOf(false) }
     var pendingErrorClear by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val haptic = LocalHapticFeedback.current
+    val cancelFocus = remember { FocusRequester() }
+    val switchProfileFocus = remember { FocusRequester() }
 
     LaunchedEffect(pendingErrorClear) {
         if (pendingErrorClear) {
@@ -1055,7 +1046,7 @@ fun PinChallengeDialog(
                 avatarId = profile.avatarId,
                 avatarSize = 56.dp,
                 ringGap = 4.dp,
-                ringBorderWidth = 0.5.dp,
+                ringBorderWidth = HairlineWidth,
                 ringColor = Color.White.copy(alpha = 0.25f)
             )
             Spacer(modifier = Modifier.height(12.dp))
@@ -1066,10 +1057,37 @@ fun PinChallengeDialog(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Enter 4-digit PIN to switch in",
+                text = subtitle,
                 style = EuthopiarGlassTokens.HeaderSubtitle,
                 textAlign = TextAlign.Center
             )
+        },
+        footerContent = { requestDismiss ->
+            if (onSwitchProfileClick != null) {
+                PinModalActionButton(
+                    text = "Cancel",
+                    onClick = requestDismiss,
+                    blockLeftEdge = true,
+                    rightFocusTarget = switchProfileFocus,
+                    modifier = Modifier.focusRequester(cancelFocus)
+                )
+                PinModalActionButton(
+                    text = "Switch Profile",
+                    onClick = onSwitchProfileClick,
+                    isFooterFocusEntry = true,
+                    routeRightToKeypad = true,
+                    leftFocusTarget = cancelFocus,
+                    modifier = Modifier.focusRequester(switchProfileFocus)
+                )
+            } else {
+                PinModalActionButton(
+                    text = "Cancel",
+                    onClick = requestDismiss,
+                    isFooterFocusEntry = true,
+                    routeRightToKeypad = true,
+                    blockLeftEdge = true
+                )
+            }
         }
     )
 }
@@ -1180,6 +1198,7 @@ fun PinCreatorDialog(
         errorMessage = errorMessage,
         hazeState = hazeState,
         isAmoled = isAmoled,
+        allowBackspaceWhenEmpty = step == SetupPinStep.CONFIRM_NEW,
         headerContent = {
             PinCreatorHeaderContent(
                 isConfirmStep = step == SetupPinStep.CONFIRM_NEW,

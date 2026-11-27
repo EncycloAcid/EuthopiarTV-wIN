@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -45,15 +44,15 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import com.euthopiar.R
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.euthopiar.R
 import com.euthopiar.ui.theme.AppFontFamily
 import com.euthopiar.ui.theme.AppTypography
 import com.euthopiar.ui.theme.Background
+import com.euthopiar.ui.theme.HairlineWidth
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
 import com.euthopiar.ui.theme.rememberWindowDimensions
@@ -63,17 +62,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-// Fluid Decelerated Easing Curves (Emil Kowalski / Apple Deceleration)
-private val SharedDockEasing = CubicBezierEasing(0.12f, 0.98f, 0.24f, 1.0f)
 private val BreathingEasing = CubicBezierEasing(0.40f, 0.0f, 0.60f, 1.0f)
 
+private const val IGNITION_MIN_DELAY_MS = 200L
+private const val IGNITION_DATA_TIMEOUT_MS = 450L
+private const val IGNITION_DOCK_CAP_MS = 220L
+
 /**
- * Wordmark-Centric App Ignition & Shared Coordinate Docking Unfurl.
- *
- * Implements:
- * - Emil Kowalski: Shared geometry docking, velocity continuity, zero artificial latency, zero recomposition.
- * - Leonxlnx Taste-Skill v2: Luxury of calm, typography dignity, elimination of strikethrough/neon gimmicks.
- * - Peter Bakaus Impeccable: Zero CLS, RenderThread hardware acceleration, display color science.
+ * Wordmark-centric app ignition & shared coordinate docking unfurl.
+ * Caps total boot hold to <= 700ms so Home's skeleton renders promptly even on slow networks.
  */
 @Composable
 fun AppIgnitionSequence(
@@ -98,9 +95,8 @@ fun AppIgnitionSequence(
         runCatching { ignitionFocusRequester.requestFocus() }
     }
 
-    // Reduced motion fast path
     if (reduceMotion) {
-        LaunchedEffect(Unit) {
+        LaunchedEffect(reduceMotion) {
             delay(120L)
             AppLaunchCoordinator.notifyIgnitionFinished()
             onIgnitionFinished()
@@ -116,27 +112,27 @@ fun AppIgnitionSequence(
         return
     }
 
-    // Animation clocks (driven on frame pulse without causing recomposition)
     val breathingClock = remember { Animatable(0f) }
     val dockClock = remember { Animatable(0f) }
 
-    // Dynamic Early Release Orchestrator
-    LaunchedEffect(Unit) {
-        val breathingJob = launch {
-            breathingClock.animateTo(
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 950, easing = BreathingEasing),
-                    repeatMode = RepeatMode.Reverse
+    LaunchedEffect(reduceMotion) {
+        val breathingJob = if (!reduceMotion) {
+            launch {
+                breathingClock.animateTo(
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 950, easing = BreathingEasing),
+                        repeatMode = RepeatMode.Reverse
+                    )
                 )
-            )
+            }
+        } else {
+            null
         }
 
-        // Minimum fluid settling duration to establish visual anchor
-        val minDelayJob = launch { delay(300L) }
+        val minDelayJob = launch { delay(IGNITION_MIN_DELAY_MS) }
 
-        // Wait directly for Home catalog data to be 100% ready or Onboarding/PIN Lock fast path (safety ceiling of 8000ms for dead network)
-        withTimeoutOrNull(8000L) {
+        withTimeoutOrNull(IGNITION_DATA_TIMEOUT_MS) {
             combine(
                 AppLaunchCoordinator.isHomeDataReady,
                 AppLaunchCoordinator.destinationMode
@@ -145,26 +141,26 @@ fun AppIgnitionSequence(
             }.first { it }
         }
 
-        // Ensure minimum visual anchor presence
         minDelayJob.join()
+        breathingJob?.cancel()
 
-        breathingJob.cancel()
-
-        // Phase 2: Shared Coordinate Docking with Apple/Emil spring physics (velocity continuity)
-        dockClock.animateTo(
-            targetValue = 1.0f,
-            animationSpec = spring(
-                dampingRatio = 0.90f,
-                stiffness = 320f
+        withTimeoutOrNull(IGNITION_DOCK_CAP_MS) {
+            dockClock.animateTo(
+                targetValue = 1.0f,
+                animationSpec = spring(
+                    dampingRatio = 0.95f,
+                    stiffness = 720f
+                )
             )
-        )
+        }
+        dockClock.snapTo(1.0f)
 
         AppLaunchCoordinator.notifyIgnitionFinished()
         onIgnitionFinished()
     }
 
-    var textWidthPx by remember { mutableFloatStateOf(with(density) { 136.dp.toPx() }) }
-    var textHeightPx by remember { mutableFloatStateOf(with(density) { 22.dp.toPx() }) }
+    var textWidthPx by remember { mutableFloatStateOf(with(density) { 148.dp.toPx() }) }
+    var textHeightPx by remember { mutableFloatStateOf(with(density) { 24.dp.toPx() }) }
 
     val baseBg = if (isAmoled) Color.Black else Background
 
@@ -178,7 +174,6 @@ fun AppIgnitionSequence(
         val screenWidthPx = constraints.maxWidth.toFloat()
         val screenHeightPx = constraints.maxHeight.toFloat()
 
-        // Child backdrop Box with dark background & radial glow fading out (strict #000000 on AMOLED)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -217,10 +212,6 @@ fun AppIgnitionSequence(
                     }
                 }
         )
-
-        // Shared Docking Wordmark ("EUTHOPIAR")
-        // Starts centered with hero presence (1.35x scale) and glides smoothly into TopHeaderBar / TV Rail origin
-        val isNonHome = destinationMode == LaunchDestinationMode.ONBOARDING || destinationMode == LaunchDestinationMode.PIN_LOCK
 
         Box(
             modifier = Modifier
@@ -287,7 +278,7 @@ fun AppIgnitionSequence(
                     style = AppTypography.titleMedium.copy(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                         letterSpacing = 0.20.em,
                         color = Color.White
                     )
@@ -297,16 +288,14 @@ fun AppIgnitionSequence(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
                             .background(Color.White.copy(alpha = 0.16f))
-                            .border(0.75.dp, Color.White.copy(alpha = 0.34f), RoundedCornerShape(4.dp))
+                            .border(HairlineWidth, Color.White.copy(alpha = 0.34f), RoundedCornerShape(4.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = "TV",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 11.sp,
+                            style = AppTypography.badge.copy(
+                                fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.8.sp,
                                 color = Color.White,
                             ),

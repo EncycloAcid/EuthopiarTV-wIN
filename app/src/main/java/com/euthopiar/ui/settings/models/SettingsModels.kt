@@ -5,6 +5,7 @@ import com.euthopiar.ui.icons.LucideIcons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.euthopiar.data.profile.UserProfile
+import com.euthopiar.ui.settings.tv.TvSettingsCategory
 
 enum class SettingsCategory(
     val title: String,
@@ -108,13 +109,27 @@ enum class SettingsPage(
 }
 
 fun SettingsPage.isVisibleFor(profile: UserProfile): Boolean {
-    if (profile.isKids) {
+    if (profile.isKidsProfile) {
         return this != SettingsPage.Integrations &&
                this != SettingsPage.Plugins &&
                this != SettingsPage.PhoneCompanion
     }
     return true
 }
+
+fun TvSettingsCategory.toSettingsPage(): SettingsPage = when (this) {
+    TvSettingsCategory.PLAYBACK -> SettingsPage.Playback
+    TvSettingsCategory.APPEARANCE -> SettingsPage.Appearance
+    TvSettingsCategory.INTEGRATIONS -> SettingsPage.Integrations
+    TvSettingsCategory.PLUGINS -> SettingsPage.Plugins
+    TvSettingsCategory.PHONE_COMPANION -> SettingsPage.PhoneCompanion
+    TvSettingsCategory.STORAGE -> SettingsPage.Storage
+    TvSettingsCategory.UPDATES -> SettingsPage.Updates
+    TvSettingsCategory.ABOUT -> SettingsPage.About
+}
+
+fun TvSettingsCategory.isVisibleFor(profile: UserProfile): Boolean =
+    toSettingsPage().isVisibleFor(profile)
 
 data class SettingsSearchEntry(
     val id: String,

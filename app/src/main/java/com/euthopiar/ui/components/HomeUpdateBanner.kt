@@ -5,12 +5,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -23,13 +22,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.SystemUpdateAlt
-import androidx.compose.material.icons.rounded.Upgrade
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -63,17 +58,25 @@ import com.euthopiar.data.preferences.PreferencesRepository
 import com.euthopiar.data.update.AppUpdateManager
 import com.euthopiar.data.update.ReleaseInfo
 import com.euthopiar.data.update.UpdateCheckState
+import com.euthopiar.ui.icons.LucideIcons
+import com.euthopiar.ui.navigation.LocalTvRailFocusRequester
 import com.euthopiar.ui.theme.AppFontFamily
 import com.euthopiar.ui.theme.AppTypography
 import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
 import com.euthopiar.ui.theme.GlassDefaults
+import com.euthopiar.ui.theme.HairlineWidth
+import com.euthopiar.ui.theme.HudEnterEasing
+import com.euthopiar.ui.theme.HudExitEasing
 import com.euthopiar.ui.theme.LocalAmoledMode
+import com.euthopiar.ui.theme.LocalLowEndDevice
 import com.euthopiar.ui.theme.LocalReduceMotion
 import com.euthopiar.ui.theme.Motion
 import com.euthopiar.ui.theme.ShapeFull
 import com.euthopiar.ui.theme.pressable
 import com.euthopiar.ui.theme.rememberHeroMoodGlassColor
 import com.euthopiar.ui.theme.rememberWindowDimensions
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -101,6 +104,7 @@ fun HomeUpdateBanner(
     val preferencesRepository = remember(context) { PreferencesRepository.getInstance(context) }
     val skippedVersion by preferencesRepository.skippedUpdateVersion.collectAsState(initial = "")
     val isAmoled = LocalAmoledMode.current
+    val isLowEndDevice = LocalLowEndDevice.current
     val isTv = rememberWindowDimensions().isTV
     val reduceMotion = LocalReduceMotion.current
     val heroMood = rememberHeroMoodGlassColor(label = "homeUpdateBannerMood")
@@ -113,8 +117,22 @@ fun HomeUpdateBanner(
 
     AnimatedVisibility(
         visible = isVisible,
-        enter = expandVertically(animationSpec = tween(Motion.DurationStandard)) + fadeIn(animationSpec = tween(Motion.DurationStandard)),
-        exit = shrinkVertically(animationSpec = tween(Motion.DurationStandard)) + fadeOut(animationSpec = tween(Motion.DurationStandard)),
+        enter = if (reduceMotion) {
+            fadeIn(animationSpec = snap())
+        } else {
+            slideInVertically(
+                animationSpec = tween(Motion.DurationStandard, easing = HudEnterEasing),
+                initialOffsetY = { -it }
+            ) + fadeIn(animationSpec = tween(Motion.DurationStandard, easing = HudEnterEasing))
+        },
+        exit = if (reduceMotion) {
+            fadeOut(animationSpec = snap())
+        } else {
+            slideOutVertically(
+                animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing),
+                targetOffsetY = { -it }
+            ) + fadeOut(animationSpec = tween(Motion.DurationHudExit, easing = HudExitEasing))
+        },
         modifier = modifier.then(if (isTv) Modifier else Modifier.fillMaxWidth())
     ) {
         if (availableRelease != null) {
@@ -142,10 +160,12 @@ fun HomeUpdateBanner(
                         modifier = Modifier
                             .clip(ShapeFull)
                             .then(
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
+                                if (!isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
                                     Modifier.hazeEffect(state = hazeState) {
                                         blurRadius = 16.dp
+                                        inputScale = HazeInputScale.Fixed(0.35f)
                                         tints = listOf(HazeTint(bannerFill))
+                                        noiseFactor = GlassDefaults.NoiseFactor
                                         fallbackTint = HazeTint(fallbackFill)
                                     }
                                 } else {
@@ -154,7 +174,7 @@ fun HomeUpdateBanner(
                                         .background(Color.White.copy(alpha = if (isAmoled) 0.04f else 0.07f))
                                 }
                             )
-                            .border(0.5.dp, GlassDefaults.BorderBrush, ShapeFull)
+                            .border(HairlineWidth, GlassDefaults.BorderBrush, ShapeFull)
                             .pressable(
                                 scaleDown = 0.98f,
                                 onClick = {
@@ -166,22 +186,22 @@ fun HomeUpdateBanner(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.SystemUpdateAlt,
+                            imageVector = LucideIcons.Upgrade,
                             contentDescription = "Update available",
                             tint = Color.White.copy(alpha = 0.90f),
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Update v${availableRelease.versionName} available · Tap to view",
+                            text = "Update v${availableRelease.versionName} available",
                             style = AppTypography.labelMedium,
                             color = Color.White.copy(alpha = 0.92f)
                         )
                         IconButton(
                             onClick = onDismiss,
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(Dimens.minTouchTarget)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Close,
+                                imageVector = LucideIcons.Close,
                                 contentDescription = "Dismiss",
                                 tint = Color.White.copy(alpha = 0.60f),
                                 modifier = Modifier.size(16.dp)
@@ -208,8 +228,9 @@ private fun TvHomeUpdateNotch(
     onOpenUpdatePopup: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val notchBottomRadius = 21.dp
-    val segmentBottomRadius = 15.dp
+    val notchBottomRadius = 24.dp
+    val segmentBottomRadius = 18.dp
+    val resolvedLeftFocusRequester = leftFocusRequester ?: LocalTvRailFocusRequester.current
     val dockShape = remember {
         RoundedCornerShape(
             topStart = 0.dp,
@@ -230,7 +251,7 @@ private fun TvHomeUpdateNotch(
 
     Box(
         modifier = Modifier
-            .height(42.dp)
+            .height(46.dp)
             .wrapContentWidth()
             .testTag("tv_home_update_notch"),
         contentAlignment = Alignment.CenterStart
@@ -251,22 +272,25 @@ private fun TvHomeUpdateNotch(
         Row(
             modifier = Modifier
                 .fillMaxHeight()
-                .padding(start = 5.dp, end = 5.dp, top = 0.dp, bottom = 5.dp)
+                .padding(start = 6.dp, end = 6.dp, top = 0.dp, bottom = 6.dp)
                 .focusGroup(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             TvHomeUpdateNotchSegment(
                 shape = segmentShape,
                 bottomRadius = segmentBottomRadius,
                 reduceMotion = reduceMotion,
+                focusKey = "home:update:open",
+                focusFallbackKey = "home:update:notch",
                 focusRequester = entryFocusRequester,
-                leftFocusRequester = leftFocusRequester,
+                leftFocusRequester = resolvedLeftFocusRequester,
                 rightFocusRequester = dismissFocusRequester,
                 downFocusRequester = downFocusRequester,
                 onClickLabel = "Open software update v$versionName",
                 onClick = onOpenUpdatePopup,
                 modifier = Modifier
+                    .widthIn(min = Dimens.minTouchTarget)
                     .fillMaxHeight()
                     .testTag("tv_home_update_pill")
             ) { tint ->
@@ -275,25 +299,17 @@ private fun TvHomeUpdateNotch(
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     modifier = Modifier.padding(horizontal = 12.dp)
                 ) {
-                    Box(contentAlignment = Alignment.TopEnd) {
-                        Icon(
-                            imageVector = Icons.Rounded.Upgrade,
-                            contentDescription = "Update available",
-                            tint = tint,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(tint)
-                        )
-                    }
+                    Icon(
+                        imageVector = LucideIcons.Upgrade,
+                        contentDescription = "Update available",
+                        tint = tint,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Text(
                         text = "v$versionName",
                         style = TextStyle(
                             fontFamily = AppFontFamily,
-                            fontSize = 13.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum",
                             color = tint,
@@ -316,6 +332,8 @@ private fun TvHomeUpdateNotch(
                 shape = segmentShape,
                 bottomRadius = segmentBottomRadius,
                 reduceMotion = reduceMotion,
+                focusKey = "home:update:dismiss",
+                focusFallbackKey = "home:update:notch",
                 focusRequester = dismissFocusRequester,
                 leftFocusRequester = entryFocusRequester,
                 rightFocusRequester = FocusRequester.Cancel,
@@ -323,15 +341,15 @@ private fun TvHomeUpdateNotch(
                 onClickLabel = "Dismiss update notice",
                 onClick = onDismiss,
                 modifier = Modifier
-                    .width(32.dp)
+                    .width(Dimens.minTouchTarget)
                     .fillMaxHeight()
                     .testTag("tv_home_update_dismiss")
             ) { tint ->
                 Icon(
-                    imageVector = Icons.Outlined.Close,
+                    imageVector = LucideIcons.Close,
                     contentDescription = "Dismiss",
                     tint = tint,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
@@ -344,6 +362,8 @@ private fun TvHomeUpdateNotchSegment(
     shape: RoundedCornerShape,
     bottomRadius: Dp,
     reduceMotion: Boolean,
+    focusKey: String,
+    focusFallbackKey: String?,
     focusRequester: FocusRequester,
     leftFocusRequester: FocusRequester?,
     rightFocusRequester: FocusRequester,
@@ -360,8 +380,8 @@ private fun TvHomeUpdateNotchSegment(
         label = "tvHomeUpdateFill"
     )
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.06f else 1f,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 480f),
+        targetValue = if (isFocused) EuthopiarMotionTokens.ControlFocusScale else 1f,
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringFocus,
         label = "tvHomeUpdateScale"
     )
     val contentTint by animateColorAsState(
@@ -386,8 +406,8 @@ private fun TvHomeUpdateNotchSegment(
                 pressScale = 0.965f,
                 focusedBorderWidth = 0.dp,
                 focusedElevation = 0.dp,
-                focusKey = "home:update:notch",
-                focusFallbackKey = "hero:notch",
+                focusKey = focusKey,
+                focusFallbackKey = focusFallbackKey,
                 onFocusChange = { isFocused = it },
                 onClickLabel = onClickLabel,
                 onClick = onClick

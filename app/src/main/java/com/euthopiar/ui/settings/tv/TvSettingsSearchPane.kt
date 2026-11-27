@@ -42,22 +42,33 @@ import com.euthopiar.ui.settings.search.searchTvSettings
 import com.euthopiar.ui.theme.AppFontFamily
 import kotlinx.coroutines.launch
 
-private val TV_SETTINGS_QUICK_QUERY_ROWS = listOf(
-    listOf("4K Quality", "OLED Black", "Passthrough", "Subtitles"),
-    listOf("Debrid", "Plugins", "Cache", "Updates")
+private val TV_SETTINGS_QUICK_QUERIES = listOf(
+    "4K Quality", "OLED Black", "Passthrough", "Subtitles",
+    "Debrid", "Plugins", "Cache", "Updates"
 )
+
+private val TV_KIDS_RESTRICTED_QUICK_QUERIES = setOf("Debrid", "Plugins")
 
 @Composable
 fun TvSettingsSearchPane(
     query: String,
     onQueryChange: (String) -> Unit,
-    onSelectCategory: (TvSettingsCategory) -> Unit
+    onSelectCategory: (TvSettingsCategory) -> Unit,
+    isKids: Boolean = false
 ) {
     val masterFocus = LocalTvSettingsMasterFocusRequester.current
     val focusScope = rememberCoroutineScope()
     val triggerFocusRequester = remember { FocusRequester() }
     var showSearchInputModal by remember { mutableStateOf(false) }
-    val results = remember(query) { searchTvSettings(query) }
+    val results = remember(query, isKids) { searchTvSettings(query, isKids = isKids) }
+    val quickQueryRows = remember(isKids) {
+        val suggestions = if (isKids) {
+            TV_SETTINGS_QUICK_QUERIES.filterNot { it in TV_KIDS_RESTRICTED_QUICK_QUERIES }
+        } else {
+            TV_SETTINGS_QUICK_QUERIES
+        }
+        suggestions.chunked(if (isKids) 3 else 4)
+    }
 
     val restoreTriggerFocus: () -> Unit = {
         focusScope.launch {
@@ -82,7 +93,7 @@ fun TvSettingsSearchPane(
         if (query.isBlank()) {
             TvSettingsSectionHeader("Quick jumps")
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TV_SETTINGS_QUICK_QUERY_ROWS.forEach { rowQueries ->
+                quickQueryRows.forEach { rowQueries ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -129,7 +140,11 @@ fun TvSettingsSearchPane(
     if (showSearchInputModal) {
         TvSettingsTextInputDialog(
             title = "Search Settings",
-            subtitle = "Find playback, OLED theme, subtitles, Debrid, plugins, cache, or update settings",
+            subtitle = if (isKids) {
+                "Find playback, OLED theme, subtitles, cache, or update settings"
+            } else {
+                "Find playback, OLED theme, subtitles, Debrid, plugins, cache, or update settings"
+            },
             initialValue = query,
             placeholder = "Search",
             confirmText = "Search",

@@ -11,9 +11,7 @@ import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
-import coil3.size.Size
 import coil3.toBitmap
-import coil3.transform.Transformation
 import com.euthopiar.ui.theme.SurfaceHigh
 
 data class PosterGlowColors(
@@ -88,7 +86,7 @@ object PosterColorCache : ComponentCallbacks2 {
 object PosterColorExtractor {
     /**
      * Safe, lightweight color extraction request requesting a tiny 64x64 software bitmap
-     * with allowHardware(false) and CachePolicy.DISABLED.
+     * with allowHardware(false).
      */
     suspend fun extractPosterColors(context: Context, posterUrl: String?): PosterGlowColors {
         if (posterUrl.isNullOrBlank()) return PosterGlowColors(SurfaceHigh, SurfaceHigh, SurfaceHigh)
@@ -100,7 +98,6 @@ object PosterColorExtractor {
                 .data(posterUrl)
                 .size(64, 64)
                 .allowHardware(false)
-                .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
                 .build()
             val result = context.imageLoader.execute(request)
             if (result is SuccessResult) {
@@ -117,6 +114,9 @@ object PosterColorExtractor {
     }
 
     fun extractArtworkColors(bitmap: Bitmap): PosterGlowColors {
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
+            return PosterGlowColors(SurfaceHigh, SurfaceHigh, SurfaceHigh)
+        }
         val safeBitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
             try {
                 bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: bitmap
@@ -227,39 +227,10 @@ object PosterColorExtractor {
             (color.blue * 255).toInt(),
             hsv
         )
-        // Enhance vibrancy while preserving the true artwork hue
-        hsv[1] = (hsv[1] * 1.35f).coerceIn(0.40f, 1.0f)
-        hsv[2] = hsv[2].coerceIn(0.70f, 0.95f)
+        // Preserve natural, muted editorial warmth without neon oversaturation.
+        hsv[1] = hsv[1].coerceAtMost(0.55f)
+        hsv[2] = hsv[2].coerceIn(0.40f, 0.78f)
         val rgb = android.graphics.Color.HSVToColor(hsv)
         return Color(rgb)
-    }
-}
-
-/**
- * Coil 3 Transformation that extracts authentic dominant and vibrant colors
- * directly from the actual poster artwork Bitmap with zero hardcoded random palettes.
- */
-class PosterColorExtractionTransformation(
-    private val posterUrl: String?,
-    private val onColorsExtracted: (PosterGlowColors) -> Unit
-) : Transformation() {
-
-    override val cacheKey: String = "ArtworkColorExtraction_${posterUrl ?: ""}"
-
-    override suspend fun transform(input: Bitmap, size: Size): Bitmap {
-        if (posterUrl.isNullOrBlank() || input.width <= 0 || input.height <= 0) {
-            return input
-        }
-
-        PosterColorCache.get(posterUrl)?.let {
-            onColorsExtracted(it)
-            return input
-        }
-
-        val colors = PosterColorExtractor.extractArtworkColors(input)
-        PosterColorCache.put(posterUrl, colors)
-        onColorsExtracted(colors)
-
-        return input
     }
 }

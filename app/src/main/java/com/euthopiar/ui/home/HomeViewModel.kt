@@ -6,7 +6,6 @@ import kotlin.coroutines.coroutineContext
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil3.imageLoader
-import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.bitmapConfig
 import coil3.request.transformations
@@ -619,7 +618,6 @@ class HomeViewModel(
                                     .data(logoUrl)
                                     .size(360, 120)
                                     .precision(Precision.INEXACT)
-                                    .memoryCachePolicy(CachePolicy.DISABLED)
                                     .bitmapConfig(Bitmap.Config.ARGB_8888)
                                     .transformations(trimTransformation)
                                     .build()
@@ -627,19 +625,31 @@ class HomeViewModel(
                         } catch (_: Exception) {}
                     }
 
-                    val heroBackdropUrls = heroItems.mapNotNull { (it.backdropUrl ?: it.posterUrl)?.takeIf(String::isNotBlank) }
+                    val heroBackdropUrls = heroItems.mapNotNull { (it.backdropUrl ?: it.posterUrl)?.takeIf(String::isNotBlank) }.distinct()
                     val railArtworkUrls = visibleRowsToWarm.flatMap { row ->
                         row.items.take(8).mapNotNull { (it.backdropUrl ?: it.posterUrl)?.takeIf(String::isNotBlank) }
                     }
                     val enrichedBackdropUrls = warmedEnrichments.mapNotNull { it.backdropUrl?.takeIf(String::isNotBlank) }
 
-                    for (url in (heroBackdropUrls + railArtworkUrls + enrichedBackdropUrls).distinct()) {
+                    for (url in heroBackdropUrls) {
                         try {
                             imageLoader.enqueue(
                                 ImageRequest.Builder(app)
                                     .data(url)
+                                    .size(1280, 720)
                                     .precision(Precision.INEXACT)
-                                    .memoryCachePolicy(CachePolicy.DISABLED)
+                                    .build()
+                            )
+                        } catch (_: Exception) {}
+                    }
+
+                    for (url in (railArtworkUrls + enrichedBackdropUrls).distinct()) {
+                        try {
+                            imageLoader.enqueue(
+                                ImageRequest.Builder(app)
+                                    .data(url)
+                                    .size(640, 360)
+                                    .precision(Precision.INEXACT)
                                     .build()
                             )
                         } catch (_: Exception) {}

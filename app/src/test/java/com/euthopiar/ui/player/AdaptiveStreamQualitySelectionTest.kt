@@ -1,7 +1,15 @@
 package com.euthopiar.ui.player
 
 import android.app.Application
+import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.Tracks
+import com.euthopiar.core.model.MediaType
+import com.euthopiar.core.model.StreamContainer
+import com.euthopiar.core.model.StreamSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -90,5 +98,128 @@ class AdaptiveStreamQualitySelectionTest {
         // Verifies selectedQuality was reset to Auto on server switch
         assertTrue(viewModel.uiState.value.selectedQuality.isAuto)
         assertEquals("auto", viewModel.uiState.value.selectedQuality.id)
+    }
+
+    @Test
+    fun testSingleResolutionHls_displaysConcreteResolutionInsteadOfAutoAdaptive() {
+        val hlsSingle = ServerSourceOption(
+            id = "hls_single_720",
+            serverName = "VidSrc › Mirror A",
+            resolutionLabel = "720p",
+            streamSource = StreamSource(
+                url = "https://cdn.example.com/single/index.m3u8",
+                serverName = "VidSrc › Mirror A",
+                resolutionLabel = "720p",
+                isM3u8 = true,
+                container = StreamContainer.HLS,
+                isAdaptive = false
+            )
+        )
+        viewModel.selectServer(hlsSingle, isUserExplicit = false)
+
+        val singleTrack = Tracks(
+            listOf(
+                Tracks.Group(
+                    TrackGroup("v", Format.Builder().setSampleMimeType("video/mp4").setWidth(1280).setHeight(720).build()),
+                    false,
+                    intArrayOf(C.FORMAT_HANDLED),
+                    booleanArrayOf(true)
+                )
+            )
+        )
+        viewModel.rebuildUnifiedQualityOptions(singleTrack)
+
+        val selected = viewModel.uiState.value.selectedQuality
+        assertEquals("720p (HD)", selected.label)
+        assertEquals(720, selected.height)
+        assertEquals("720p HD", resolveQualityFullTitle(selected).second)
+        assertEquals("720p", resolveQualityIconAndLabel(selected).second)
+        assertFalse(viewModel.uiState.value.availableQualities.any { it.label == "Auto (Adaptive)" })
+    }
+
+    @Test
+    fun testMultiResolutionHls_displaysAutoAdaptiveAndVariantOptions() {
+        val hlsMulti = ServerSourceOption(
+            id = "hls_multi",
+            serverName = "StreamX › Master",
+            resolutionLabel = "Auto",
+            streamSource = StreamSource(
+                url = "https://cdn.example.com/multi/master.m3u8",
+                serverName = "StreamX › Master",
+                resolutionLabel = "Auto",
+                isM3u8 = true,
+                container = StreamContainer.HLS,
+                isAdaptive = true
+            )
+        )
+        viewModel.selectServer(hlsMulti, isUserExplicit = false)
+
+        val multiTracks = Tracks(
+            listOf(
+                Tracks.Group(
+                    TrackGroup(
+                        "v",
+                        Format.Builder().setSampleMimeType("video/mp4").setWidth(3840).setHeight(2160).setPeakBitrate(12_000_000).build(),
+                        Format.Builder().setSampleMimeType("video/mp4").setWidth(1920).setHeight(1080).setPeakBitrate(5_000_000).build()
+                    ),
+                    false,
+                    intArrayOf(C.FORMAT_HANDLED, C.FORMAT_HANDLED),
+                    booleanArrayOf(true, false)
+                )
+            )
+        )
+        viewModel.rebuildUnifiedQualityOptions(multiTracks)
+
+        val qualities = viewModel.uiState.value.availableQualities
+        assertTrue(qualities.any { it.label == "Auto (Adaptive)" && it.isAuto })
+        assertTrue(qualities.any { it.height == 2160 })
+        assertTrue(qualities.any { it.height == 1080 })
+        assertEquals("Auto (Adaptive)", resolveQualityFullTitle(viewModel.uiState.value.selectedQuality).second)
+    }
+
+    @Test
+    fun testResolveTrackHeight_offMainThreadDoesNotThrowIllegalStateException() = runBlocking(Dispatchers.IO) {
+        val format = Format.Builder().setHeight(1080).setWidth(1920).build()
+        val height = viewModel.resolveTrackHeight(format, 0)
+        assertEquals(1080, height)
+    }
+
+    @Test
+    fun testCreateServerSourceOption_prefersStructuredMetadataAndScansDescription() {
+        val structuredSource = StreamSource(
+            url = "https://cdn.example.com/movie.mkv",
+            serverName = "HubCloud › Pixel",
+            resolutionLabel = "1080p FHD",
+            container = StreamContainer.MKV,
+            description = "English Hindi Multi · 10bit · 6.5 GB",
+            primaryServer = "HubCloud",
+            subServer = "Pixel",
+            streamType = "Direct",
+            isAdaptive = false,
+            hdrType = "HDR10+",
+            codec = "HEVC",
+            audioFormat = "Dolby Atmos",
+            sourceType = "BluRay",
+            tags = listOf("10bit", "IMAX")
+        )
+        val option = PlayerStreamHelpers.createServerSourceOption(
+            s = structuredSource,
+            sIndex = 1,
+            originalLanguage = "en",
+            mediaType = MediaType.MOVIE,
+            hasDebrid = false
+        )
+
+        assertEquals("HubCloud", option.primaryServer)
+        assertEquals("Pixel", option.subServer)
+        assertEquals("Direct MKV", option.streamTypeBadge)
+        assertEquals("HDR10+", option.hdrType)
+        assertEquals("HEVC", option.codec)
+        assertEquals("Dolby Atmos", option.audioFormat)
+        assertEquals("BluRay", option.sourceType)
+        assertEquals(listOf("10bit", "IMAX"), option.technicalTags)
+        assertEquals("[MULTI]", option.languageBadge)
+        assertEquals("6.5 GB", option.size)
+        assertEquals("HubCloud › Pixel", formatTvServerPrimaryTitle(option))
     }
 }

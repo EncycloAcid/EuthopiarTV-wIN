@@ -17,7 +17,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 
 /**
- * Custom navbar icons for Euthopiar. 24x24 viewport, rounded 1.75 stroke for the
+ * Custom navbar icons for Euthopiar. 24x24 viewport, rounded 2.0 stroke for the
  * unselected (outlined) state, solid/bolder for the selected (filled) state.
  *
  * Colors are placeholders (black); the real color comes from Icon(tint = ...).
@@ -181,7 +181,7 @@ object EuthopiarIcons {
         ).apply(block).build()
 
     private fun ImageVector.Builder.stroked(
-        width: Float = 2.2f,
+        width: Float = 2.0f,
         block: PathBuilder.() -> Unit,
     ) = path(
         fill = null,

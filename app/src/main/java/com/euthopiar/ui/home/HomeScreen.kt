@@ -2,9 +2,8 @@ package com.euthopiar.ui.home
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,8 +42,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.Color
@@ -53,10 +58,12 @@ import androidx.compose.foundation.layout.width
 import com.euthopiar.ui.theme.LocalReduceMotion
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.euthopiar.ui.theme.rememberWindowDimensions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -69,13 +76,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
 import dev.chrisbanes.haze.rememberHazeState
 import dev.chrisbanes.haze.hazeSource
-import com.euthopiar.ui.longpress.LocalLongPressHazeState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.euthopiar.core.model.CatalogRow
 import com.euthopiar.core.model.MediaItem
 import com.euthopiar.core.registry.PluginRegistry
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Extension
+import com.euthopiar.ui.icons.LucideIcons
+import com.euthopiar.ui.navigation.LocalTvRailFocusRequester
+import com.euthopiar.ui.theme.HudEnterEasing
 import com.euthopiar.ui.components.EmptyState
 import com.euthopiar.ui.components.AppFilterChip
 import com.euthopiar.ui.components.HeroCategoryBar
@@ -94,7 +101,6 @@ import com.euthopiar.ui.components.LocalSnackbarController
 import com.euthopiar.ui.components.LocalTvContentFocusMemory
 import com.euthopiar.ui.components.LocalTvContentFocusRoute
 import com.euthopiar.ui.components.LocalTvFocusRowScope
-import com.euthopiar.ui.components.MediaQuickActionsSheet
 import com.euthopiar.ui.components.OfflineBanner
 import com.euthopiar.ui.components.TvFocusRowScope
 import com.euthopiar.ui.library.components.AddToPlaylistSheet
@@ -256,8 +262,12 @@ fun HomeScreen(
         }
     }
     val windowDimensions = rememberWindowDimensions()
+    val isReducedMotion = LocalReduceMotion.current
     val lazyListState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
     val navbarVisible = com.euthopiar.ui.navigation.LocalNavbarVisible.current
+    val railFocusRequester = LocalTvRailFocusRequester.current
+    val isRailFocused by com.euthopiar.ui.navigation.LocalTvRailFocused.current
     val tvContentFocusMemory = LocalTvContentFocusMemory.current
     val tvContentFocusRoute = LocalTvContentFocusRoute.current
         ?: tvContentFocusMemory?.activeRoute
@@ -276,6 +286,7 @@ fun HomeScreen(
         wasHomeOverlayActive = isHomeOverlayActive
     }
     val shouldHideHomeNavbar = showUpdateDialog ||
+        showDonationDialog ||
         quickActionItem != null ||
         addToPlaylistMedia != null ||
         watchlistSheetMedia != null
@@ -290,9 +301,10 @@ fun HomeScreen(
     if (windowDimensions.isPhone && !shouldHideHomeNavbar) {
         ObserveScrollForNavbar(lazyListState)
     }
-    val heroPlayFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
-    val heroCategoryFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
-    val updateBannerFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val heroPlayFocusRequester = remember { FocusRequester() }
+    val heroCategoryFocusRequester = remember { FocusRequester() }
+    val updateBannerFocusRequester = remember { FocusRequester() }
+    val firstContentRowFocusRequester = remember { FocusRequester() }
     var isHeroFocused by remember { mutableStateOf(false) }
 
     // When focus re-enters Hero from scrolled rows below, glide smoothly back to top once
@@ -307,20 +319,39 @@ fun HomeScreen(
 
     var hasRequestedInitialHeroFocus by rememberSaveable { mutableStateOf(false) }
     val hasHeroItems = (uiState as? HomeUiState.Success)?.heroItems?.isNotEmpty() == true
-    LaunchedEffect(windowDimensions.isTV, hasHeroItems) {
+    LaunchedEffect(
+        windowDimensions.isTV,
+        hasHeroItems,
+        isWindowFocused,
+        isHomeOverlayActive,
+        isRailFocused
+    ) {
+        val hasSavedOrPending = tvContentFocusMemory?.isPendingRestore(tvContentFocusRoute) == true ||
+            tvContentFocusMemory?.hasSavedFocusTarget(tvContentFocusRoute) == true ||
+            tvContentFocusMemory?.isRouteCurrentlyFocused(tvContentFocusRoute) == true
         if (windowDimensions.isTV &&
             hasHeroItems &&
             !hasRequestedInitialHeroFocus &&
-            tvContentFocusMemory?.isPendingRestore(tvContentFocusRoute) != true &&
-            tvContentFocusMemory?.hasSavedFocusTarget(tvContentFocusRoute) != true
+            isWindowFocused &&
+            !isHomeOverlayActive &&
+            !isRailFocused &&
+            !hasSavedOrPending &&
+            lazyListState.firstVisibleItemIndex == 0 &&
+            lazyListState.firstVisibleItemScrollOffset == 0
         ) {
             hasRequestedInitialHeroFocus = true
-            lazyListState.scrollToItem(0, 0)
-            kotlinx.coroutines.delay(80)
-            try {
-                heroPlayFocusRequester.requestFocus()
-            } catch (_: Exception) {}
-            lazyListState.scrollToItem(0, 0)
+            withFrameNanos { }
+            withFrameNanos { }
+            val stillBlocked = isHomeOverlayActive ||
+                isRailFocused ||
+                tvContentFocusMemory?.isPendingRestore(tvContentFocusRoute) == true ||
+                tvContentFocusMemory?.hasSavedFocusTarget(tvContentFocusRoute) == true ||
+                tvContentFocusMemory?.isRouteCurrentlyFocused(tvContentFocusRoute) == true
+            if (!stillBlocked) {
+                try {
+                    heroPlayFocusRequester.requestFocus()
+                } catch (_: Exception) {}
+            }
         }
     }
 
@@ -371,7 +402,9 @@ fun HomeScreen(
         watchlistSheetMedia != null ||
         showUpdateDialog ||
         showDonationDialog
-    val isHomeHazeActive = if (windowDimensions.isTV) {
+    val isLowEndDevice = com.euthopiar.ui.theme.LocalLowEndDevice.current
+    val isHomeHazeEnabled = !isLowEndDevice && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    val isHomeHazeActive = isHomeHazeEnabled && if (windowDimensions.isTV) {
         isHomeModalActive
     } else {
         isFallbackCategoryBarVisible ||
@@ -389,12 +422,11 @@ fun HomeScreen(
         Background
     }
 
-    CompositionLocalProvider(LocalLongPressHazeState provides homeHazeState) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .background(screenBg)
-        ) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(screenBg)
+    ) {
             // Screen content behind the sheet (captured into homeHazeState only when a consumer is active)
             Box(
                 modifier = Modifier
@@ -421,7 +453,7 @@ fun HomeScreen(
 
         Crossfade(
             targetState = screenStage,
-            animationSpec = tween(durationMillis = Motion.DurationEmphasized),
+            animationSpec = if (isReducedMotion) snap() else tween(durationMillis = Motion.DurationStandard, easing = HudEnterEasing),
             label = "HomeScreenTransition"
         ) { stage ->
             when (stage) {
@@ -451,7 +483,7 @@ fun HomeScreen(
                     ) {
                         if (state.error is com.euthopiar.ui.util.UserError.NoSources) {
                             EmptyState(
-                                icon = Icons.Outlined.Extension,
+                                icon = LucideIcons.Extension,
                                 title = "No sources yet",
                                 message = "Add a source to start watching.",
                                 actionLabel = if (onNavigateToPluginManager != null) "Browse Sources" else null,
@@ -474,7 +506,7 @@ fun HomeScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             EmptyState(
-                                icon = Icons.Outlined.Extension,
+                                icon = LucideIcons.Extension,
                                 title = "No sources yet",
                                 message = "Add a source to start watching.",
                                 actionLabel = if (onNavigateToPluginManager != null) "Browse Sources" else null,
@@ -505,11 +537,12 @@ fun HomeScreen(
                         Modifier
                     }
 
-                    val isReducedMotion = LocalReduceMotion.current
                     var isFirstHomeComposition by remember { mutableStateOf(true) }
                     LaunchedEffect(Unit) {
                         isFirstHomeComposition = false
                     }
+                    val skipHomeRowEntrance = tvContentFocusMemory?.hasSavedFocusTarget(tvContentFocusRoute) == true ||
+                        tvContentFocusMemory?.isPendingRestore(tvContentFocusRoute) == true
 
                     val currentTabIndex = state.availableTabs.indexOf(selectedTab).coerceAtLeast(0)
                     val rowsForTab = state.rowsByTab[selectedTab] ?: state.filteredRows
@@ -588,6 +621,12 @@ fun HomeScreen(
 
                         if (!restored && mem.isPendingRestore(tvContentFocusRoute)) {
                             if (!mem.restoreFallbackForRoute(tvContentFocusRoute)) {
+                                if (state.heroItems.isNotEmpty() &&
+                                    (lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 0)
+                                ) {
+                                    lazyListState.scrollToItem(0, 0)
+                                    withFrameNanos { }
+                                }
                                 try {
                                     heroPlayFocusRequester.requestFocus()
                                 } catch (_: Exception) {
@@ -658,6 +697,48 @@ fun HomeScreen(
                                     // HeroCarousel has no internal vertical scroll.
                                 }
                             }
+                        }
+
+                        val firstContentRowKey = when {
+                            continueWatching.isNotEmpty() -> "continue_watching"
+                            watchlistItems.isNotEmpty() -> "watchlist_row"
+                            topTenForTab.isNotEmpty() -> "universal_top_10"
+                            contentRowsForTab.isNotEmpty() -> "first_catalog_row"
+                            else -> null
+                        }
+                        val upTargetWhenOnScreen: FocusRequester? = when {
+                            !windowDimensions.isTV -> null
+                            state.heroItems.isNotEmpty() && !isHeroOffScreen -> heroPlayFocusRequester
+                            state.heroItems.isEmpty() && state.availableTabs.size > 1 && lazyListState.firstVisibleItemIndex <= 1 -> heroCategoryFocusRequester
+                            else -> null
+                        }
+                        val needsOffscreenHeroUpScroll = windowDimensions.isTV && (
+                            (state.heroItems.isNotEmpty() && isHeroOffScreen) ||
+                            (state.heroItems.isEmpty() && state.availableTabs.size > 1 && lazyListState.firstVisibleItemIndex > 1)
+                        )
+                        val firstRowUpScrollModifier = if (needsOffscreenHeroUpScroll) {
+                            Modifier.onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
+                                    val targetRequester = if (state.heroItems.isNotEmpty()) {
+                                        heroPlayFocusRequester
+                                    } else {
+                                        heroCategoryFocusRequester
+                                    }
+                                    coroutineScope.launch {
+                                        lazyListState.scrollToItem(0, 0)
+                                        withFrameNanos { }
+                                        try {
+                                            targetRequester.requestFocus()
+                                        } catch (_: Exception) {
+                                        }
+                                    }
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                        } else {
+                            Modifier
                         }
 
                         androidx.compose.runtime.CompositionLocalProvider(
@@ -755,7 +836,18 @@ fun HomeScreen(
                                                             viewModel.selectTab(state.availableTabs[index])
                                                         }
                                                     },
-                                                    hazeState = homeHazeState
+                                                    hazeState = if (isHomeHazeEnabled) homeHazeState else null,
+                                                    entryFocusRequester = heroCategoryFocusRequester,
+                                                    downFocusRequester = if (windowDimensions.isTV && firstContentRowKey != null) {
+                                                        firstContentRowFocusRequester
+                                                    } else {
+                                                        null
+                                                    },
+                                                    rightEdgeFocusRequester = if (windowDimensions.isTV && isUpdateBannerVisible) {
+                                                        updateBannerFocusRequester
+                                                    } else {
+                                                        null
+                                                    }
                                                 )
                                             }
                                         }
@@ -795,9 +887,13 @@ fun HomeScreen(
                                 // 3. Continue Watching Row
                                 if (continueWatching.isNotEmpty()) {
                                     item(key = "continue_watching", contentType = "continue_watching") {
+                                        val isFirstRow = firstContentRowKey == "continue_watching"
                                         ContinueWatchingRow(
                                             items = continueWatching,
                                             sectionLabelStyle = sectionLabelStyle,
+                                            leftFocusRequester = railFocusRequester,
+                                            upFocusRequester = if (isFirstRow) upTargetWhenOnScreen else null,
+                                            firstCardFocusRequester = if (isFirstRow) firstContentRowFocusRequester else null,
                                             onItemClick = { item ->
                                                 if (onContinueWatchingClick != null) {
                                                     onContinueWatchingClick(item)
@@ -859,10 +955,10 @@ fun HomeScreen(
                                                     type = mediaType
                                                 )
                                             },
-                                            modifier = Modifier.staggeredEntrance(
+                                            modifier = (if (isFirstRow) firstRowUpScrollModifier else Modifier).staggeredEntrance(
                                                 tabKey = "persistent_home_rows",
                                                 rowIndex = 0,
-                                                isEntering = true,
+                                                isEntering = !skipHomeRowEntrance,
                                                 isFirstComposition = isFirstHomeComposition,
                                                 reduceMotion = isReducedMotion
                                             )
@@ -873,12 +969,11 @@ fun HomeScreen(
                                 // 3.5 My List / Watchlist Row (UX Guide §4)
                                 if (watchlistItems.isNotEmpty()) {
                                     item(key = "watchlist_row", contentType = "watchlist") {
+                                        val isFirstRow = firstContentRowKey == "watchlist_row"
                                         val watchlistRow = remember(watchlistItems) {
                                             com.euthopiar.core.model.CatalogRow(
                                                 title = "My List",
-                                                items = watchlistItems,
-                                                subtitle = "Your saved movies & shows",
-                                                eyebrow = "MY LIST"
+                                                items = watchlistItems
                                             )
                                         }
                                         ContentRow(
@@ -888,10 +983,13 @@ fun HomeScreen(
                                             onItemLongClick = { quickActionItem = it },
                                             rowFocusKey = "watchlist",
                                             lazyItemKey = "watchlist_row",
-                                            modifier = Modifier.staggeredEntrance(
+                                            leftFocusRequester = railFocusRequester,
+                                            upFocusRequester = if (isFirstRow) upTargetWhenOnScreen else null,
+                                            firstCardFocusRequester = if (isFirstRow) firstContentRowFocusRequester else null,
+                                            modifier = (if (isFirstRow) firstRowUpScrollModifier else Modifier).staggeredEntrance(
                                                 tabKey = "persistent_home_rows",
                                                 rowIndex = 1,
-                                                isEntering = true,
+                                                isEntering = !skipHomeRowEntrance,
                                                 isFirstComposition = isFirstHomeComposition,
                                                 reduceMotion = isReducedMotion
                                             )
@@ -902,6 +1000,7 @@ fun HomeScreen(
                                 // 4. Universal TMDB Top 10 today Row (Bridged across all plugins)
                                 if (topTenForTab.isNotEmpty()) {
                                     item(key = "universal_top_10", contentType = "top_10") {
+                                        val isFirstRow = firstContentRowKey == "universal_top_10"
                                         TopTenRow(
                                             title = "Top 10 today",
                                             items = topTenForTab,
@@ -913,10 +1012,13 @@ fun HomeScreen(
                                             onItemLongClick = { quickActionItem = it },
                                             rowFocusKey = "top10:${selectedTab.name}",
                                             lazyItemKey = "universal_top_10",
-                                            modifier = Modifier.staggeredEntrance(
+                                            upFocusRequester = if (isFirstRow) upTargetWhenOnScreen else null,
+                                            firstCardFocusRequester = if (isFirstRow) firstContentRowFocusRequester else null,
+                                            leftFocusRequester = railFocusRequester,
+                                            modifier = (if (isFirstRow) firstRowUpScrollModifier else Modifier).staggeredEntrance(
                                                 tabKey = selectedTab,
                                                 rowIndex = 2,
-                                                isEntering = true,
+                                                isEntering = !skipHomeRowEntrance,
                                                 isFirstComposition = isFirstHomeComposition,
                                                 reduceMotion = isReducedMotion
                                             )
@@ -928,49 +1030,51 @@ fun HomeScreen(
                                 itemsIndexed(
                                     items = contentRowsForTab,
                                     key = { _, row -> "stremio_${row.title}_${row.subtitle.orEmpty()}_${row.eyebrow.orEmpty()}" },
-                                    contentType = { _, _ -> "catalog_row" }
+                                    contentType = { _, row -> if (row.items.isEmpty()) "catalog_row_error" else "catalog_row" }
                                 ) { index, row ->
                                     val rowKey = "stremio_${row.title}_${row.subtitle.orEmpty()}_${row.eyebrow.orEmpty()}"
-                                    androidx.compose.runtime.key(rowKey) {
-                                        val stagger = index + 3
-                                        if (row.items.isEmpty()) {
-                                            CompactErrorState(
-                                                message = "Could not load ${row.title}",
-                                                onRetry = { viewModel.refreshCatalog() },
-                                                modifier = Modifier.staggeredEntrance(
-                                                    tabKey = selectedTab,
-                                                    rowIndex = stagger,
-                                                    isEntering = true,
-                                                    isFirstComposition = isFirstHomeComposition,
-                                                    reduceMotion = isReducedMotion
-                                                )
+                                    val stagger = index + 3
+                                    val isFirstCatalogRow = firstContentRowKey == "first_catalog_row" && index == 0
+                                    if (row.items.isEmpty()) {
+                                        CompactErrorState(
+                                            message = "Could not load ${row.title}",
+                                            onRetry = { viewModel.refreshCatalog() },
+                                            modifier = Modifier.staggeredEntrance(
+                                                tabKey = selectedTab,
+                                                rowIndex = stagger,
+                                                isEntering = !skipHomeRowEntrance,
+                                                isFirstComposition = isFirstHomeComposition,
+                                                reduceMotion = isReducedMotion
                                             )
-                                        } else {
-                                            ContentRow(
-                                                row = row,
-                                                sectionLabelStyle = sectionLabelStyle,
-                                                onItemClick = { onMediaClick(it) },
-                                                onItemLongClick = { quickActionItem = it },
-                                                rowFocusKey = "row:${selectedTab.name}:$rowKey",
-                                                lazyItemKey = rowKey,
-                                                modifier = Modifier.staggeredEntrance(
-                                                    tabKey = selectedTab,
-                                                    rowIndex = stagger,
-                                                    isEntering = true,
-                                                    isFirstComposition = isFirstHomeComposition,
-                                                    reduceMotion = isReducedMotion
-                                                )
+                                        )
+                                    } else {
+                                        ContentRow(
+                                            row = row,
+                                            sectionLabelStyle = sectionLabelStyle,
+                                            onItemClick = { onMediaClick(it) },
+                                            onItemLongClick = { quickActionItem = it },
+                                            rowFocusKey = "row:${selectedTab.name}:$rowKey",
+                                            lazyItemKey = rowKey,
+                                            leftFocusRequester = railFocusRequester,
+                                            upFocusRequester = if (isFirstCatalogRow) upTargetWhenOnScreen else null,
+                                            firstCardFocusRequester = if (isFirstCatalogRow) firstContentRowFocusRequester else null,
+                                            modifier = (if (isFirstCatalogRow) firstRowUpScrollModifier else Modifier).staggeredEntrance(
+                                                tabKey = selectedTab,
+                                                rowIndex = stagger,
+                                                isEntering = !skipHomeRowEntrance,
+                                                isFirstComposition = isFirstHomeComposition,
+                                                reduceMotion = isReducedMotion
                                             )
-                                        }
+                                        )
                                     }
                                 }
                             }
 
                             // Bottom Spacer for Navigation Bar clearance (dynamic system insets)
-                            val bottomSpacerHeight = if (windowDimensions.isPhone) {
-                                Dimens.navBarHeight + navBarBottom + Dimens.spacing16
-                            } else {
-                                navBarBottom + Dimens.spacing24
+                            val bottomSpacerHeight = when {
+                                windowDimensions.isPhone -> Dimens.navBarHeight + navBarBottom + Dimens.spacing16
+                                windowDimensions.isTV -> maxOf(navBarBottom + Dimens.spacing24, Dimens.TvOverscanPadding)
+                                else -> navBarBottom + Dimens.spacing24
                             }
                             item(key = "home_bottom_spacer", contentType = "spacer") {
                                 Spacer(modifier = Modifier.height(bottomSpacerHeight))
@@ -987,7 +1091,7 @@ fun HomeScreen(
         val isPreviewActive = quickActionItem != null
         val headerAlpha by animateFloatAsState(
             targetValue = if (isPreviewActive) 0f else 1f,
-            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+            animationSpec = if (isReducedMotion) snap() else tween(durationMillis = 200, easing = HudEnterEasing),
             label = "HeaderPreviewAlpha"
         )
 
@@ -1007,7 +1111,7 @@ fun HomeScreen(
                 TopHeaderBar(
                     registry = registry,
                     scrollFraction = { headerScrollFraction },
-                    hazeState = if (isPreviewActive) null else homeHazeState,
+                    hazeState = if (!isHomeHazeEnabled || isPreviewActive) null else homeHazeState,
                     hasUpdateAvailable = updateState is UpdateCheckState.UpdateAvailable,
                     onUpdateBadgeClick = { showUpdateDialog = true }
                 )
@@ -1018,16 +1122,32 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .padding(
                         start = if (windowDimensions.isTV) Dimens.spacing16 else 0.dp,
-                        end = if (windowDimensions.isTV) windowDimensions.horizontalMargin else 0.dp,
+                        end = if (windowDimensions.isTV) maxOf(windowDimensions.horizontalMargin, Dimens.TvOverscanPadding) else 0.dp,
                         top = 0.dp
                     )
             ) {
                 OfflineBanner()
+                val successState = uiState as? HomeUiState.Success
+                val hasSuccessHero = successState?.heroItems?.isNotEmpty() == true
+                val hasCategoryTabs = (successState?.availableTabs?.size ?: 0) > 1
+                val updateLeftRequester = when {
+                    !windowDimensions.isTV -> null
+                    hasSuccessHero && !isHeroOffScreen && hasCategoryTabs -> heroCategoryFocusRequester
+                    hasSuccessHero && isHeroOffScreen -> railFocusRequester
+                    !hasSuccessHero && hasCategoryTabs && lazyListState.firstVisibleItemIndex <= 1 -> heroCategoryFocusRequester
+                    else -> railFocusRequester
+                }
+                val updateDownRequester = when {
+                    !windowDimensions.isTV -> null
+                    hasSuccessHero && !isHeroOffScreen -> heroPlayFocusRequester
+                    !hasSuccessHero && hasCategoryTabs && lazyListState.firstVisibleItemIndex <= 1 -> heroCategoryFocusRequester
+                    else -> null
+                }
                 HomeUpdateBanner(
-                    hazeState = if (isPreviewActive) null else homeHazeState,
+                    hazeState = if (!isHomeHazeEnabled || isPreviewActive) null else homeHazeState,
                     entryFocusRequester = updateBannerFocusRequester,
-                    leftFocusRequester = if (windowDimensions.isTV && !isHeroOffScreen) heroCategoryFocusRequester else null,
-                    downFocusRequester = if (windowDimensions.isTV && !isHeroOffScreen) heroPlayFocusRequester else null,
+                    leftFocusRequester = updateLeftRequester,
+                    downFocusRequester = updateDownRequester,
                     onOpenUpdatePopup = { _, _ -> showUpdateDialog = true },
                     onDismiss = { updateManager.dismissBannerForSession() }
                 )
@@ -1162,7 +1282,7 @@ fun HomeScreen(
             isTvSeries = media.type == com.euthopiar.core.model.MediaType.TV_SERIES,
             year = media.year,
             provider = media.provider,
-            hazeState = homeHazeState,
+            hazeState = if (isHomeHazeEnabled) homeHazeState else null,
             onDismiss = { addToPlaylistMedia = null },
             onPlaylistAction = { msg -> snackbarController.show(msg) }
         )
@@ -1180,7 +1300,7 @@ fun HomeScreen(
             provider = media.provider,
             initialScreen = SheetScreen.WATCHLIST_CATEGORY,
             watchlistStatus = currentStatus,
-            hazeState = homeHazeState,
+            hazeState = if (isHomeHazeEnabled) homeHazeState else null,
             onSelectWatchlistCategory = { statusKey, label ->
                 val isMove = !currentStatus.isNullOrBlank() && currentStatus != statusKey
                 val toastMsg = if (isMove) "Moved to $label" else "Added to $label"
@@ -1231,7 +1351,6 @@ fun HomeScreen(
         )
     }
 } // Close outer Box
-} // Close CompositionLocalProvider
 } // Close fun HomeScreen
 
 @Composable
@@ -1242,15 +1361,17 @@ private fun Modifier.staggeredEntrance(
     isFirstComposition: Boolean,
     reduceMotion: Boolean
 ): Modifier {
-    if (reduceMotion || !isEntering || rowIndex >= 6) return this
+    var hasPlayed by rememberSaveable("home_stagger_${tabKey}_$rowIndex") { mutableStateOf(false) }
+    if (reduceMotion || !isEntering || (hasPlayed && !isFirstComposition) || rowIndex >= 6) return this
 
     val animatable = remember(tabKey, rowIndex) { Animatable(0f) }
     LaunchedEffect(tabKey, rowIndex) {
         delay(rowIndex * 35L)
         animatable.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 240, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f))
+            animationSpec = tween(durationMillis = 240, easing = HudEnterEasing)
         )
+        hasPlayed = true
     }
 
     val density = androidx.compose.ui.platform.LocalDensity.current

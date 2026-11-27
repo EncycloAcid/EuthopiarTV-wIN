@@ -6,19 +6,18 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import com.euthopiar.ui.components.LocalTvContentFocusMemory
 import com.euthopiar.ui.navigation.LocalNavbarVisible
-import com.euthopiar.ui.theme.rememberWindowDimensions
 
 /**
- * Unified entry point for long-press content card sheets.
- * Renders the chosen [style] cleanly while content callers interact with a single interface.
+ * TV entry point for content card quick actions, delegating directly to [TvMediaQuickActionsDialog]
+ * while hiding the navigation rail and suspending background route focus restoration.
  */
 @Composable
 fun LongPressHost(
     item: SheetItem,
-    style: LongPressSheetStyle,
+    @Suppress("UNUSED_PARAMETER") style: LongPressSheetStyle,
     actions: SheetActions,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    @Suppress("UNUSED_PARAMETER") modifier: Modifier = Modifier
 ) {
     val navbarVisible = LocalNavbarVisible.current
     DisposableEffect(Unit) {
@@ -28,65 +27,11 @@ fun LongPressHost(
         }
     }
 
-    if (rememberWindowDimensions().isTV) {
-        CompositionLocalProvider(LocalTvContentFocusMemory provides null) {
-            TvMediaQuickActionsDialog(
-                item = item,
-                actions = actions,
-                onDismiss = onDismiss
-            )
-        }
-        return
-    }
-
-    when (style) {
-        LongPressSheetStyle.HERO_PEEK -> {
-            HeroPeekSheet(
-                item = item,
-                actions = actions,
-                onDismiss = onDismiss,
-                modifier = modifier
-            )
-        }
-        LongPressSheetStyle.GLASS_MENU -> {
-            GlassMenuSheet(
-                item = item,
-                actions = actions,
-                onDismiss = onDismiss,
-                modifier = modifier
-            )
-        }
-        LongPressSheetStyle.TINTED_RESUME -> {
-            TintedResumeSheet(
-                item = item,
-                actions = actions,
-                onDismiss = onDismiss,
-                modifier = modifier
-            )
-        }
-        LongPressSheetStyle.TRAILER_CARD -> {
-            TrailerCardSheet(
-                item = item,
-                actions = actions,
-                onDismiss = onDismiss,
-                modifier = modifier
-            )
-        }
-        LongPressSheetStyle.PILL_ACTIONS -> {
-            PillActionsSheet(
-                item = item,
-                actions = actions,
-                onDismiss = onDismiss,
-                modifier = modifier
-            )
-        }
-        LongPressSheetStyle.REACTION_LIST -> {
-            ReactionListSheet(
-                item = item,
-                actions = actions,
-                onDismiss = onDismiss,
-                modifier = modifier
-            )
-        }
+    CompositionLocalProvider(LocalTvContentFocusMemory provides null) {
+        TvMediaQuickActionsDialog(
+            item = item,
+            actions = actions,
+            onDismiss = onDismiss
+        )
     }
 }

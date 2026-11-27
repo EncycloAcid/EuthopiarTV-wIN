@@ -1,20 +1,49 @@
 package com.euthopiar.ui.theme
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.content.Context
+import android.database.ContentObserver
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.euthopiar.data.preferences.PreferencesRepository
 import kotlinx.coroutines.flow.flowOf
+
+val LocalLowEndDevice = compositionLocalOf { false }
+
+private fun readSystemReduceMotion(context: Context): Boolean = try {
+    val durationScale = Settings.Global.getFloat(
+        context.contentResolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE,
+        1f
+    )
+    val transitionScale = Settings.Global.getFloat(
+        context.contentResolver,
+        Settings.Global.TRANSITION_ANIMATION_SCALE,
+        1f
+    )
+    durationScale == 0f || transitionScale == 0f
+} catch (_: Exception) {
+    false
+}
 
 private val DarkColorScheme = darkColorScheme(
     primary = TextPrimary,
@@ -65,21 +94,47 @@ fun EuthopiarTheme(
         }
     }.collectAsState(initial = false)
 
-    val systemReduceMotion = remember(context) {
+    var systemReduceMotion by remember(context) {
+        mutableStateOf(readSystemReduceMotion(context))
+    }
+
+    DisposableEffect(context) {
+        systemReduceMotion = readSystemReduceMotion(context)
+        val resolver = context.contentResolver
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                systemReduceMotion = readSystemReduceMotion(context)
+            }
+
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                systemReduceMotion = readSystemReduceMotion(context)
+            }
+        }
         try {
-            val durationScale = Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            )
-            val transitionScale = Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.TRANSITION_ANIMATION_SCALE,
-                1f
-            )
-            durationScale == 0f || transitionScale == 0f
+            val animatorUri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+            val transitionUri = Settings.Global.getUriFor(Settings.Global.TRANSITION_ANIMATION_SCALE)
+            if (animatorUri != null) {
+                resolver.registerContentObserver(animatorUri, false, observer)
+            }
+            if (transitionUri != null) {
+                resolver.registerContentObserver(transitionUri, false, observer)
+            }
         } catch (_: Exception) {
-            false
+        }
+        onDispose {
+            try {
+                resolver.unregisterContentObserver(observer)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    val isLowEndDevice = remember(context) {
+        try {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                (context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true)
+        } catch (_: Exception) {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S
         }
     }
 
@@ -130,7 +185,8 @@ fun EuthopiarTheme(
     CompositionLocalProvider(
         LocalReduceMotion provides reduceMotion,
         LocalAmoledMode provides isAmoled,
-        LocalAppSurfaces provides surfaces
+        LocalAppSurfaces provides surfaces,
+        LocalLowEndDevice provides isLowEndDevice
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

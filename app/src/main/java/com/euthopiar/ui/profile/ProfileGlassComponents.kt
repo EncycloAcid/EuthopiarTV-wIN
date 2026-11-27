@@ -6,7 +6,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -21,7 +20,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +30,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
@@ -40,11 +37,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -60,9 +52,9 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
@@ -75,6 +67,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -94,12 +87,17 @@ import com.euthopiar.ui.components.rememberTvGlassFocusColors
 import com.euthopiar.ui.components.tvClickable
 import com.euthopiar.ui.components.tvFocusable
 import com.euthopiar.ui.components.tvToggleable
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.theme.AppFontFamily
 import com.euthopiar.ui.theme.ApplyDialogWindowBlur
 import com.euthopiar.ui.theme.EuthopiarGlassTokens
 import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.GlassDefaults
+import com.euthopiar.ui.theme.HudExitEasing
 import com.euthopiar.ui.theme.LocalAmoledMode
+import com.euthopiar.ui.theme.LocalLowEndDevice
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
 import com.euthopiar.ui.theme.heroMoodGlassSurface
 import com.euthopiar.ui.theme.rememberHeroMoodGlassColor
 import com.euthopiar.ui.theme.rememberWindowDimensions
@@ -158,19 +156,20 @@ fun Modifier.profileGlassSurface(
     isActive: Boolean = false,
     customFill: Color = ProfileGlassTokens.GlassFill,
     fallbackFill: Color = ProfileGlassTokens.GlassFallbackFill
-): Modifier {
-    val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null && !isAmoled
+): Modifier = composed {
+    val isLowEndDevice = LocalLowEndDevice.current
+    val canBlur = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null && !isAmoled
     val borderColor = if (isActive) ProfileGlassTokens.HairlineBorderActive else ProfileGlassTokens.HairlineBorder
 
-    return this
+    this
         .clip(shape)
         .then(
             if (canBlur) {
                 Modifier.hazeEffect(state = hazeState!!) {
                     blurRadius = 18.dp
-                    inputScale = HazeInputScale.Fixed(0.5f)
+                    inputScale = HazeInputScale.Fixed(0.35f)
                     tints = listOf(HazeTint(customFill))
-                    noiseFactor = com.euthopiar.ui.theme.GlassDefaults.NoiseFactor
+                    noiseFactor = GlassDefaults.NoiseFactor
                     fallbackTint = HazeTint(fallbackFill)
                 }
             } else {
@@ -196,7 +195,7 @@ fun HairlineDivider(
 
 /**
  * Neutral glass chip (e.g. "Master", "Standard", "Kids").
- * 22 dp visual height, 8 dp radius, 11 sp medium white text.
+ * 22 dp visual height, 8 dp radius, 11 sp medium white text (14 sp tnum on TV).
  */
 @Composable
 fun ProfileGlassChip(
@@ -207,7 +206,7 @@ fun ProfileGlassChip(
     val isTv = rememberWindowDimensions().isTV
     Box(
         modifier = modifier
-            .height(if (isTv) 26.dp else 22.dp)
+            .height(if (isTv) 28.dp else 22.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(ProfileGlassTokens.GlassFill)
             .border(
@@ -224,7 +223,7 @@ fun ProfileGlassChip(
         ) {
             if (showLockIcon) {
                 Icon(
-                    imageVector = Icons.Outlined.Lock,
+                    imageVector = LucideIcons.Lock,
                     contentDescription = "PIN Protected",
                     tint = Color.White,
                     modifier = Modifier.size(14.dp)
@@ -235,8 +234,9 @@ fun ProfileGlassChip(
                 style = TextStyle(
                     fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Medium,
-                    fontSize = if (isTv) 12.5.sp else 11.sp,
-                    lineHeight = if (isTv) 15.sp else 13.sp,
+                    fontSize = if (isTv) 14.sp else 11.sp,
+                    lineHeight = if (isTv) 16.sp else 13.sp,
+                    fontFeatureSettings = "tnum",
                     color = Color.White
                 ),
                 maxLines = 1,
@@ -248,8 +248,7 @@ fun ProfileGlassChip(
 
 /**
  * Glass pill button (e.g. "Switch", "Edit profile", "Done").
- * Height 32-44 dp, touch target at least 44-48 dp, 13-14 sp medium text.
- * Press feedback: scale to 98 percent on press, slight lift of glass fill to ~10%.
+ * Height 32-44 dp (48 dp on TV), touch target at least 44-48 dp.
  */
 @Composable
 fun ProfileGlassPill(
@@ -262,6 +261,7 @@ fun ProfileGlassPill(
     enabled: Boolean = true,
     fontSize: Int = 13
 ) {
+    val isTv = rememberWindowDimensions().isTV
     var isFocused by remember { mutableStateOf(false) }
     val focusColors = rememberTvGlassFocusColors(
         isFocused = isFocused,
@@ -269,7 +269,8 @@ fun ProfileGlassPill(
         unselectedContentColor = Color.White,
         unfocusedBorderAlpha = 0.16f
     )
-    val resolvedHeight = visualHeight.coerceAtLeast(44.dp)
+    val resolvedHeight = visualHeight.coerceAtLeast(if (isTv) 48.dp else 44.dp)
+    val resolvedFontSize = if (isTv) maxOf(fontSize, 16) else fontSize
 
     Box(
         modifier = modifier
@@ -317,8 +318,8 @@ fun ProfileGlassPill(
                 style = TextStyle(
                     fontFamily = AppFontFamily,
                     fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
-                    fontSize = fontSize.sp,
-                    lineHeight = (fontSize + 4).sp,
+                    fontSize = resolvedFontSize.sp,
+                    lineHeight = (resolvedFontSize + 4).sp,
                     color = focusColors.contentColor
                 ),
                 maxLines = 1,
@@ -407,7 +408,7 @@ fun ProfileWhitePillButton(
 
     val scale by animateFloatAsState(
         targetValue = if (isPressed && enabled && !isLoading && !reduceMotion) 0.98f else 1f,
-        animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringPress,
         label = "whitePillScale"
     )
 
@@ -443,7 +444,7 @@ fun ProfileWhitePillButton(
                 style = TextStyle(
                     fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 15.sp,
+                    fontSize = 16.sp,
                     lineHeight = 20.sp,
                     color = ProfileGlassTokens.TextDarkButton
                 )
@@ -465,16 +466,18 @@ fun ProfileGlassToggle(
     enabled: Boolean = true
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val density = LocalDensity.current
+    val knobOffsetTargetPx = with(density) { (if (checked) 20.dp else 4.dp).toPx() }
 
-    val knobOffset by animateDpAsState(
-        targetValue = if (checked) 20.dp else 4.dp,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.75f, stiffness = 600f),
+    val knobOffsetPx by animateFloatAsState(
+        targetValue = knobOffsetTargetPx,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.88f, stiffness = 480f),
         label = "glassToggleKnob"
     )
 
     val trackFillAlpha by animateFloatAsState(
         targetValue = if (checked) 1f else 0.07f,
-        animationSpec = if (reduceMotion) tween(0) else tween(180),
+        animationSpec = if (reduceMotion) snap() else tween(180),
         label = "trackFillAlpha"
     )
 
@@ -507,7 +510,7 @@ fun ProfileGlassToggle(
         ) {
             Box(
                 modifier = Modifier
-                    .offset(x = knobOffset)
+                    .graphicsLayer { translationX = knobOffsetPx }
                     .size(20.dp)
                     .clip(CircleShape)
                     .background(knobColor)
@@ -518,12 +521,6 @@ fun ProfileGlassToggle(
 
 /**
  * Hairline-divided settings row with glass icon tile on the left.
- * - Icon tile: 38 dp square, 12 dp radius, glass recipe, containing 19 dp outline icon in white.
- * - Title: 15 sp medium, white.
- * - Subtitle: 12 sp regular, white 50%, wraps up to 2 lines if font is large.
- * - Right: thin outline chevron (18 dp, white 40%).
- * - Row min height: 64 dp, vertical padding 14 dp.
- * - Press state: faint glass lift (white 5 to 7%) on row background, 98% scale on icon tile.
  */
 @Composable
 fun SettingsHairlineRow(
@@ -593,8 +590,8 @@ fun SettingsHairlineRow(
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
-                        fontSize = 15.5.sp,
-                        lineHeight = 20.sp,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
                         color = focusColors.contentColor
                     ),
                     maxLines = 1,
@@ -608,8 +605,8 @@ fun SettingsHairlineRow(
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Normal,
-                        fontSize = 13.5.sp,
-                        lineHeight = 18.sp,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
                         color = focusColors.secondaryContentColor
                     ),
                     maxLines = 2,
@@ -620,7 +617,7 @@ fun SettingsHairlineRow(
             Spacer(modifier = Modifier.width(12.dp))
 
             Icon(
-                imageVector = Icons.Outlined.ChevronRight,
+                imageVector = LucideIcons.ChevronRight,
                 contentDescription = null,
                 tint = focusColors.secondaryContentColor,
                 modifier = Modifier.size(18.dp)
@@ -717,7 +714,7 @@ fun SettingsHairlineRow(
 
         // Right: Thin outline chevron
         Icon(
-            imageVector = Icons.Outlined.ChevronRight,
+            imageVector = LucideIcons.ChevronRight,
             contentDescription = null,
             tint = Color.White.copy(alpha = 0.40f),
             modifier = Modifier.size(18.dp)
@@ -767,7 +764,7 @@ fun DashedCircleButton(
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = Icons.Outlined.Add,
+            imageVector = LucideIcons.Add,
             contentDescription = contentDescription,
             tint = Color.White.copy(alpha = if (isFocused) 1f else 0.70f),
             modifier = Modifier.size(iconSize)
@@ -792,6 +789,7 @@ fun AvatarWithThinRing(
     onClick: (() -> Unit)? = null
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val density = LocalDensity.current
     var isFocused by remember { mutableStateOf(false) }
 
     val outerSize = avatarSize + (ringGap * 2)
@@ -801,18 +799,19 @@ fun AvatarWithThinRing(
         isSelected -> 2.dp
         else -> ringBorderWidth
     }
+    val targetRingWidthPx = with(density) { targetRingWidth.toPx() }
     val targetRingColor = when {
         isFocused || isSelected -> Color.White
         else -> ringColor
     }
-    val animatedRingWidth by animateDpAsState(
-        targetValue = targetRingWidth,
-        animationSpec = if (reduceMotion) tween(0) else tween(180, easing = FastOutSlowInEasing),
+    val animatedRingWidthPx by animateFloatAsState(
+        targetValue = targetRingWidthPx,
+        animationSpec = if (reduceMotion) snap() else tween(180, easing = FastOutSlowInEasing),
         label = "ringWidth"
     )
     val animatedRingColor by animateColorAsState(
         targetValue = targetRingColor,
-        animationSpec = if (reduceMotion) tween(0) else tween(180, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(180, easing = FastOutSlowInEasing),
         label = "ringColor"
     )
 
@@ -845,17 +844,21 @@ fun AvatarWithThinRing(
             ),
         contentAlignment = Alignment.Center
     ) {
-        // Outer thin ring
+        // Outer thin ring drawn in draw phase without border/layout invalidation
         Box(
             modifier = Modifier
                 .size(outerSize)
                 .aspectRatio(1f)
-                .clip(CircleShape)
-                .border(
-                    width = animatedRingWidth,
-                    color = animatedRingColor,
-                    shape = CircleShape
-                )
+                .drawBehind {
+                    val strokePx = animatedRingWidthPx.coerceAtLeast(0f)
+                    if (strokePx > 0f && size.minDimension > strokePx) {
+                        drawCircle(
+                            color = animatedRingColor,
+                            radius = (size.minDimension - strokePx) * 0.5f,
+                            style = Stroke(width = strokePx)
+                        )
+                    }
+                }
         )
 
         // Avatar Image
@@ -873,8 +876,8 @@ fun AvatarWithThinRing(
         AnimatedVisibility(
             visible = showSelectedCheck && isSelected,
             modifier = Modifier.align(Alignment.BottomEnd),
-            enter = if (reduceMotion) fadeIn(tween(0)) else (scaleIn(tween(180, easing = FastOutSlowInEasing), initialScale = 0.90f) + fadeIn(tween(180))),
-            exit = if (reduceMotion) fadeOut(tween(0)) else (scaleOut(tween(140, easing = FastOutSlowInEasing), targetScale = 0.90f) + fadeOut(tween(140)))
+            enter = if (reduceMotion) fadeIn(snap()) else (scaleIn(tween(180, easing = FastOutSlowInEasing), initialScale = 0.90f) + fadeIn(tween(180))),
+            exit = if (reduceMotion) fadeOut(snap()) else (scaleOut(tween(Motion.DurationHudExit, easing = HudExitEasing), targetScale = 0.90f) + fadeOut(tween(Motion.DurationHudExit, easing = HudExitEasing)))
         ) {
             Box(
                 modifier = Modifier
@@ -886,7 +889,7 @@ fun AvatarWithThinRing(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Check,
+                    imageVector = LucideIcons.Check,
                     contentDescription = "Selected",
                     tint = ProfileGlassTokens.TextDarkButton,
                     modifier = Modifier.size(12.dp)
@@ -898,7 +901,6 @@ fun AvatarWithThinRing(
 
 /**
  * Reusable frosted glass confirmation dialog matching UpdateInfoDialog.
- * Headline 20sp Bold, 96% white, muted message 13.5sp, 48dp solid white pill primary action.
  */
 @Composable
 fun GlassConfirmDialog(
@@ -927,7 +929,7 @@ fun GlassConfirmDialog(
         if (!reduceMotion) {
             dialogAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 550f)
+                animationSpec = EuthopiarMotionTokens.SpringDialogScale
             )
         } else {
             dialogAnim.snapTo(1f)
@@ -944,7 +946,7 @@ fun GlassConfirmDialog(
         isClosing = true
         coroutineScope.launch {
             if (!reduceMotion) {
-                dialogAnim.animateTo(0f, tween(180))
+                dialogAnim.animateTo(0f, tween(Motion.DurationHudExit, easing = HudExitEasing))
             }
             action()
         }
@@ -1051,8 +1053,8 @@ fun GlassConfirmDialog(
                     ProfileGlassPill(
                         text = cancelText,
                         onClick = { animateDismiss(onCancelAction ?: onDismiss) },
-                        visualHeight = 40.dp,
-                        fontSize = 14
+                        visualHeight = 48.dp,
+                        fontSize = 16
                     )
                 }
             }

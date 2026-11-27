@@ -3,6 +3,9 @@ package com.euthopiar.ui.settings.plugins
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.euthopiar.core.model.PluginManifest
+import com.euthopiar.ui.theme.Background
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarGlassTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,21 +14,15 @@ class PluginsRedesignLogicTest {
 
     @Test
     fun testPluginsGlassTokensIntegrity() {
-        // Base dark background must be #0B0B0F
-        assertEquals(Color(0xFF0B0B0F), PluginsGlassTokens.BaseDarkBackground)
-        // Amoled must be pure #000000
-        assertEquals(Color(0xFF000000), PluginsGlassTokens.AmoledBackground)
-        // Text dark label on white must be #0B0B0F
-        assertEquals(Color(0xFF0B0B0F), PluginsGlassTokens.TextDark)
-        // Hairline width must be 0.5dp
-        assertEquals(0.5.dp, PluginsGlassTokens.HairlineWidth)
-        // Corner radii
-        assertEquals(8.dp, PluginsGlassTokens.RadiusTiny)
-        assertEquals(12.dp, PluginsGlassTokens.RadiusInput)
-        assertEquals(13.dp, PluginsGlassTokens.RadiusIcon)
-        assertEquals(16.dp, PluginsGlassTokens.RadiusProviderIcon)
-        assertEquals(28.dp, PluginsGlassTokens.RadiusSheet)
-        assertEquals(28.dp, PluginsGlassTokens.RadiusDialog)
+        assertEquals(Color(0xFF0B0B0F), Background)
+        assertEquals(Color(0xFF0F1219), EuthopiarGlassTokens.BaseDark)
+        assertEquals(Color(0xFF0B0B0F), EuthopiarGlassTokens.TextDark)
+        assertEquals(0.75.dp, Dimens.HairlineWidth)
+        assertEquals(0.75.dp, EuthopiarGlassTokens.HairlineWidth)
+        assertEquals(24.dp, EuthopiarGlassTokens.BlurRadius)
+        assertEquals(28.dp, EuthopiarGlassTokens.RadiusSheet)
+        assertEquals(28.dp, EuthopiarGlassTokens.RadiusDialog)
+        assertEquals(24.dp, EuthopiarGlassTokens.RadiusPill)
     }
 
     @Test

@@ -36,10 +36,14 @@ object TvEcosystemConfigSyncEngine {
             val cleanUrl = cleanRes.getOrNull() ?: continue
             if (existingRepos.any { it.equals(cleanUrl, ignoreCase = true) }) continue
             val installedCount = runCatching { pluginService.installAllFromRepo(cleanUrl) }.getOrDefault(-1)
-            prefs.addRepositoryUrl(cleanUrl)
-            existingRepos.add(cleanUrl)
-            reposAdded++
-            Log.i("TvEcosystemSync", "Added repo via Phone Push ($installedCount plugins): $cleanUrl")
+            if (installedCount >= 0) {
+                prefs.addRepositoryUrl(cleanUrl)
+                existingRepos.add(cleanUrl)
+                reposAdded++
+                Log.i("TvEcosystemSync", "Added repo via Phone Push ($installedCount plugins): $cleanUrl")
+            } else {
+                Log.w("TvEcosystemSync", "Skipped persisting broken repo via Phone Push: $cleanUrl")
+            }
         }
 
         val existingAddons = addonRepo.uiState.value.addons.map { it.manifestUrl }.toMutableSet()

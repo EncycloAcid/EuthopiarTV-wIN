@@ -859,10 +859,14 @@ open class ProviderRepository(
                         val url = rawUrl ?: continue
                         if (seenUrls.add(url)) {
                             val rLabel = stream.quality ?: "Auto"
-                            val cleanServerName = if (stream.addonName.isNotBlank()) {
-                                "${stream.addonName} • ${stream.streamLabel}"
-                            } else {
-                                stream.streamLabel
+                            val hierarchyLabel = listOfNotNull(
+                                stream.server?.trim()?.takeIf { it.isNotBlank() },
+                                stream.subServer?.trim()?.takeIf { it.isNotBlank() && !it.equals(stream.server?.trim(), ignoreCase = true) }
+                            ).joinToString(" › ")
+                            val cleanServerName = when {
+                                hierarchyLabel.isNotBlank() -> hierarchyLabel
+                                stream.addonName.isNotBlank() -> "${stream.addonName} • ${stream.streamLabel}"
+                                else -> stream.streamLabel
                             }
                             val serverLabel = if (stream.isTorrentStream) {
                                 val tag = when {
@@ -873,7 +877,7 @@ open class ProviderRepository(
                                 "$cleanServerName ($tag)"
                             } else cleanServerName
                             val rawText = "${stream.name.orEmpty()} ${stream.title.orEmpty()} ${stream.quality.orEmpty()} ${stream.description.orEmpty()}"
-                            val parsedHdr = when {
+                            val parsedHdr = stream.hdrType?.takeIf { it.isNotBlank() } ?: when {
                                 rawText.contains("Dolby Vision", ignoreCase = true) || rawText.contains("DoVi", ignoreCase = true) || Regex("""\bDV\b""").containsMatchIn(rawText) -> "DV"
                                 rawText.contains("HDR10+", ignoreCase = true) || rawText.contains("HDR10Plus", ignoreCase = true) -> "HDR10+"
                                 rawText.contains("HDR10", ignoreCase = true) -> "HDR10"
@@ -881,7 +885,7 @@ open class ProviderRepository(
                                 rawText.contains("HLG", ignoreCase = true) -> "HLG"
                                 else -> null
                             }
-                            val parsedCodec = when {
+                            val parsedCodec = stream.codec?.takeIf { it.isNotBlank() } ?: when {
                                 rawText.contains("AV1", ignoreCase = true) -> "AV1"
                                 rawText.contains("HEVC", ignoreCase = true) || rawText.contains("H.265", ignoreCase = true) || rawText.contains("x265", ignoreCase = true) || rawText.contains("H265", ignoreCase = true) -> "HEVC"
                                 rawText.contains("AVC", ignoreCase = true) || rawText.contains("H.264", ignoreCase = true) || rawText.contains("x264", ignoreCase = true) || rawText.contains("H264", ignoreCase = true) -> "AVC"
@@ -889,7 +893,10 @@ open class ProviderRepository(
                                 else -> null
                             }
                             val effectiveAddon = stream.addonName.ifBlank { stream.sourceName.orEmpty() }
-                            val isM3u8Stream = stream.container == StreamContainer.HLS || url.contains(".m3u8", ignoreCase = true)
+                            val isM3u8Stream = stream.container == StreamContainer.HLS ||
+                                stream.streamType?.equals("hls", ignoreCase = true) == true ||
+                                stream.streamType?.equals("m3u8", ignoreCase = true) == true ||
+                                url.contains(".m3u8", ignoreCase = true)
                             val resolvedContainer = if (stream.container != StreamContainer.AUTO) {
                                 stream.container
                             } else if (isM3u8Stream) {
@@ -929,7 +936,16 @@ open class ProviderRepository(
                                 addonName = effectiveAddon,
                                 container = resolvedContainer,
                                 trackers = stream.trackers,
-                                isLive = stream.isLive || (mediaType != null && (mediaType.equals("live", ignoreCase = true) || mediaType.equals("channel", ignoreCase = true) || mediaType.equals("live_tv", ignoreCase = true)))
+                                isLive = stream.isLive || (mediaType != null && (mediaType.equals("live", ignoreCase = true) || mediaType.equals("channel", ignoreCase = true) || mediaType.equals("live_tv", ignoreCase = true))),
+                                description = stream.description,
+                                primaryServer = stream.server,
+                                subServer = stream.subServer,
+                                streamType = stream.streamType,
+                                isAdaptive = stream.isAdaptive,
+                                audioFormat = stream.audioFormat,
+                                sourceType = stream.sourceType,
+                                tags = stream.tags,
+                                language = stream.audioLanguages.firstOrNull()
                             )
                             send(StreamEmission.SourceFound(src))
                             for (sub in subTracks) {

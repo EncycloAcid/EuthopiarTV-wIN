@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,12 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.QrCode2
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -54,7 +50,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -83,14 +78,18 @@ import com.euthopiar.data.profile.UserProfile
 import com.euthopiar.tv.companion.PortalSection
 import com.euthopiar.tv.companion.TvCompanionQrDialog
 import com.euthopiar.ui.components.tvClickable
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.navigation.LocalTvRailFocusRequester
 import com.euthopiar.ui.navigation.LocalTvRailFocused
 import com.euthopiar.ui.profile.ProfileAvatarImage
 import com.euthopiar.ui.profile.TvProfileSwitcherDialog
 import com.euthopiar.ui.settings.PluginManagerViewModel
+import com.euthopiar.ui.settings.models.isVisibleFor
 import com.euthopiar.ui.settings.pages.StorageSettingsViewModel
 import com.euthopiar.ui.theme.AppFontFamily
 import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.HairlineWidth
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
 import com.euthopiar.ui.theme.euthopiarAmbientTvCanvas
@@ -117,10 +116,23 @@ fun TvSettingsMasterDetailScreen(
 
     val profileManager = remember(context) { ProfileManager.getInstance(context) }
     val activeProfile by profileManager.activeProfile.collectAsState()
+    val isKidsProfile = activeProfile.isKidsProfile
+    val visibleCategories = remember(activeProfile) {
+        TvSettingsCategory.entries.filter { it.isVisibleFor(activeProfile) }
+    }
     val pluginViewModel: PluginManagerViewModel = viewModel()
     val storageViewModel: StorageSettingsViewModel = viewModel()
 
-    var selectedCategory by rememberSaveable { mutableStateOf(initialCategory) }
+    var selectedCategory by rememberSaveable {
+        mutableStateOf(
+            if (initialCategory.isVisibleFor(activeProfile)) initialCategory else TvSettingsCategory.PLAYBACK
+        )
+    }
+    val effectiveCategory = if (selectedCategory.isVisibleFor(activeProfile)) {
+        selectedCategory
+    } else {
+        TvSettingsCategory.PLAYBACK
+    }
     var isSearchMode by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var activeQrSection by remember { mutableStateOf<PortalSection?>(null) }
@@ -129,25 +141,48 @@ fun TvSettingsMasterDetailScreen(
     var activePane by remember { mutableStateOf(TvSettingsFocusPane.SIDEBAR) }
 
     val focusScope = rememberCoroutineScope()
-    val masterFocusRequester = remember { FocusRequester() }
+    val searchFocusRequester = remember { FocusRequester() }
+    val categoryFocusRequesters = remember {
+        TvSettingsCategory.entries.associateWith { FocusRequester() }
+    }
     val detailFocusRequester = remember { FocusRequester() }
     val profileFocusRequester = remember { FocusRequester() }
     val phoneQrFocusRequester = remember { FocusRequester() }
+    val detailFocusMemory = remember { TvSettingsDetailFocusMemory() }
+    var lastSidebarFocusRequester by remember {
+        mutableStateOf(categoryFocusRequesters.getValue(effectiveCategory))
+    }
+    var hasDoneInitialFocus by rememberSaveable { mutableStateOf(false) }
+
+    val activeBucketKey = if (isSearchMode) "SEARCH" else "cat_${effectiveCategory.name}"
+
+    LaunchedEffect(activeProfile) {
+        if (!selectedCategory.isVisibleFor(activeProfile)) {
+            selectedCategory = TvSettingsCategory.PLAYBACK
+            lastSidebarFocusRequester = categoryFocusRequesters.getValue(TvSettingsCategory.PLAYBACK)
+        }
+        if (activeProfile.isKidsProfile && activeQrSection != null) {
+            activeQrSection = null
+        }
+    }
 
     LaunchedEffect(isRailFocused) {
         if (isRailFocused) activePane = TvSettingsFocusPane.RAIL
     }
 
     LaunchedEffect(Unit) {
-        if (!isRailFocused) {
+        if (!hasDoneInitialFocus && !isRailFocused && activePane == TvSettingsFocusPane.SIDEBAR) {
+            hasDoneInitialFocus = true
             withFrameNanos { }
-            runCatching { masterFocusRequester.requestFocus() }
+            if (!isRailFocused && activePane != TvSettingsFocusPane.DETAIL) {
+                runCatching { lastSidebarFocusRequester.requestFocus() }
+            }
         }
     }
 
     BackHandler(enabled = !isEmbeddedInTab && onBack != null) { onBack?.invoke() }
 
-    val startPadding = if (isEmbeddedInTab) Dimens.tvRailShowcaseStartInset else 32.dp
+    val startPadding = if (isEmbeddedInTab) Dimens.tvRailClearanceStart else Dimens.TvOverscanPadding
 
     Box(
         modifier = modifier
@@ -158,45 +193,105 @@ fun TvSettingsMasterDetailScreen(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = startPadding, end = 28.dp, top = 20.dp, bottom = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp)
+                .padding(
+                    start = startPadding,
+                    top = Dimens.TvOverscanPadding,
+                    end = Dimens.TvOverscanPadding,
+                    bottom = Dimens.TvOverscanPadding
+                ),
+            horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             TvSettingsMasterPane(
-                activeProfile = activeProfile, selectedCategory = selectedCategory, isSearchMode = isSearchMode,
-                isPaneActive = activePane == TvSettingsFocusPane.SIDEBAR, isDetailActive = activePane == TvSettingsFocusPane.DETAIL,
-                showBackButton = !isEmbeddedInTab && onBack != null, railFocusRequester = railFocusRequester,
-                rightPaneFocusRequester = detailFocusRequester, masterFocusRequester = masterFocusRequester,
-                profileFocusRequester = profileFocusRequester, phoneQrFocusRequester = phoneQrFocusRequester,
-                onPaneFocused = { activePane = TvSettingsFocusPane.SIDEBAR }, onBack = { onBack?.invoke() },
-                onOpenProfileSwitcher = { showProfileSwitcher = true }, onOpenSearch = { isSearchMode = true },
-                onSelectCategory = { cat -> isSearchMode = false; selectedCategory = cat },
-                onOpenPhoneSetup = { qrOpenedFromSidebar = true; activeQrSection = PortalSection.PLUGINS },
-                modifier = Modifier.width(232.dp).fillMaxHeight()
+                activeProfile = activeProfile,
+                visibleCategories = visibleCategories,
+                selectedCategory = effectiveCategory,
+                isSearchMode = isSearchMode,
+                isPaneActive = activePane == TvSettingsFocusPane.SIDEBAR,
+                isDetailActive = activePane == TvSettingsFocusPane.DETAIL,
+                showBackButton = !isEmbeddedInTab && onBack != null,
+                railFocusRequester = railFocusRequester,
+                rightPaneFocusRequester = detailFocusRequester,
+                searchFocusRequester = searchFocusRequester,
+                categoryFocusRequesters = categoryFocusRequesters,
+                profileFocusRequester = profileFocusRequester,
+                phoneQrFocusRequester = phoneQrFocusRequester,
+                onTileFocused = { requester -> lastSidebarFocusRequester = requester },
+                onPaneFocused = { activePane = TvSettingsFocusPane.SIDEBAR },
+                onBack = { onBack?.invoke() },
+                onOpenProfileSwitcher = {
+                    lastSidebarFocusRequester = profileFocusRequester
+                    showProfileSwitcher = true
+                },
+                onOpenSearch = {
+                    isSearchMode = true
+                    lastSidebarFocusRequester = searchFocusRequester
+                },
+                onSelectCategory = { cat ->
+                    val targetCat = if (cat.isVisibleFor(activeProfile)) cat else TvSettingsCategory.PLAYBACK
+                    isSearchMode = false
+                    selectedCategory = targetCat
+                    lastSidebarFocusRequester = categoryFocusRequesters.getValue(targetCat)
+                },
+                onOpenPhoneSetup = {
+                    if (!isKidsProfile) {
+                        lastSidebarFocusRequester = phoneQrFocusRequester
+                        qrOpenedFromSidebar = true
+                        activeQrSection = PortalSection.PLUGINS
+                    }
+                },
+                modifier = Modifier.width(264.dp).fillMaxHeight()
             )
             TvSettingsDetailStage(
-                selectedCategory = selectedCategory, isSearchMode = isSearchMode,
-                isPaneActive = activePane == TvSettingsFocusPane.DETAIL, searchQuery = searchQuery,
+                selectedCategory = effectiveCategory,
+                isKids = isKidsProfile,
+                isSearchMode = isSearchMode,
+                activeBucketKey = activeBucketKey,
+                isPaneActive = activePane == TvSettingsFocusPane.DETAIL,
+                searchQuery = searchQuery,
                 onSearchQueryChange = { searchQuery = it },
                 onSelectCategory = { cat ->
+                    val targetCat = if (cat.isVisibleFor(activeProfile)) cat else TvSettingsCategory.PLAYBACK
                     isSearchMode = false
-                    selectedCategory = cat
-                    focusScope.launch { withFrameNanos { }; withFrameNanos { }; runCatching { detailFocusRequester.requestFocus() } }
+                    selectedCategory = targetCat
+                    lastSidebarFocusRequester = categoryFocusRequesters.getValue(targetCat)
+                    val targetBucket = "cat_${targetCat.name}"
+                    focusScope.launch {
+                        withFrameNanos { }
+                        withFrameNanos { }
+                        val targetRequester = detailFocusMemory.requesterForBucket(targetBucket) ?: detailFocusRequester
+                        runCatching { targetRequester.requestFocus() }
+                    }
                 },
-                onOpenQrPortal = { section -> qrOpenedFromSidebar = false; activeQrSection = section },
+                onOpenQrPortal = { section ->
+                    if (!isKidsProfile) {
+                        qrOpenedFromSidebar = false
+                        activeQrSection = section
+                    }
+                },
                 onPaneFocused = { activePane = TvSettingsFocusPane.DETAIL },
-                masterFocusRequester = masterFocusRequester, detailFocusRequester = detailFocusRequester,
-                pluginViewModel = pluginViewModel, storageViewModel = storageViewModel,
+                masterFocusRequester = lastSidebarFocusRequester,
+                detailFocusRequester = detailFocusRequester,
+                detailFocusMemory = detailFocusMemory,
+                pluginViewModel = pluginViewModel,
+                storageViewModel = storageViewModel,
                 modifier = Modifier.weight(1f).fillMaxHeight()
             )
         }
     }
 
     TvSettingsMasterDialogsHost(
-        activeQrSection = activeQrSection, qrOpenedFromSidebar = qrOpenedFromSidebar,
-        showProfileSwitcher = showProfileSwitcher, phoneQrFocusRequester = phoneQrFocusRequester,
-        detailFocusRequester = detailFocusRequester, profileFocusRequester = profileFocusRequester,
-        pluginViewModel = pluginViewModel, storageViewModel = storageViewModel,
-        onDismissQr = { activeQrSection = null }, onDismissProfileSwitcher = { showProfileSwitcher = false }
+        activeQrSection = if (isKidsProfile) null else activeQrSection,
+        qrOpenedFromSidebar = qrOpenedFromSidebar,
+        activeBucketKey = activeBucketKey,
+        showProfileSwitcher = showProfileSwitcher,
+        phoneQrFocusRequester = phoneQrFocusRequester,
+        detailFocusRequester = detailFocusRequester,
+        detailFocusMemory = detailFocusMemory,
+        profileFocusRequester = profileFocusRequester,
+        pluginViewModel = pluginViewModel,
+        storageViewModel = storageViewModel,
+        onDismissQr = { activeQrSection = null },
+        onDismissProfileSwitcher = { showProfileSwitcher = false }
     )
 }
 
@@ -204,9 +299,11 @@ fun TvSettingsMasterDetailScreen(
 private fun TvSettingsMasterDialogsHost(
     activeQrSection: PortalSection?,
     qrOpenedFromSidebar: Boolean,
+    activeBucketKey: String,
     showProfileSwitcher: Boolean,
     phoneQrFocusRequester: FocusRequester,
     detailFocusRequester: FocusRequester,
+    detailFocusMemory: TvSettingsDetailFocusMemory,
     profileFocusRequester: FocusRequester,
     pluginViewModel: PluginManagerViewModel,
     storageViewModel: StorageSettingsViewModel,
@@ -224,7 +321,11 @@ private fun TvSettingsMasterDialogsHost(
                     withFrameNanos { }
                     withFrameNanos { }
                     runCatching {
-                        if (returnToSidebar) phoneQrFocusRequester.requestFocus() else detailFocusRequester.requestFocus()
+                        if (returnToSidebar) {
+                            phoneQrFocusRequester.requestFocus()
+                        } else {
+                            (detailFocusMemory.requesterForBucket(activeBucketKey) ?: detailFocusRequester).requestFocus()
+                        }
                     }
                 }
             },
@@ -253,6 +354,7 @@ private fun TvSettingsMasterDialogsHost(
 @Composable
 private fun TvSettingsMasterPane(
     activeProfile: UserProfile,
+    visibleCategories: List<TvSettingsCategory>,
     selectedCategory: TvSettingsCategory,
     isSearchMode: Boolean,
     isPaneActive: Boolean,
@@ -260,9 +362,11 @@ private fun TvSettingsMasterPane(
     showBackButton: Boolean,
     railFocusRequester: FocusRequester?,
     rightPaneFocusRequester: FocusRequester,
-    masterFocusRequester: FocusRequester,
+    searchFocusRequester: FocusRequester,
+    categoryFocusRequesters: Map<TvSettingsCategory, FocusRequester>,
     profileFocusRequester: FocusRequester,
     phoneQrFocusRequester: FocusRequester,
+    onTileFocused: (FocusRequester) -> Unit,
     onPaneFocused: () -> Unit,
     onBack: () -> Unit,
     onOpenProfileSwitcher: () -> Unit,
@@ -292,7 +396,7 @@ private fun TvSettingsMasterPane(
             .focusRestorer()
             .focusGroup()
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 4.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (showBackButton) {
@@ -305,34 +409,59 @@ private fun TvSettingsMasterPane(
             leftFocus = railFocusRequester,
             rightFocus = rightPaneFocusRequester,
             blockUp = !showBackButton,
+            onFocused = { onTileFocused(profileFocusRequester) },
             onClick = onOpenProfileSwitcher,
             modifier = Modifier.focusRequester(profileFocusRequester)
         )
 
         Spacer(modifier = Modifier.height(6.dp))
         TvMasterActionTile(
-            title = "Search Settings", icon = Icons.Outlined.Search, isSelected = isSearchMode,
-            showSelectionBar = isSearchMode && !isPaneActive, leftFocus = railFocusRequester,
-            rightFocus = rightPaneFocusRequester, onClick = onOpenSearch,
-            modifier = Modifier.then(if (isSearchMode) Modifier.focusRequester(masterFocusRequester) else Modifier).testTag("tv_settings_search_tab")
+            title = "Search Settings",
+            icon = LucideIcons.Search,
+            isSelected = isSearchMode,
+            leftFocus = railFocusRequester,
+            rightFocus = rightPaneFocusRequester,
+            onFocused = { onTileFocused(searchFocusRequester) },
+            onClick = onOpenSearch,
+            modifier = Modifier
+                .focusRequester(searchFocusRequester)
+                .testTag("tv_settings_search_tab")
         )
-        HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp))
-        TvSettingsCategory.entries.forEach { cat ->
+        HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp))
+        val showPhoneSetup = !activeProfile.isKidsProfile
+        visibleCategories.forEachIndexed { idx, cat ->
             val isSelected = !isSearchMode && selectedCategory == cat
+            val catRequester = categoryFocusRequesters.getValue(cat)
             TvMasterActionTile(
-                title = cat.title, icon = cat.icon, isSelected = isSelected,
-                showSelectionBar = isSelected && !isPaneActive, leftFocus = railFocusRequester,
-                rightFocus = rightPaneFocusRequester, onClick = { onSelectCategory(cat) },
-                modifier = Modifier.then(if (isSelected) Modifier.focusRequester(masterFocusRequester) else Modifier).testTag("tv_settings_cat_${cat.name.lowercase()}")
+                title = cat.title,
+                icon = cat.icon,
+                isSelected = isSelected,
+                leftFocus = railFocusRequester,
+                rightFocus = rightPaneFocusRequester,
+                blockDown = !showPhoneSetup && idx == visibleCategories.lastIndex,
+                onFocused = { onTileFocused(catRequester) },
+                onClick = { onSelectCategory(cat) },
+                modifier = Modifier
+                    .focusRequester(catRequester)
+                    .testTag("tv_settings_cat_${cat.name.lowercase()}")
             )
         }
-        HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp))
-        TvMasterActionTile(
-            title = "Phone Setup (QR)", icon = Icons.Outlined.QrCode2, isSelected = false,
-            showSelectionBar = false, leftFocus = railFocusRequester, rightFocus = rightPaneFocusRequester,
-            blockDown = true, onClick = onOpenPhoneSetup,
-            modifier = Modifier.focusRequester(phoneQrFocusRequester).testTag("tv_settings_phone_qr_shortcut")
-        )
+        if (showPhoneSetup) {
+            HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp))
+            TvMasterActionTile(
+                title = "Phone Setup (QR)",
+                icon = LucideIcons.QrCode,
+                isSelected = false,
+                leftFocus = railFocusRequester,
+                rightFocus = rightPaneFocusRequester,
+                blockDown = true,
+                onFocused = { onTileFocused(phoneQrFocusRequester) },
+                onClick = onOpenPhoneSetup,
+                modifier = Modifier
+                    .focusRequester(phoneQrFocusRequester)
+                    .testTag("tv_settings_phone_qr_shortcut")
+            )
+        }
     }
 }
 
@@ -343,12 +472,13 @@ private fun TvSettingsBackHeader(onBack: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(38.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
             .background(if (focused) Color.White else Color.White.copy(alpha = 0.06f), shape)
             .tvClickable(
                 shape = shape,
-                focusedScale = 1.015f,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 unfocusedBorderWidth = 0.dp,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderWidth = 0.dp,
@@ -356,12 +486,12 @@ private fun TvSettingsBackHeader(onBack: () -> Unit) {
                 onFocusChange = { focused = it },
                 onClick = onBack
             )
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(imageVector = Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = if (focused) Color(0xFF0B0B0F) else Color.White, modifier = Modifier.size(16.dp))
-        Text(text = "Back", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = if (focused) Color(0xFF0B0B0F) else Color.White))
+        Icon(imageVector = LucideIcons.ArrowBack, contentDescription = "Back", tint = if (focused) Color(0xFF0B0B0F) else Color.White, modifier = Modifier.size(18.dp))
+        Text(text = "Back", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = if (focused) Color(0xFF0B0B0F) else Color.White))
     }
 }
 
@@ -371,6 +501,7 @@ private fun TvMasterProfileHeroCard(
     leftFocus: FocusRequester?,
     rightFocus: FocusRequester,
     blockUp: Boolean = false,
+    onFocused: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -378,11 +509,12 @@ private fun TvMasterProfileHeroCard(
     val shape = RoundedCornerShape(12.dp)
     val bg = if (focused) Color.White else Color.White.copy(alpha = 0.055f)
     val fg = if (focused) Color(0xFF0B0B0F) else Color.White
-    val subFg = if (focused) Color(0xFF0B0B0F).copy(alpha = 0.66f) else Color.White.copy(alpha = 0.54f)
+    val subFg = if (focused) Color(0xFF0B0B0F).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.62f)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 60.dp)
             .clip(shape)
             .background(bg, shape)
             .focusProperties {
@@ -392,13 +524,16 @@ private fun TvMasterProfileHeroCard(
             }
             .tvClickable(
                 shape = shape,
-                focusedScale = 1.015f,
-                pressScale = 0.985f,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 unfocusedBorderWidth = 0.dp,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderWidth = 0.dp,
                 focusedElevation = 0.dp,
-                onFocusChange = { focused = it },
+                onFocusChange = {
+                    focused = it
+                    if (it) onFocused()
+                },
                 onClick = onClick
             )
             .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -406,18 +541,18 @@ private fun TvMasterProfileHeroCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        ProfileAvatarImage(avatarId = profile.avatarId, size = 34.dp, modifier = Modifier.clip(CircleShape))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(text = profile.name, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 14.5.sp, color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        ProfileAvatarImage(avatarId = profile.avatarId, size = 40.dp, modifier = Modifier.clip(CircleShape))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(text = profile.name, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = if (profile.isKids) "Kids · Switch" else "${profile.type.displayName} · Switch",
-                    style = TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = subFg),
+                    text = if (profile.isKidsProfile) "Kids · Switch" else "${profile.type.displayName} · Switch",
+                    style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = subFg),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (profile.isPinLocked) {
-                    Icon(imageVector = Icons.Outlined.Lock, contentDescription = "PIN locked", tint = subFg, modifier = Modifier.size(11.dp))
+                    Icon(imageVector = LucideIcons.Lock, contentDescription = "PIN locked", tint = subFg, modifier = Modifier.size(14.dp))
                 }
             }
         }
@@ -429,10 +564,10 @@ private fun TvMasterActionTile(
     title: String,
     icon: ImageVector,
     isSelected: Boolean,
-    showSelectionBar: Boolean,
     leftFocus: FocusRequester?,
     rightFocus: FocusRequester,
     blockDown: Boolean = false,
+    onFocused: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -446,13 +581,13 @@ private fun TvMasterActionTile(
     val fg = when {
         focused -> Color(0xFF0B0B0F)
         isSelected -> Color.White
-        else -> Color.White.copy(alpha = 0.68f)
+        else -> Color.White.copy(alpha = 0.72f)
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(38.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
             .background(bg, shape)
             .focusProperties {
@@ -462,35 +597,34 @@ private fun TvMasterActionTile(
             }
             .tvClickable(
                 shape = shape,
-                focusedScale = 1.015f,
-                pressScale = 0.985f,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 unfocusedBorderWidth = 0.dp,
                 unfocusedBorderColor = Color.Transparent,
                 focusedBorderWidth = 0.dp,
                 focusedElevation = 0.dp,
-                onFocusChange = { focused = it },
+                onFocusChange = {
+                    focused = it
+                    if (it) onFocused()
+                },
                 onClick = onClick
             )
-            .padding(start = if (showSelectionBar) 6.dp else 12.dp, end = 12.dp),
+            .padding(
+                start = 14.dp,
+                top = 10.dp,
+                end = 12.dp,
+                bottom = 10.dp
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (showSelectionBar) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(18.dp)
-                    .clip(CircleShape)
-                    .background(Color.White)
-            )
-        }
-        Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(19.dp))
         Text(
             text = title,
             style = TextStyle(
                 fontFamily = AppFontFamily,
                 fontWeight = if (focused || isSelected) FontWeight.Medium else FontWeight.Normal,
-                fontSize = 14.5.sp,
+                fontSize = 16.sp,
                 color = fg
             ),
             maxLines = 1,
@@ -504,7 +638,9 @@ private fun TvMasterActionTile(
 @Composable
 private fun TvSettingsDetailStage(
     selectedCategory: TvSettingsCategory,
+    isKids: Boolean,
     isSearchMode: Boolean,
+    activeBucketKey: String,
     isPaneActive: Boolean,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
@@ -513,6 +649,7 @@ private fun TvSettingsDetailStage(
     onPaneFocused: () -> Unit,
     masterFocusRequester: FocusRequester,
     detailFocusRequester: FocusRequester,
+    detailFocusMemory: TvSettingsDetailFocusMemory,
     pluginViewModel: PluginManagerViewModel,
     storageViewModel: StorageSettingsViewModel,
     modifier: Modifier = Modifier
@@ -520,8 +657,11 @@ private fun TvSettingsDetailStage(
     val isAmoled = LocalAmoledMode.current
     val reduceMotion = LocalReduceMotion.current
     val moodColor = rememberHeroMoodGlassColor(label = "tvSettingsDetailMood")
-    val detailScroll = rememberScrollState()
-    LaunchedEffect(selectedCategory, isSearchMode) { detailScroll.scrollTo(0) }
+    val bucketScrollStates = remember { mutableMapOf<String, ScrollState>() }
+    val detailScroll = bucketScrollStates.getOrPut(activeBucketKey) {
+        ScrollState(initial = detailFocusMemory.scrollOffsetFor(activeBucketKey))
+    }
+    var detailHasFocus by remember { mutableStateOf(false) }
 
     val stageAlphaState = animateFloatAsState(
         targetValue = if (isPaneActive) 1f else 0.78f,
@@ -538,7 +678,7 @@ private fun TvSettingsDetailStage(
     Column(
         modifier = modifier
             .heroMoodGlassSurface(shape = stageShape, moodColor = moodColor, isAmoled = isAmoled, solidAlpha = if (isPaneActive) 0.90f else 0.80f)
-            .border(if (isPaneActive) 1.dp else 0.5.dp, Color.White.copy(alpha = borderAlpha), stageShape)
+            .border(if (isPaneActive) 1.dp else HairlineWidth, Color.White.copy(alpha = borderAlpha), stageShape)
             .drawWithContent {
                 drawContent()
                 val dimAlpha = ((1f - stageAlphaState.value) * 0.65f).coerceIn(0f, 0.55f)
@@ -546,36 +686,57 @@ private fun TvSettingsDetailStage(
                     drawRect(Color.Black.copy(alpha = dimAlpha))
                 }
             }
-            .padding(horizontal = 28.dp, vertical = 24.dp)
-            .onFocusChanged { if (it.hasFocus) onPaneFocused() }
+            .padding(horizontal = 16.dp, vertical = 22.dp)
+            .onFocusChanged {
+                detailHasFocus = it.hasFocus
+                if (it.hasFocus) onPaneFocused()
+            }
             .focusRequester(detailFocusRequester)
+            .focusProperties {
+                left = masterFocusRequester
+                enter = { detailFocusMemory.requesterForBucket(activeBucketKey) ?: FocusRequester.Default }
+            }
             .focusRestorer()
-            .focusProperties { left = masterFocusRequester }
             .focusGroup()
     ) {
         TvSettingsDetailHeader(
             title = if (isSearchMode) "Search Settings" else selectedCategory.title,
             subtitle = if (isSearchMode) "Find any active Euthopiar TV option" else selectedCategory.subtitle,
-            isPaneActive = isPaneActive
+            isPaneActive = isPaneActive,
+            modifier = Modifier.padding(horizontal = 12.dp)
         )
-        TvSettingsDetailScrollArea(
-            detailScroll = detailScroll,
-            masterFocusRequester = masterFocusRequester,
-            modifier = Modifier.weight(1f).fillMaxWidth()
+        CompositionLocalProvider(
+            LocalTvSettingsDetailFocusMemory provides detailFocusMemory,
+            LocalTvSettingsDetailHasFocus provides detailHasFocus
         ) {
-            AnimatedContent(
-                targetState = isSearchMode to selectedCategory,
-                transitionSpec = {
-                    if (reduceMotion) fadeIn(snap()) togetherWith fadeOut(snap())
-                    else fadeIn(tween(150, easing = LinearOutSlowInEasing)) togetherWith fadeOut(tween(100))
-                },
-                label = "tvSettingsCategoryCrossfade"
-            ) { (searchActive, category) ->
-                TvSettingsDetailBody(
-                    selectedCategory = category, isSearchMode = searchActive, searchQuery = searchQuery,
-                    onSearchQueryChange = onSearchQueryChange, onSelectCategory = onSelectCategory,
-                    onOpenQrPortal = onOpenQrPortal, pluginViewModel = pluginViewModel, storageViewModel = storageViewModel
-                )
+            TvSettingsDetailScrollArea(
+                detailScroll = detailScroll,
+                masterFocusRequester = masterFocusRequester,
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            ) {
+                AnimatedContent(
+                    targetState = isSearchMode to selectedCategory,
+                    transitionSpec = {
+                        if (reduceMotion) fadeIn(snap()) togetherWith fadeOut(snap())
+                        else fadeIn(tween(150, easing = LinearOutSlowInEasing)) togetherWith fadeOut(tween(100))
+                    },
+                    label = "tvSettingsCategoryCrossfade"
+                ) { (searchActive, category) ->
+                    val itemBucketKey = if (searchActive) "SEARCH" else "cat_${category.name}"
+                    CompositionLocalProvider(LocalTvSettingsDetailBucket provides itemBucketKey) {
+                        TvSettingsDetailBody(
+                            selectedCategory = category,
+                            isKids = isKids,
+                            isSearchMode = searchActive,
+                            searchQuery = searchQuery,
+                            onSearchQueryChange = onSearchQueryChange,
+                            onSelectCategory = onSelectCategory,
+                            onOpenQrPortal = onOpenQrPortal,
+                            pluginViewModel = pluginViewModel,
+                            storageViewModel = storageViewModel
+                        )
+                    }
+                }
             }
         }
     }
@@ -584,7 +745,7 @@ private fun TvSettingsDetailStage(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TvSettingsDetailScrollArea(
-    detailScroll: androidx.compose.foundation.ScrollState,
+    detailScroll: ScrollState,
     masterFocusRequester: FocusRequester,
     modifier: Modifier = Modifier,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
@@ -593,13 +754,21 @@ private fun TvSettingsDetailScrollArea(
     val defaultBringSpec = LocalBringIntoViewSpec.current
     val topClearancePx = with(density) { 28.dp.toPx() }
     val bottomClearancePx = with(density) { 32.dp.toPx() }
-    val detailBringSpec = remember(defaultBringSpec, topClearancePx, bottomClearancePx) {
+    val topRevealZonePx = with(density) { 296.dp.toPx() }
+    val detailBringSpec = remember(defaultBringSpec, topClearancePx, bottomClearancePx, topRevealZonePx, detailScroll) {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                 if (size > 0f && containerSize > 0f && size <= containerSize) {
                     val bottomEdge = containerSize - bottomClearancePx
                     return when {
-                        offset < topClearancePx -> offset - topClearancePx
+                        offset < topClearancePx -> {
+                            val absoluteTopPx = offset + detailScroll.value
+                            if (absoluteTopPx <= topRevealZonePx && detailScroll.value > 0) {
+                                -detailScroll.value.toFloat()
+                            } else {
+                                offset - topClearancePx
+                            }
+                        }
                         offset + size > bottomEdge -> (offset + size) - bottomEdge
                         else -> 0f
                     }
@@ -610,6 +779,7 @@ private fun TvSettingsDetailScrollArea(
     }
     CompositionLocalProvider(
         LocalTvSettingsMasterFocusRequester provides masterFocusRequester,
+        LocalTvSettingsDetailScrollState provides detailScroll,
         LocalBringIntoViewSpec provides detailBringSpec
     ) {
         Column(
@@ -640,7 +810,7 @@ private fun TvSettingsDetailScrollArea(
                     }
                 }
                 .verticalScroll(detailScroll)
-                .padding(top = 14.dp, bottom = 28.dp),
+                .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 28.dp),
             content = content
         )
     }
@@ -650,50 +820,53 @@ private fun TvSettingsDetailScrollArea(
 private fun TvSettingsDetailHeader(
     title: String,
     subtitle: String,
-    isPaneActive: Boolean
+    isPaneActive: Boolean,
+    modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                text = title,
-                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 24.sp, letterSpacing = (-0.4).sp, color = Color.White),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = TextStyle(fontFamily = AppFontFamily, fontSize = 14.sp, color = Color.White.copy(alpha = 0.56f)),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color.White.copy(alpha = if (isPaneActive) 0.12f else 0.05f))
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (isPaneActive) {
-                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Color.White))
-                Text(text = "Active", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp, color = Color.White.copy(alpha = 0.90f)))
-            } else {
-                Text(text = "Press → to edit", style = TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = Color.White.copy(alpha = 0.56f)))
-                Icon(imageVector = Icons.Outlined.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.56f), modifier = Modifier.size(14.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = title,
+                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 24.sp, letterSpacing = (-0.4).sp, color = Color.White),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.62f)),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.White.copy(alpha = if (isPaneActive) 0.12f else 0.05f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (isPaneActive) {
+                    Text(text = "Active", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Color.White.copy(alpha = 0.90f)))
+                } else {
+                    Text(text = "Edit", style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.62f)))
+                    Icon(imageVector = LucideIcons.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.62f), modifier = Modifier.size(16.dp))
+                }
             }
         }
+        HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = if (isPaneActive) 0.14f else 0.08f))
     }
-    HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = if (isPaneActive) 0.14f else 0.08f))
 }
 
 @Composable
 private fun TvSettingsDetailBody(
     selectedCategory: TvSettingsCategory,
+    isKids: Boolean,
     isSearchMode: Boolean,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
@@ -703,12 +876,26 @@ private fun TvSettingsDetailBody(
     storageViewModel: StorageSettingsViewModel
 ) {
     when {
-        isSearchMode -> TvSettingsSearchPane(query = searchQuery, onQueryChange = onSearchQueryChange, onSelectCategory = onSelectCategory)
+        isSearchMode -> TvSettingsSearchPane(
+            query = searchQuery,
+            onQueryChange = onSearchQueryChange,
+            onSelectCategory = onSelectCategory,
+            isKids = isKids
+        )
         selectedCategory == TvSettingsCategory.PLAYBACK -> TvPlaybackSettingsPane()
         selectedCategory == TvSettingsCategory.APPEARANCE -> TvAppearanceSettingsPane()
-        selectedCategory == TvSettingsCategory.INTEGRATIONS -> TvIntegrationsSettingsPane(onOpenQrPortal = onOpenQrPortal)
-        selectedCategory == TvSettingsCategory.PLUGINS -> TvPluginsSettingsPane(onOpenQrPortal = onOpenQrPortal, viewModel = pluginViewModel)
-        selectedCategory == TvSettingsCategory.PHONE_COMPANION -> TvPhoneCompanionSettingsPane()
+        selectedCategory == TvSettingsCategory.INTEGRATIONS -> {
+            if (!isKids) TvIntegrationsSettingsPane(onOpenQrPortal = onOpenQrPortal)
+            else TvPlaybackSettingsPane()
+        }
+        selectedCategory == TvSettingsCategory.PLUGINS -> {
+            if (!isKids) TvPluginsSettingsPane(onOpenQrPortal = onOpenQrPortal, viewModel = pluginViewModel)
+            else TvPlaybackSettingsPane()
+        }
+        selectedCategory == TvSettingsCategory.PHONE_COMPANION -> {
+            if (!isKids) TvPhoneCompanionSettingsPane()
+            else TvPlaybackSettingsPane()
+        }
         selectedCategory == TvSettingsCategory.STORAGE -> TvStorageSettingsPane(onOpenQrPortal = onOpenQrPortal, viewModel = storageViewModel)
         selectedCategory == TvSettingsCategory.UPDATES -> TvUpdatesSettingsPane()
         selectedCategory == TvSettingsCategory.ABOUT -> TvAboutSettingsPane(onOpenUpdates = { onSelectCategory(TvSettingsCategory.UPDATES) })

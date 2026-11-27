@@ -7,9 +7,8 @@ import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,15 +39,15 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import com.euthopiar.core.trailer.TrailerExtractionPlatform
 import com.euthopiar.core.trailer.TrailerPlaybackResolver
 import com.euthopiar.core.trailer.TrailerPlaybackSource
+import com.euthopiar.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
  * Native Media3 ExoPlayer TextureView ambient backdrop trailer player.
  *
  * Plays raw YouTube video/audio streams natively extracted via InnerTube with
- * zero YouTube overlays, automatic letterbox black-bar zoom compensation,
+ * zero YouTube overlays, aspect-ratio center-crop scaling,
  * chunked range anti-throttling, and seamless crossfade only after onRenderedFirstFrame().
  */
 @Composable
@@ -139,13 +138,12 @@ private fun AmbientBackdropPlayerSurface(
             }
     }
 
-    val letterboxZoomAnim = remember(exoPlayer) { Animatable(1f) }
-    var isInitialCropSettled by remember(exoPlayer) { mutableStateOf(false) }
+    val reduceMotion = LocalReduceMotion.current
 
-    // Smooth Fade-In without Layout Shift: wait for first frame AND settled letterbox crop so video opens already zoomed
+    // Smooth Fade-In without Layout Shift: reveal immediately once first frame renders
     val playerAlpha by animateFloatAsState(
-        targetValue = if (hasRenderedFirstFrame && canPlay && isInitialCropSettled) 1f else 0f,
-        animationSpec = tween(durationMillis = 550),
+        targetValue = if (hasRenderedFirstFrame && canPlay) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 550),
         label = "ambientPlayerAlpha",
     )
 
@@ -236,67 +234,12 @@ private fun AmbientBackdropPlayerSurface(
         exoPlayer.volume = if (isMuted) 0f else 1f
     }
 
-    LaunchedEffect(exoPlayer, hasRenderedFirstFrame) {
-        letterboxZoomAnim.snapTo(1f)
-        isInitialCropSettled = false
-        if (!hasRenderedFirstFrame) return@LaunchedEffect
-        val fastTracker = LetterboxTracker(requiredSamples = 2)
-        val confirmTracker = LetterboxTracker(requiredSamples = 3)
-        val sampler = LetterboxSampler()
-        var settledElapsedMs = 0L
-        var hasSeenBrightFrame = false
-        val maxSettledWithFrameMs = 1100L
-        val maxDarkIntroWaitMs = 2400L
-        try {
-            // Pre-sample under opacity 0f (while backdrop image stays visible). Extend wait slightly
-            // if frames remain pure-black during a fade-in so letterbox crop locks before reveal.
-            while (!isInitialCropSettled) {
-                val settleBudgetMs = if (hasSeenBrightFrame) maxSettledWithFrameMs else maxDarkIntroWaitMs
-                if (settledElapsedMs >= settleBudgetMs) break
-                delay(90L)
-                settledElapsedMs += 90L
-                if (!exoPlayer.isPlaying) continue
-                val textureView = playerContainer?.textureView ?: continue
-                val bar = sampler.sample(textureView) ?: continue
-                hasSeenBrightFrame = true
-                val lockedZoom = fastTracker.onSample(bar) ?: continue
-                letterboxZoomAnim.snapTo(lockedZoom)
-                isInitialCropSettled = true
-                break
-            }
-            if (!isInitialCropSettled) {
-                isInitialCropSettled = true
-            }
-
-            // Passive confirmation pass inside early sample window in case opening bumper fades out to wider aspect
-            while (true) {
-                delay(LetterboxDetector.SAMPLE_INTERVAL_MS)
-                if (LetterboxDetector.isSampleWindowOver(exoPlayer.currentPosition, exoPlayer.duration)) break
-                if (!exoPlayer.isPlaying) continue
-                val textureView = playerContainer?.textureView ?: continue
-                val bar = sampler.sample(textureView) ?: continue
-                val zoom = confirmTracker.onSample(bar) ?: continue
-                if (kotlin.math.abs(zoom - letterboxZoomAnim.value) > 0.04f) {
-                    letterboxZoomAnim.animateTo(
-                        targetValue = zoom,
-                        animationSpec = tween(durationMillis = 360, easing = LinearOutSlowInEasing)
-                    )
-                }
-                break
-            }
-        } finally {
-            sampler.release()
-        }
-    }
-
     Box(modifier = modifier) {
         AndroidView(
             modifier = Modifier
                 .fillMaxSize()
                 .clipToBounds()
                 .graphicsLayer {
-                    scaleX = letterboxZoomAnim.value
-                    scaleY = letterboxZoomAnim.value
                     alpha = playerAlpha
                 },
             factory = { viewContext ->

@@ -37,7 +37,15 @@ data class StreamItem(
     val container: StreamContainer = StreamContainer.AUTO,
     val trackers: List<String> = emptyList(),
     val subtitles: List<StreamSubtitle> = emptyList(),
-    val isLive: Boolean = false
+    val isLive: Boolean = false,
+    val server: String? = null,
+    val subServer: String? = null,
+    val isAdaptive: Boolean? = null,
+    val hdrType: String? = null,
+    val codec: String? = null,
+    val audioFormat: String? = null,
+    val sourceType: String? = null,
+    val tags: List<String> = emptyList()
 ) {
     val effectiveInfoHash: String?
         get() = infoHash ?: url?.let { u ->

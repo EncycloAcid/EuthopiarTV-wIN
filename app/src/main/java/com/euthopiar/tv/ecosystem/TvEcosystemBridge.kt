@@ -7,12 +7,14 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import java.lang.ref.WeakReference
 import java.util.UUID
 
@@ -26,7 +28,16 @@ enum class TvNavRemoteEvent {
     HOME
 }
 
+data class PendingPairApproval(
+    val id: String,
+    val deviceName: String,
+    val remoteAddress: String,
+    val deferred: CompletableDeferred<Boolean>
+)
+
 object TvEcosystemBridge {
+
+    private const val PAIR_APPROVAL_TIMEOUT_MS = 30_000L
 
     private data class PlaybackSnapshot(
         val isPlaying: Boolean = false,
@@ -47,6 +58,7 @@ object TvEcosystemBridge {
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val pairApprovalLock = Any()
     private var activityRef: WeakReference<Activity>? = null
 
     @Volatile
@@ -67,6 +79,9 @@ object TvEcosystemBridge {
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
+    private val _pendingPairApproval = MutableStateFlow<PendingPairApproval?>(null)
+    val pendingPairApproval: StateFlow<PendingPairApproval?> = _pendingPairApproval.asStateFlow()
+
     @Volatile private var onPlayCb: (() -> Unit)? = null
     @Volatile private var onPauseCb: (() -> Unit)? = null
     @Volatile private var onStopCb: (() -> Unit)? = null
@@ -81,7 +96,61 @@ object TvEcosystemBridge {
     fun detachActivity(activity: Activity) {
         if (activityRef?.get() === activity) {
             activityRef = null
+            val pending = synchronized(pairApprovalLock) {
+                _pendingPairApproval.value.also { _pendingPairApproval.value = null }
+            }
+            pending?.deferred?.complete(false)
         }
+    }
+
+    suspend fun requestPairApproval(deviceName: String, remoteAddress: String): Boolean {
+        val activity = activityRef?.get()
+        if (activity == null || activity.isFinishing || activity.isDestroyed) {
+            return false
+        }
+        val request = PendingPairApproval(
+            id = UUID.randomUUID().toString(),
+            deviceName = deviceName,
+            remoteAddress = remoteAddress,
+            deferred = CompletableDeferred()
+        )
+        val installed = synchronized(pairApprovalLock) {
+            if (_pendingPairApproval.value != null) {
+                false
+            } else {
+                _pendingPairApproval.value = request
+                true
+            }
+        }
+        if (!installed) {
+            request.deferred.complete(false)
+            return false
+        }
+        return try {
+            withTimeoutOrNull(PAIR_APPROVAL_TIMEOUT_MS) {
+                request.deferred.await()
+            } ?: false
+        } finally {
+            synchronized(pairApprovalLock) {
+                if (_pendingPairApproval.value?.id == request.id) {
+                    _pendingPairApproval.value = null
+                }
+            }
+            request.deferred.complete(false)
+        }
+    }
+
+    fun resolvePairApproval(id: String, approved: Boolean) {
+        val pending = synchronized(pairApprovalLock) {
+            val current = _pendingPairApproval.value
+            if (current != null && current.id == id) {
+                _pendingPairApproval.value = null
+                current
+            } else {
+                null
+            }
+        }
+        pending?.deferred?.complete(approved)
     }
 
     fun registerPlayerCallbacks(

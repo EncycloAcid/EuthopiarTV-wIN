@@ -12,11 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,11 +33,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.euthopiar.core.model.ContentRegionPreset
 import com.euthopiar.data.preferences.CardScaleMode
-import com.euthopiar.data.preferences.SectionLabelStyle
 import com.euthopiar.data.preferences.Top10Style
 import com.euthopiar.ui.components.EuthopiarGlassDialog
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.settings.pages.AppearanceSettingsViewModel
 import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.HairlineWidth
+import kotlinx.coroutines.launch
 
 private val TV_PRIMARY_REGIONS = listOf(
     ContentRegionPreset.GLOBAL,
@@ -73,13 +71,27 @@ fun TvAppearanceSettingsPane(
     val regionPreset by viewModel.contentRegionPreset.collectAsState()
     val cardScaleMode by viewModel.cardScaleMode.collectAsState()
     val top10Style by viewModel.top10Style.collectAsState()
-    val sectionLabelStyle by viewModel.sectionLabelStyle.collectAsState()
 
     var activeSubView by remember { mutableStateOf(TvAppearanceSubView.NONE) }
     var showResetDialog by remember { mutableStateOf(false) }
+    val detailFocusMemory = LocalTvSettingsDetailFocusMemory.current
+    val detailBucket = LocalTvSettingsDetailBucket.current
+    val focusScope = androidx.compose.runtime.rememberCoroutineScope()
+    val closeSubViewAndRestoreFocus: () -> Unit = {
+        activeSubView = TvAppearanceSubView.NONE
+        focusScope.launch {
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.withFrameNanos { }
+            if (detailBucket != null) {
+                detailFocusMemory?.requesterForBucket(detailBucket)?.let { req ->
+                    runCatching { req.requestFocus() }
+                }
+            }
+        }
+    }
 
     BackHandler(enabled = activeSubView != TvAppearanceSubView.NONE) {
-        activeSubView = TvAppearanceSubView.NONE
+        closeSubViewAndRestoreFocus()
     }
 
     when (activeSubView) {
@@ -89,8 +101,8 @@ fun TvAppearanceSettingsPane(
             presets = TV_PRIMARY_REGIONS,
             selected = if (regionPreset.isIndianRegion) ContentRegionPreset.INDIA_ALL else regionPreset,
             labelFor = { if (it == ContentRegionPreset.INDIA_ALL) "India" else it.displayName },
-            onSelect = { viewModel.setContentRegionPreset(it); activeSubView = TvAppearanceSubView.NONE },
-            onBack = { activeSubView = TvAppearanceSubView.NONE }
+            onSelect = { viewModel.setContentRegionPreset(it); closeSubViewAndRestoreFocus() },
+            onBack = closeSubViewAndRestoreFocus
         )
         TvAppearanceSubView.INDIA_FOCUS -> TvAppearanceRegionSubView(
             title = "India language focus",
@@ -98,15 +110,14 @@ fun TvAppearanceSettingsPane(
             presets = TV_INDIA_SUBREGIONS,
             selected = regionPreset,
             labelFor = { it.displayName },
-            onSelect = { viewModel.setContentRegionPreset(it); activeSubView = TvAppearanceSubView.NONE },
-            onBack = { activeSubView = TvAppearanceSubView.NONE }
+            onSelect = { viewModel.setContentRegionPreset(it); closeSubViewAndRestoreFocus() },
+            onBack = closeSubViewAndRestoreFocus
         )
         TvAppearanceSubView.NONE -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             TvAppearanceLivePreviewCard(
                 amoledMode = amoledMode,
                 cardScaleMode = cardScaleMode,
-                top10Style = top10Style,
-                sectionLabelStyle = sectionLabelStyle
+                top10Style = top10Style
             )
             TvAppearanceDisplayAndRegionSection(
                 amoledMode = amoledMode,
@@ -120,10 +131,8 @@ fun TvAppearanceSettingsPane(
             TvAppearanceLayoutSection(
                 cardScaleMode = cardScaleMode,
                 top10Style = top10Style,
-                sectionLabelStyle = sectionLabelStyle,
                 onCardScaleSelected = viewModel::setCardScaleMode,
                 onTop10Selected = viewModel::setTop10Style,
-                onHeaderStyleSelected = viewModel::setSectionLabelStyle,
                 onRequestReset = { showResetDialog = true }
             )
         }
@@ -132,10 +141,10 @@ fun TvAppearanceSettingsPane(
     if (showResetDialog) {
         EuthopiarGlassDialog(
             title = "Reset Appearance Defaults?",
-            message = "Restores OLED display mode, Global region, Flagship card scale, and rail headers.",
+            message = "Restores OLED display mode, Global region, and Flagship card scale.",
             confirmText = "Reset",
             dismissText = "Cancel",
-            icon = Icons.Outlined.Refresh,
+            icon = LucideIcons.Refresh,
             onConfirm = { viewModel.resetDefaults(); showResetDialog = false },
             onDismiss = { showResetDialog = false }
         )
@@ -186,7 +195,7 @@ private fun TvAppearanceDisplayAndRegionSection(
     TvSettingsSectionHeader("Display & Motion")
     TvSettingsSegmentedRow(
         title = "TV display theme",
-        subtitle = if (amoledMode) "Pure #000000 black with ambient plumes disabled for OLED panels" else "Deep graphite canvas with subtle ambient tone",
+        subtitle = if (amoledMode) "Pure #000000 black for OLED panels" else "Deep graphite ambient canvas",
         options = listOf(true, false),
         selected = amoledMode,
         labelProvider = { if (it) "OLED Pure Black" else "Ambient Dark" },
@@ -194,7 +203,7 @@ private fun TvAppearanceDisplayAndRegionSection(
     )
     TvSettingsToggleRow(
         title = "Reduce motion",
-        subtitle = "Replace spring transitions and focus parallax with instant fades",
+        subtitle = "Use instant fades instead of spring transitions",
         checked = reduceMotion,
         showDivider = false,
         onCheckedChange = onReduceMotionChange
@@ -203,7 +212,7 @@ private fun TvAppearanceDisplayAndRegionSection(
     TvSettingsSectionHeader("Catalog & Region")
     TvSettingsActionRow(
         title = "Catalog region",
-        subtitle = "Tailors Home trending rails and regional Top 10 rankings",
+        subtitle = "Regional trending rails and Top 10",
         valueText = if (regionPreset.isIndianRegion) "India" else regionPreset.cleanName,
         showDivider = regionPreset.isIndianRegion,
         onClick = onOpenRegion
@@ -211,7 +220,7 @@ private fun TvAppearanceDisplayAndRegionSection(
     if (regionPreset.isIndianRegion) {
         TvSettingsActionRow(
             title = "India language focus",
-            subtitle = "Prioritize Hindi, Telugu, Tamil, Malayalam, Kannada, or Punjabi cinema",
+            subtitle = "Prioritize regional Indian languages",
             valueText = regionPreset.cleanName,
             showDivider = false,
             onClick = onOpenIndia
@@ -223,16 +232,14 @@ private fun TvAppearanceDisplayAndRegionSection(
 private fun TvAppearanceLayoutSection(
     cardScaleMode: CardScaleMode,
     top10Style: Top10Style,
-    sectionLabelStyle: SectionLabelStyle,
     onCardScaleSelected: (CardScaleMode) -> Unit,
     onTop10Selected: (Top10Style) -> Unit,
-    onHeaderStyleSelected: (SectionLabelStyle) -> Unit,
     onRequestReset: () -> Unit
 ) {
     TvSettingsSectionHeader("10-Foot Layout")
     TvSettingsSegmentedRow(
         title = "Showcase card size",
-        subtitle = "Controls 16:9 card proportions across Home, Details, Library, and Search",
+        subtitle = "16:9 card size across rows and grids",
         options = CardScaleMode.entries,
         selected = cardScaleMode,
         labelProvider = { it.label },
@@ -244,21 +251,13 @@ private fun TvAppearanceLayoutSection(
         options = Top10Style.entries,
         selected = top10Style,
         labelProvider = { it.label },
-        onSelected = onTop10Selected
-    )
-    TvSettingsSegmentedRow(
-        title = "Section header style",
-        subtitle = sectionLabelStyle.description,
-        options = SectionLabelStyle.entries,
-        selected = sectionLabelStyle,
-        labelProvider = { it.label },
         showDivider = false,
-        onSelected = onHeaderStyleSelected
+        onSelected = onTop10Selected
     )
     Spacer(modifier = Modifier.height(12.dp))
     TvSettingsActionRow(
         title = "Reset appearance defaults",
-        subtitle = "Restore display mode, catalog region, card size, and rail styling",
+        subtitle = "Restore default display settings",
         showChevron = false,
         showDivider = false,
         onClick = onRequestReset
@@ -269,8 +268,7 @@ private fun TvAppearanceLayoutSection(
 private fun TvAppearanceLivePreviewCard(
     amoledMode: Boolean,
     cardScaleMode: CardScaleMode,
-    top10Style: Top10Style,
-    sectionLabelStyle: SectionLabelStyle
+    top10Style: Top10Style
 ) {
     val shape = RoundedCornerShape(14.dp)
     val bgModifier = if (amoledMode) {
@@ -289,11 +287,11 @@ private fun TvAppearanceLivePreviewCard(
             .fillMaxWidth()
             .clip(shape)
             .then(bgModifier)
-            .border(0.5.dp, Color.White.copy(alpha = 0.12f), shape)
+            .border(HairlineWidth, Color.White.copy(alpha = 0.14f), shape)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        TvPreviewSectionLabel(sectionLabelStyle = sectionLabelStyle)
+        TvPreviewSectionLabel()
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             for (index in 1..cardCount) {
                 val isFirst = index == 1
@@ -308,9 +306,9 @@ private fun TvAppearanceLivePreviewCard(
                             style = TextStyle(
                                 fontFamily = AppFontFamily,
                                 fontWeight = FontWeight.Medium,
-                                fontSize = 20.sp,
+                                fontSize = 22.sp,
                                 fontFeatureSettings = "tnum",
-                                color = Color.White.copy(alpha = if (isFirst) 0.88f else 0.32f)
+                                color = Color.White.copy(alpha = if (isFirst) 0.88f else 0.36f)
                             )
                         )
                     }
@@ -321,8 +319,8 @@ private fun TvAppearanceLivePreviewCard(
                             .clip(RoundedCornerShape(8.dp))
                             .background(Color.White.copy(alpha = if (isFirst) 0.11f else 0.05f))
                             .border(
-                                width = if (isFirst) 1.dp else 0.5.dp,
-                                color = Color.White.copy(alpha = if (isFirst) 0.72f else 0.12f),
+                                width = if (isFirst) 1.dp else HairlineWidth,
+                                color = Color.White.copy(alpha = if (isFirst) 0.72f else 0.14f),
                                 shape = RoundedCornerShape(8.dp)
                             )
                     ) {
@@ -332,12 +330,12 @@ private fun TvAppearanceLivePreviewCard(
                                     .align(Alignment.BottomStart)
                                     .padding(6.dp)
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(Color.Black.copy(alpha = 0.65f))
+                                    .background(Color.Black.copy(alpha = 0.70f))
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = "0$index",
-                                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 10.sp, fontFeatureSettings = "tnum", color = Color.White)
+                                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, fontFeatureSettings = "tnum", color = Color.White)
                                 )
                             }
                         }
@@ -349,24 +347,21 @@ private fun TvAppearanceLivePreviewCard(
 }
 
 @Composable
-private fun TvPreviewSectionLabel(sectionLabelStyle: SectionLabelStyle) {
+private fun TvPreviewSectionLabel() {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        when (sectionLabelStyle) {
-            SectionLabelStyle.AccentBar -> {
-                Box(modifier = Modifier.width(2.dp).height(12.dp).clip(CircleShape).background(Color.White))
-                Text(text = "Top 10 on TV", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.5.sp, color = Color.White))
-            }
-            SectionLabelStyle.Eyebrow -> {
-                Text(text = "Top 10 on TV", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp, color = Color.White.copy(alpha = 0.62f)))
-            }
-            SectionLabelStyle.RuleLine -> {
-                Text(text = "Top 10 on TV", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.5.sp, color = Color.White))
-                HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f), modifier = Modifier.weight(1f))
-            }
-        }
+        Text(
+            text = "Top 10 on TV",
+            style = TextStyle(
+                fontFamily = AppFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 16.sp,
+                color = Color.White
+            )
+        )
+        HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = 0.16f), modifier = Modifier.weight(1f))
     }
 }

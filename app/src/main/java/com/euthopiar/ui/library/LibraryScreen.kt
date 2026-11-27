@@ -1,10 +1,13 @@
 package com.euthopiar.ui.library
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.euthopiar.core.model.MediaType
 import com.euthopiar.download.DownloadItem
+import com.euthopiar.ui.components.LocalTvContentFocusRoute
+import com.euthopiar.ui.navigation.NavTab
 
 @Composable
 fun LibraryScreen(
@@ -38,12 +41,26 @@ fun LibraryScreen(
     viewModel: LibraryViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
-    TvLibraryScreen(
-        viewModel = viewModel,
-        onMediaClick = onMediaClick,
-        onPlayMedia = onPlayMedia,
-        onExploreClick = onExploreClick,
-        initialFilter = initialFilter,
-        modifier = modifier
-    )
+    val activeFocusRoute = LocalTvContentFocusRoute.current
+    if (activeFocusRoute == null) {
+        CompositionLocalProvider(LocalTvContentFocusRoute provides NavTab.LIBRARY.route) {
+            TvLibraryScreen(
+                viewModel = viewModel,
+                onMediaClick = onMediaClick,
+                onPlayMedia = onPlayMedia,
+                onExploreClick = onExploreClick,
+                initialFilter = initialFilter,
+                modifier = modifier
+            )
+        }
+    } else {
+        TvLibraryScreen(
+            viewModel = viewModel,
+            onMediaClick = onMediaClick,
+            onPlayMedia = onPlayMedia,
+            onExploreClick = onExploreClick,
+            initialFilter = initialFilter,
+            modifier = modifier
+        )
+    }
 }

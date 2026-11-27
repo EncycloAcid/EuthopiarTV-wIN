@@ -9,10 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -34,18 +33,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.euthopiar.ui.components.EuthopiarGlassDialog
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.settings.pages.PlaybackSettingsViewModel
 import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.HairlineWidth
+import com.euthopiar.ui.theme.SubtitleColors
+import java.util.Locale
 
 private val TV_QUALITY_OPTIONS = listOf("Auto", "2160p", "1080p", "720p", "480p")
 private val TV_BUFFER_OPTIONS = listOf(25, 50, 75, 100)
 private val TV_SEEK_OPTIONS = listOf(5, 10, 15, 30)
 private val TV_SUBTITLE_COLOR_OPTIONS = listOf(
-    "White" to Color.White,
-    "Yellow" to Color(0xFFFFD60A),
-    "Cyan" to Color(0xFF64D2FF),
-    "Green" to Color(0xFF4CC38A),
-    "Warm" to Color(0xFFFFE5B4)
+    "White" to SubtitleColors.White,
+    "Yellow" to SubtitleColors.Yellow,
+    "Cyan" to SubtitleColors.Cyan,
+    "Green" to SubtitleColors.Green,
+    "Warm" to SubtitleColors.Warm
 )
 
 @Composable
@@ -120,7 +123,7 @@ fun TvPlaybackSettingsPane(
             message = "Restores Auto quality, hardware decoding, 50 MB buffer, 10s D-pad seek step, and default subtitle styling.",
             confirmText = "Reset",
             dismissText = "Cancel",
-            icon = Icons.Outlined.Refresh,
+            icon = LucideIcons.Refresh,
             onConfirm = { viewModel.resetDefaults(); showResetDialog = false },
             onDismiss = { showResetDialog = false }
         )
@@ -141,7 +144,7 @@ private fun TvPlaybackStreamSection(
     TvSettingsSectionHeader("Stream & Decoder")
     TvSettingsSegmentedRow(
         title = "Default stream quality",
-        subtitle = "Preferred resolution selected automatically when sources load",
+        subtitle = "Preferred resolution when sources load",
         options = TV_QUALITY_OPTIONS,
         selected = defaultQuality,
         labelProvider = { if (it == "2160p") "4K UHD" else it },
@@ -149,19 +152,19 @@ private fun TvPlaybackStreamSection(
     )
     TvSettingsToggleRow(
         title = "Hardware video acceleration",
-        subtitle = "Use TV GPU MediaCodec for smooth 4K HDR playback",
+        subtitle = "Use hardware MediaCodec decoding",
         checked = hardwareAccel,
         onCheckedChange = viewModel::setHardwareAcceleration
     )
     TvSettingsToggleRow(
         title = "Audio passthrough (HDMI ARC / eARC)",
-        subtitle = "Send raw Dolby Digital, AC3, and DTS bitstreams to your soundbar or AVR",
+        subtitle = "Pass raw Dolby Digital, AC3, and DTS bitstreams",
         checked = audioPassthrough,
         onCheckedChange = viewModel::setAudioPassthrough
     )
     TvSettingsSegmentedRow(
         title = "Video buffer size",
-        subtitle = "Memory pre-buffered ahead of playback (device limit: $maxBufferMb MB)",
+        subtitle = "Pre-buffer limit (device max: $maxBufferMb MB)",
         options = TV_BUFFER_OPTIONS,
         selected = bufferSizeMb,
         labelProvider = { "$it MB" },
@@ -170,13 +173,13 @@ private fun TvPlaybackStreamSection(
     )
     TvSettingsToggleRow(
         title = "Smart stream failover",
-        subtitle = "Automatically switch to the next working source if a stream stalls",
+        subtitle = "Switch to next source on stall",
         checked = smartFailover,
         onCheckedChange = viewModel::setSmartFailover
     )
     TvSettingsToggleRow(
         title = "Allow P2P torrent streams",
-        subtitle = "Include BitTorrent and magnet swarm sources alongside direct HTTPS streams",
+        subtitle = "Include BitTorrent and magnet sources",
         checked = p2pStreamsEnabled,
         showDivider = false,
         onCheckedChange = viewModel::setP2pStreamsEnabled
@@ -196,7 +199,7 @@ private fun TvPlaybackAutomationSection(
     TvSettingsSectionHeader("Remote Controls & Automation")
     TvSettingsSegmentedRow(
         title = "D-pad seek step",
-        subtitle = "Forward and rewind jump per remote press during playback",
+        subtitle = "Jump duration per Left/Right press",
         options = TV_SEEK_OPTIONS,
         selected = seekInterval,
         labelProvider = { "${it}s" },
@@ -204,14 +207,14 @@ private fun TvPlaybackAutomationSection(
     )
     TvSettingsToggleRow(
         title = "Auto-play next episode",
-        subtitle = "Queue the next chapter automatically when an episode finishes",
+        subtitle = "Auto-queue next episode on finish",
         checked = autoPlayNext,
         onCheckedChange = viewModel::setAutoPlayNext
     )
     if (autoPlayNext) {
         TvSettingsStepperRow(
             title = "Next episode countdown",
-            subtitle = "Delay before launching the next episode automatically",
+            subtitle = "Countdown before next episode starts",
             value = countdownDuration,
             unit = "s",
             min = 5,
@@ -222,14 +225,14 @@ private fun TvPlaybackAutomationSection(
     }
     TvSettingsToggleRow(
         title = "Auto-skip intro",
-        subtitle = "Jump past opening title sequences automatically",
+        subtitle = "Skip opening sequences automatically",
         checked = autoSkipIntro,
         onCheckedChange = viewModel::setAutoSkipIntro
     )
     if (autoSkipIntro) {
         TvSettingsStepperRow(
             title = "Intro skip duration",
-            subtitle = "Length to skip when an opening sequence begins",
+            subtitle = "Skip length for opening sequences",
             value = skipIntroDuration,
             unit = "s",
             min = 30,
@@ -240,7 +243,7 @@ private fun TvPlaybackAutomationSection(
     }
     TvSettingsStepperRow(
         title = "Outro skip threshold",
-        subtitle = "Trigger end-credits jump before the final seconds of an episode",
+        subtitle = "Next prompt threshold before credits end",
         value = skipOutroDuration,
         unit = "s",
         min = 0,
@@ -264,7 +267,6 @@ private fun TvPlaybackSubtitlesSection(
     TvSettingsSectionHeader("Subtitles & Captions")
     TvSettingsStepperRow(
         title = "Subtitle text size",
-        subtitle = "Scaled for 10-foot living room legibility",
         value = subtitleSize,
         unit = " sp",
         min = 14,
@@ -272,30 +274,34 @@ private fun TvPlaybackSubtitlesSection(
         step = 2,
         onValueChange = viewModel::setSubtitleSize
     )
+    val selectedColorOption = remember(subtitleColor) {
+        TV_SUBTITLE_COLOR_OPTIONS.firstOrNull {
+            it.first.equals(subtitleColor.trim(), ignoreCase = true)
+        }?.first ?: "White"
+    }
     TvSettingsSegmentedRow(
         title = "Subtitle text color",
-        subtitle = "Live preview updates in the cinema frame above",
         options = TV_SUBTITLE_COLOR_OPTIONS.map { it.first },
-        selected = subtitleColor,
+        selected = selectedColorOption,
         labelProvider = { it },
-        swatchProvider = { name -> TV_SUBTITLE_COLOR_OPTIONS.firstOrNull { it.first == name }?.second },
-        onSelected = viewModel::setSubtitleColor
+        swatchProvider = { name -> SubtitleColors.resolve(name) },
+        onSelected = { chosen -> viewModel.setSubtitleColor(chosen.uppercase(Locale.US)) }
     )
     TvSettingsToggleRow(
         title = "Subtitle backdrop box",
-        subtitle = "Semi-opaque dark backdrop behind captions on bright scenes",
+        subtitle = "Dark background behind captions",
         checked = subtitleBgEnabled,
         onCheckedChange = viewModel::setSubtitleBgEnabled
     )
     TvSettingsToggleRow(
         title = "Subtitle text outline",
-        subtitle = "Crisp edge shadow around caption letters",
+        subtitle = "Drop shadow around caption text",
         checked = subtitleOutline,
         onCheckedChange = viewModel::setSubtitleOutline
     )
     TvSettingsToggleRow(
         title = "External online subtitles",
-        subtitle = "Fetch extra subtitle tracks from SubDL and OpenSubtitles",
+        subtitle = "Fetch subtitles from SubDL and OpenSubtitles",
         checked = externalSubtitles,
         showDivider = false,
         onCheckedChange = viewModel::setExternalSubtitlesEnabled
@@ -303,7 +309,7 @@ private fun TvPlaybackSubtitlesSection(
     Spacer(modifier = Modifier.height(12.dp))
     TvSettingsActionRow(
         title = "Reset playback defaults",
-        subtitle = "Restore decoder, buffer, remote skip, and caption settings",
+        subtitle = "Restore default playback settings",
         showChevron = false,
         showDivider = false,
         onClick = onRequestReset
@@ -320,28 +326,29 @@ private fun TvPlaybackLivePreviewCard(
     subtitleBgEnabled: Boolean,
     subtitleOutline: Boolean
 ) {
-    val captionColor = TV_SUBTITLE_COLOR_OPTIONS.firstOrNull { it.first.equals(subtitleColor, true) }?.second ?: Color.White
+    val captionColor = SubtitleColors.resolve(subtitleColor)
     val shape = RoundedCornerShape(14.dp)
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(132.dp)
+            .heightIn(min = 132.dp)
             .clip(shape)
             .background(Brush.verticalGradient(listOf(Color(0xFF14151B), Color(0xFF0B0C10))))
-            .border(0.5.dp, Color.White.copy(alpha = 0.12f), shape)
-            .padding(16.dp)
+            .border(HairlineWidth, Color.White.copy(alpha = 0.12f), shape)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
-            modifier = Modifier.align(Alignment.TopStart),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TvPreviewMetaChip(if (quality == "2160p") "4K UHD" else quality)
             TvPreviewMetaChip(if (hardwareAccel) "HW MediaCodec" else "Software Decode")
             if (audioPassthrough) TvPreviewMetaChip("Passthrough")
         }
+        Spacer(modifier = Modifier.height(14.dp))
         Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .align(Alignment.CenterHorizontally)
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (subtitleBgEnabled) Color.Black.copy(alpha = 0.72f) else Color.Transparent)
                 .padding(horizontal = 14.dp, vertical = 6.dp)
@@ -352,7 +359,7 @@ private fun TvPlaybackLivePreviewCard(
                 style = TextStyle(
                     fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Medium,
-                    fontSize = (subtitleSizeSp.coerceIn(14, 24)).sp,
+                    fontSize = subtitleSizeSp.coerceIn(14, 36).sp,
                     color = captionColor,
                     shadow = if (subtitleOutline) Shadow(Color.Black, Offset(0f, 1.5f), 4f) else null
                 )
@@ -367,12 +374,18 @@ private fun TvPreviewMetaChip(label: String) {
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
             .background(Color.White.copy(alpha = 0.08f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+            .border(HairlineWidth, Color.White.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Text(
             text = label,
-            style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, fontFeatureSettings = "tnum", color = Color.White.copy(alpha = 0.84f))
+            style = TextStyle(
+                fontFamily = AppFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp,
+                fontFeatureSettings = "tnum",
+                color = Color.White.copy(alpha = 0.84f)
+            )
         )
     }
 }

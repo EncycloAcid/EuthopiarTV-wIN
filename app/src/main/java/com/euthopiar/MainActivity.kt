@@ -23,6 +23,8 @@ import com.euthopiar.data.preferences.PreferencesRepository
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,15 +34,18 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.compose.material3.MaterialTheme
 import com.euthopiar.core.registry.PluginRegistry
+import com.euthopiar.data.profile.ProfileManager
 import com.euthopiar.ui.navigation.AppNavHost
-import com.euthopiar.ui.player.PipController
 import com.euthopiar.ui.splash.AppIgnitionSequence
+import com.euthopiar.ui.splash.AppLaunchCoordinator
+import com.euthopiar.ui.splash.LaunchDestinationMode
 import com.euthopiar.ui.theme.EuthopiarTheme
 
 class MainActivity : ComponentActivity() {
 
     companion object {
         private var hasShownSplashInProcess: Boolean = false
+        private var hasPromptedNotificationPermissionInProcess: Boolean = false
         private var pendingCredentialCallback: ((Boolean) -> Unit)? = null
         @Volatile
         private var lastHandledOAuthCode: String? = null
@@ -69,27 +74,28 @@ class MainActivity : ComponentActivity() {
             // Notification permission granted or dismissed
         }
 
+    fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (hasPromptedNotificationPermissionInProcess) return
+        if (ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        hasPromptedNotificationPermissionInProcess = true
+        requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleDeepLink(intent)
         enableEdgeToEdge()
 
-        PipController.setPipSupported(false)
-        PipController.onRequestPip = null
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-
         val isWarmStart = savedInstanceState != null || hasShownSplashInProcess
         if (!isWarmStart) {
-            com.euthopiar.ui.splash.AppLaunchCoordinator.reset()
+            AppLaunchCoordinator.reset()
         }
 
         // Ordered startup reconciliation: wait until Home hydrates (or max 5s) so startup network &
@@ -97,7 +103,7 @@ class MainActivity : ComponentActivity() {
         // followed by Trakt & Simkl sync.
         lifecycleScope.launch(Dispatchers.IO) {
             withTimeoutOrNull(5_000L) {
-                com.euthopiar.ui.splash.AppLaunchCoordinator.isHomeDataReady.first { it }
+                AppLaunchCoordinator.isHomeDataReady.first { it }
             }
             delay(1_500L)
             try {
@@ -110,6 +116,24 @@ class MainActivity : ComponentActivity() {
         setContent {
             EuthopiarTheme {
                 var showSplash by rememberSaveable { mutableStateOf(!isWarmStart) }
+                val destinationMode by AppLaunchCoordinator.destinationMode.collectAsState()
+                val firstRunCompleted by remember {
+                    PreferencesRepository.getInstance(applicationContext).firstRunCompleted
+                }.collectAsState(initial = null)
+                val profileManager = remember { ProfileManager.getInstance(applicationContext) }
+                val activeProfile by profileManager.activeProfile.collectAsState()
+                val unlockedProfileIds by profileManager.unlockedProfileIds.collectAsState()
+                val isCurrentProfileUnlocked = !activeProfile.isPinLocked || unlockedProfileIds.contains(activeProfile.id)
+
+                LaunchedEffect(showSplash, destinationMode, firstRunCompleted, isCurrentProfileUnlocked) {
+                    if (!showSplash &&
+                        destinationMode == LaunchDestinationMode.HOME &&
+                        firstRunCompleted == true &&
+                        isCurrentProfileUnlocked
+                    ) {
+                        requestNotificationPermissionIfNeeded()
+                    }
+                }
 
                 Box(
                     modifier = Modifier
@@ -134,8 +158,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         com.euthopiar.tv.ecosystem.TvEcosystemBridge.attachActivity(this)
-        PipController.setPipSupported(false)
-        PipController.onRequestPip = null
         if (com.euthopiar.ui.splash.AppLaunchCoordinator.isHomeDataReady.value) {
             lifecycleScope.launch(Dispatchers.IO) {
                 com.euthopiar.data.sync.supabase.SupabaseSyncManager.getInstance(applicationContext).syncAll()
@@ -152,13 +174,6 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         com.euthopiar.data.sync.supabase.SupabaseSyncManager.getInstance(applicationContext).flushPendingChangesAsync()
     }
-
-    fun enterPipMode() = Unit
-
-    @Suppress("UNUSED_PARAMETER")
-    fun updatePipActions(isPlaying: Boolean) = Unit
-
-    fun disableAutoPip() = Unit
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -257,7 +272,5 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        PipController.onRequestPip = null
-        PipController.clearCallbacks()
     }
 }

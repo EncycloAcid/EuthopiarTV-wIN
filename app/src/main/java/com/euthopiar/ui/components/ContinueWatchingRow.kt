@@ -22,13 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.Tv
+import com.euthopiar.ui.icons.LucideIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +42,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -57,14 +58,15 @@ import androidx.compose.ui.unit.sp
 import com.euthopiar.core.model.MediaItem
 import com.euthopiar.core.model.MediaType
 import com.euthopiar.data.local.PlaybackHistoryEntity
+import com.euthopiar.ui.navigation.LocalTvRailFocusRequester
 import com.euthopiar.ui.theme.AppFontFamily
 import com.euthopiar.ui.theme.Background
 import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.ShapeM
 import com.euthopiar.ui.theme.SurfaceLow
 import com.euthopiar.ui.theme.TextPrimary
-import com.euthopiar.ui.theme.pressable
 import com.euthopiar.ui.theme.rememberWindowDimensions
 
 /**
@@ -81,9 +83,14 @@ fun ContinueWatchingRow(
     onClearAll: (() -> Unit)? = null,
     onItemLongClick: ((PlaybackHistoryEntity) -> Unit)? = null,
     sectionLabelStyle: com.euthopiar.data.preferences.SectionLabelStyle = com.euthopiar.data.preferences.SectionLabelStyle.AccentBar,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    leftFocusRequester: FocusRequester? = null,
+    upFocusRequester: FocusRequester? = null,
+    firstCardFocusRequester: FocusRequester? = null
 ) {
     if (items.isEmpty()) return
+
+    val resolvedLeftFocusRequester = leftFocusRequester ?: LocalTvRailFocusRequester.current
 
     var itemToDelete by remember { mutableStateOf<PlaybackHistoryEntity?>(null) }
     var showClearAllDialog by remember { mutableStateOf(false) }
@@ -131,7 +138,7 @@ fun ContinueWatchingRow(
     val contentPadding = if (isTv) {
         PaddingValues(
             start = Dimens.tvRailShowcaseStartInset,
-            end = windowDimensions.horizontalMargin,
+            end = maxOf(windowDimensions.horizontalMargin, Dimens.TvOverscanPadding),
             top = 18.dp,
             bottom = 18.dp
         )
@@ -207,6 +214,15 @@ fun ContinueWatchingRow(
         CompositionLocalProvider(
             LocalBringIntoViewSpec provides if (isTv) tvBringIntoViewSpec else defaultBringIntoViewSpec
         ) {
+        val cwKeys = remember(items) {
+            val counts = HashMap<String, Int>(items.size)
+            items.map { item ->
+                val base = item.id
+                val occ = (counts[base] ?: 0) + 1
+                counts[base] = occ
+                if (occ == 1) base else "$base#$occ"
+            }
+        }
         LazyRow(
             state = continueWatchingState,
             contentPadding = contentPadding,
@@ -217,11 +233,11 @@ fun ContinueWatchingRow(
                 .focusGroup()
                 .tvHorizontalLeftFeatherFade(enabled = isTv && showLeftFeather, fadeColor = if (isTv) null else edgeFadeColor)
         ) {
-            items(
+            itemsIndexed(
                 items = items,
-                key = { it.id },
-                contentType = { if (isTv) "tv_cw_card" else "cw_card" }
-            ) { item ->
+                key = { index, _ -> cwKeys[index] },
+                contentType = { _, _ -> if (isTv) "tv_cw_card" else "cw_card" }
+            ) { index, item ->
                 if (isTv) {
                     TvContinueWatchingCard(
                         item = item,
@@ -232,6 +248,13 @@ fun ContinueWatchingRow(
                             } else {
                                 itemToDelete = item
                             }
+                        },
+                        leftFocusRequester = if (index == 0) resolvedLeftFocusRequester else null,
+                        upFocusRequester = upFocusRequester,
+                        modifier = if (index == 0 && firstCardFocusRequester != null) {
+                            Modifier.focusRequester(firstCardFocusRequester)
+                        } else {
+                            Modifier
                         }
                     )
                 } else {
@@ -257,7 +280,26 @@ fun ContinueWatchingRow(
                     TvContinueWatchingClearAllCard(
                         itemCount = items.size,
                         onClick = { showClearAllDialog = true },
-                        modifier = Modifier.focusRequester(clearAllFocusRequester)
+                        modifier = Modifier
+                            .focusRequester(clearAllFocusRequester)
+                            .then(
+                                if (upFocusRequester != null) {
+                                    Modifier.onPreviewKeyEvent { event ->
+                                        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
+                                            try {
+                                                upFocusRequester.requestFocus()
+                                                true
+                                            } catch (_: Exception) {
+                                                false
+                                            }
+                                        } else {
+                                            false
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
                     )
                 }
             }
@@ -278,7 +320,7 @@ fun ContinueWatchingRow(
             message = "Remove this title from your continue watching list?",
             confirmText = "Remove",
             dismissText = "Cancel",
-            icon = Icons.Outlined.DeleteOutline,
+            icon = LucideIcons.Delete,
             isDestructive = true,
             itemPreview = {
                 EuthopiarDialogSingleItemRow(
@@ -302,7 +344,7 @@ fun ContinueWatchingRow(
             message = "This will remove all items from your continue watching list.",
             confirmText = "Clear All",
             dismissText = "Cancel",
-            icon = Icons.Outlined.DeleteSweep,
+            icon = LucideIcons.Delete,
             isDestructive = true,
             onConfirm = {
                 focusMemory?.let { mem ->
@@ -321,7 +363,9 @@ private fun TvContinueWatchingCard(
     item: PlaybackHistoryEntity,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    leftFocusRequester: FocusRequester? = null,
+    upFocusRequester: FocusRequester? = null
 ) {
     val presentation = remember(item) { resolveContinueWatchingMeta(item) }
     val mediaItem = remember(item, presentation.mediaType) {
@@ -348,6 +392,8 @@ private fun TvContinueWatchingCard(
             episodeSubtitle = presentation.episodeSubtitle
         ),
         focusKey = "cw:${item.id}",
+        leftFocusRequester = leftFocusRequester,
+        upFocusRequester = upFocusRequester,
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier
@@ -430,13 +476,18 @@ fun ContinueWatchingCard(
     val presentation = remember(item) { resolveContinueWatchingMeta(item) }
     val progress = presentation.progress
     val tagText = presentation.tagText
-    val tagIcon = if (presentation.isMovie) Icons.Outlined.Movie else Icons.Outlined.Tv
+    val tagIcon = if (presentation.isMovie) LucideIcons.Movie else LucideIcons.Episodes
 
     Column(
         modifier = modifier
             .width(cardWidth)
-            .pressable(onClick = onClick, onLongClick = onLongClick)
-            .tvFocusable(shape = ShapeM)
+            .tvClickable(
+                shape = ShapeM,
+                focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                pressScale = 0.96f,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         // 16:9 Thumbnail
         Box(
@@ -484,7 +535,8 @@ fun ContinueWatchingCard(
                         style = TextStyle(
                             fontFamily = AppFontFamily,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
+                            fontFeatureSettings = "tnum",
                             color = Color.White
                         )
                     )

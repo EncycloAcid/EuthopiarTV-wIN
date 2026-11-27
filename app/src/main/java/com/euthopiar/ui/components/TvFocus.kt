@@ -2,10 +2,8 @@ package com.euthopiar.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
@@ -19,6 +17,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -27,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithCache
@@ -61,9 +61,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
 import com.euthopiar.ui.theme.LocalReduceMotion
 import com.euthopiar.ui.theme.ShapeS
 import com.euthopiar.ui.theme.TextPrimary
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.android.awaitFrame
 
 private fun isActivateKey(event: KeyEvent): Boolean =
     event.key == Key.DirectionCenter ||
@@ -146,9 +149,8 @@ private fun Modifier.applyTvFocusVisuals(
         targetValue = targetScale,
         animationSpec = when {
             reduceMotion -> snap()
-            isPressed -> spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessHigh)
-            !isFocused -> spring(dampingRatio = 0.85f, stiffness = 540f)
-            else -> spring(dampingRatio = 0.82f, stiffness = 480f)
+            isPressed -> EuthopiarMotionTokens.SpringPress
+            else -> EuthopiarMotionTokens.SpringFocus
         },
         label = "tvFocusScale"
     )
@@ -264,7 +266,7 @@ private fun Modifier.applyTvFocusVisuals(
  */
 fun Modifier.tvFocusable(
     shape: Shape = ShapeS,
-    focusedScale: Float = 1.05f,
+    focusedScale: Float = EuthopiarMotionTokens.ControlFocusScale,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     focusedBorderColor: Color = TextPrimary,
@@ -272,7 +274,7 @@ fun Modifier.tvFocusable(
     unfocusedBorderWidth: Dp = 0.dp,
     focusedBorderWidth: Dp = 2.dp,
     focusedElevation: Dp = 8.dp,
-    pressScale: Float = 0.965f,
+    pressScale: Float = EuthopiarMotionTokens.KeyPressRecoilScale,
     focusKey: String? = null,
     focusFallbackKey: String? = null,
     onFocusChange: ((Boolean) -> Unit)? = null,
@@ -376,8 +378,8 @@ fun Modifier.tvClickable(
     enabled: Boolean = true,
     role: Role = Role.Button,
     onClickLabel: String? = null,
-    focusedScale: Float = 1.04f,
-    pressScale: Float = 0.965f,
+    focusedScale: Float = EuthopiarMotionTokens.ControlFocusScale,
+    pressScale: Float = EuthopiarMotionTokens.KeyPressRecoilScale,
     focusedBorderColor: Color = TextPrimary,
     unfocusedBorderColor: Color = Color.Transparent,
     unfocusedBorderWidth: Dp = 0.dp,
@@ -486,13 +488,15 @@ fun Modifier.tvToggleable(
     onValueChange: (Boolean) -> Unit,
     shape: Shape = ShapeS,
     enabled: Boolean = true,
-    focusedScale: Float = 1.02f,
-    pressScale: Float = 0.975f,
+    focusedScale: Float = 1.035f,
+    pressScale: Float = EuthopiarMotionTokens.KeyPressRecoilScale,
     focusedBorderColor: Color = TextPrimary,
     unfocusedBorderColor: Color = Color.Transparent,
     unfocusedBorderWidth: Dp = 0.dp,
     focusedBorderWidth: Dp = 2.dp,
     focusedElevation: Dp = 8.dp,
+    focusKey: String? = null,
+    focusFallbackKey: String? = null,
     onFocusChange: ((Boolean) -> Unit)? = null
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
@@ -519,7 +523,10 @@ fun Modifier.tvToggleable(
             }
             false
         }
-        .trackTvContentFocus()
+        .trackTvContentFocus(
+            focusKey = focusKey,
+            fallbackKey = focusFallbackKey
+        )
         .toggleable(
             value = value,
             interactionSource = interactionSource,
@@ -675,9 +682,8 @@ class TvRouteFocusMemory {
             state.lastFocusedFallbackKey = fallbackKey
             state.lastFocusedLazyItemKey = lazyItemKey
         } else {
-            state.lastFocusedKey = null
-            state.lastFocusedFallbackKey = fallbackKey
-            state.lastFocusedLazyItemKey = lazyItemKey
+            if (fallbackKey != null) state.lastFocusedFallbackKey = fallbackKey
+            if (lazyItemKey != null) state.lastFocusedLazyItemKey = lazyItemKey
         }
         if (state.pendingRestore) {
             state.pendingRestore = false
@@ -818,6 +824,19 @@ class TvRouteFocusMemory {
         }
         return focused
     }
+}
+
+/**
+ * Waits for the next composition/layout frame before attempting route focus restoration,
+ * trying exact semantic key restoration first and falling back cleanly if unavailable.
+ */
+suspend fun TvRouteFocusMemory.restoreFocusAfterFrame(route: String = activeRoute): Boolean {
+    if (coroutineContext[MonotonicFrameClock] != null) {
+        withFrameNanos { }
+    } else {
+        awaitFrame()
+    }
+    return tryRestoreExactForRoute(route) || restoreFallbackForRoute(route)
 }
 
 val LocalTvContentFocusMemory = staticCompositionLocalOf<TvRouteFocusMemory?> { null }

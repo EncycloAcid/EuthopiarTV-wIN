@@ -1,8 +1,8 @@
 package com.euthopiar.ui.player.subtitles
 
 /**
- * Subtitle styling presets conforming to the Euthopiar UX Guide.
- * Presets: Default (18sp, White, outline), Large (22sp, White, outline), High contrast (22sp, Yellow, background, outline).
+ * Subtitle styling presets conforming to the Euthopiar 10-foot TV legibility defaults.
+ * Presets: Default (22sp, White, outline), Large (28sp, White, outline), High contrast (22sp, Yellow, background, outline).
  */
 enum class SubtitlePreset(
     val id: String,
@@ -12,8 +12,8 @@ enum class SubtitlePreset(
     val backgroundEnabled: Boolean,
     val outline: Boolean
 ) {
-    DEFAULT("default", "Default", 18, "WHITE", false, true),
-    LARGE("large", "Large", 22, "WHITE", false, true),
+    DEFAULT("default", "Default", 22, "WHITE", false, true),
+    LARGE("large", "Large", 28, "WHITE", false, true),
     HIGH_CONTRAST("high_contrast", "High contrast", 22, "YELLOW", true, true);
 
     companion object {

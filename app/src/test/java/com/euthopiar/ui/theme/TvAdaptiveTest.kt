@@ -56,7 +56,7 @@ class TvAdaptiveTest {
 
         assertEquals(96.dp, tvDimensions.horizontalMargin)
         assertEquals(Dimens.tvRailClearanceStart, tvDimensions.startContentMargin)
-        assertEquals(128.dp, tvDimensions.startContentMargin)
+        assertEquals(142.dp, tvDimensions.startContentMargin)
     }
 
     @Test
@@ -65,7 +65,7 @@ class TvAdaptiveTest {
         assertEquals(32.dp, Dimens.tvRailOuterMarginVertical)
         assertEquals(80.dp, Dimens.tvRailCollapsedWidth)
         assertEquals(228.dp, Dimens.tvRailExpandedWidth)
-        assertEquals(128.dp, Dimens.tvRailClearanceStart)
+        assertEquals(142.dp, Dimens.tvRailClearanceStart)
 
         val phoneDimensions = WindowDimensions(
             widthClass = WindowWidthClass.Compact,

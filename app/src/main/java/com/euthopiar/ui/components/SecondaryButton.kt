@@ -1,11 +1,12 @@
 package com.euthopiar.ui.components
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -22,24 +23,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.euthopiar.ui.theme.AppTypography
 import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.GlassDefaults
+import com.euthopiar.ui.theme.HairlineWidth
+import com.euthopiar.ui.theme.LocalLowEndDevice
 import com.euthopiar.ui.theme.Outline
 import com.euthopiar.ui.theme.ShapeFull
 import com.euthopiar.ui.theme.SurfaceMid
 import com.euthopiar.ui.theme.TextPrimary
 import com.euthopiar.ui.theme.pressable
 import com.euthopiar.ui.theme.rememberWindowDimensions
-
-import android.os.Build
-import com.euthopiar.ui.theme.GlassDefaults
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
-
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.sp
 
 /**
  * Secondary Action Button (e.g. "Details", "Add to Watchlist", "Download").
@@ -53,7 +54,7 @@ fun SecondaryButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     iconSize: androidx.compose.ui.unit.Dp = 18.dp,
-    fontSize: TextUnit = 14.sp,
+    fontSize: TextUnit = 16.sp,
     fontWeight: FontWeight = FontWeight.SemiBold,
     hazeState: HazeState? = null,
 ) {
@@ -66,16 +67,16 @@ fun SecondaryButton(
             unselectedContentColor = Color.White,
             unfocusedBorderAlpha = 0.18f,
         )
-        val effectiveFontSize = if (fontSize.value < 15f) 15.sp else fontSize
+        val effectiveFontSize = if (fontSize == TextUnit.Unspecified || fontSize.value < 16f) 16.sp else fontSize
         Row(
             modifier = modifier
-                .height(Dimens.buttonHeight)
+                .heightIn(min = Dimens.buttonHeight)
                 .defaultMinSize(minWidth = 100.dp)
                 .tvClickable(
                     shape = ShapeFull,
                     enabled = enabled,
-                    focusedScale = 1.05f,
-                    pressScale = 0.965f,
+                    focusedScale = EuthopiarMotionTokens.ControlFocusScale,
+                    pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                     focusedBorderWidth = 0.dp,
                     focusedElevation = 0.dp,
                     onFocusChange = { isFocused = it },
@@ -87,7 +88,7 @@ fun SecondaryButton(
                 .then(
                     if (focusColors.hairlineBorderAlpha > 0.01f) {
                         Modifier.border(
-                            0.75.dp,
+                            HairlineWidth,
                             Color.White.copy(alpha = focusColors.hairlineBorderAlpha),
                             ShapeFull,
                         )
@@ -122,8 +123,9 @@ fun SecondaryButton(
         return
     }
 
+    val isLowEndDevice = LocalLowEndDevice.current
     val backgroundModifier = if (hazeState != null) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (!isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Modifier.hazeEffect(state = hazeState) {
                 blurRadius = GlassDefaults.BlurRadius
                 tints = listOf(HazeTint(GlassDefaults.TintColor))
@@ -133,16 +135,16 @@ fun SecondaryButton(
         } else {
             Modifier.background(GlassDefaults.PillFallbackColor, ShapeFull)
         }
-            .border(width = 1.dp, brush = GlassDefaults.BorderBrush, shape = ShapeFull)
+            .border(width = HairlineWidth, brush = GlassDefaults.BorderBrush, shape = ShapeFull)
     } else {
         Modifier
             .background(SurfaceMid)
-            .border(1.dp, Outline, ShapeFull)
+            .border(HairlineWidth, Outline, ShapeFull)
     }
 
     Row(
         modifier = modifier
-            .height(Dimens.buttonHeight)
+            .heightIn(min = Dimens.buttonHeight)
             .defaultMinSize(minWidth = 80.dp)
             .clip(ShapeFull)
             .then(backgroundModifier)

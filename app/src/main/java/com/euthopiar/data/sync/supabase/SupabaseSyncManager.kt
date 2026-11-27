@@ -316,51 +316,112 @@ class SupabaseSyncManager private constructor(
             }
 
             val session = authResult.getOrThrow()
-            sessionGeneration.incrementAndGet()
-            isInitialRestoreInProgress.set(true)
-            SyncCoordinator.isGoogleInitialRestoreActive.set(true)
-            try {
-                currentSessionCache = session
-                preferencesRepository.setSupabaseSession(session)
-
-                // Always reset watermarks and efficiency caches on fresh sign-in so we pull complete cloud state
-                preferencesRepository.setSupabasePlaybackWatermark(null)
-                preferencesRepository.setSupabaseWatchlistWatermark(null)
-                preferencesRepository.setSupabasePlaylistsWatermark(null)
-                preferencesRepository.setSupabaseAddonsWatermark(null)
-                preferencesRepository.clearSupabaseSyncCache()
-                preferencesRepository.setSupabaseLastSyncedUserId(session.userId)
-                // Clear any stale pending deletion tombstones so they don't clobber incoming cloud addons
-                val staleDeletions = preferencesRepository.supabasePendingDeletedAddonUrls.first()
-                if (staleDeletions.isNotEmpty()) {
-                    preferencesRepository.clearPendingDeletedAddonUrls(staleDeletions)
-                }
-
-                val account = CloudUserAccount(
-                    userId = session.userId,
-                    email = session.email,
-                    displayName = session.displayName,
-                    avatarUrl = session.avatarUrl,
-                    activeProfileId = profileManager.activeProfileId.value
-                )
-                restClient.upsertAccount(account)
-
-                val isSameOrGuestUser = (lastUserId == null || lastUserId == session.userId)
-                triggerSafeMergeAndSync(
-                    session = session,
-                    mergePreExistingLocal = isSameOrGuestUser
-                )
-            } finally {
-                isInitialRestoreInProgress.set(false)
-                SyncCoordinator.isGoogleInitialRestoreActive.set(false)
-            }
-
+            finalizeSignedInSession(session = session, lastUserId = lastUserId)
             Result.success(session)
         } catch (e: Exception) {
             isInitialRestoreInProgress.set(false)
             SyncCoordinator.isGoogleInitialRestoreActive.set(false)
             Log.e(TAG, "Sign in with Google failed", e)
             Result.failure(e)
+        }
+    }
+
+    /**
+     * Exchanges a companion-provided Supabase refresh token (or Google ID token) for a verified
+     * [SupabaseSession] and executes the same Restore-First, Push-Second merge sequence.
+     */
+    suspend fun signInWithRefreshToken(refreshToken: String): Result<SupabaseSession> =
+        restoreSessionFromCompanion(refreshToken = refreshToken)
+
+    suspend fun restoreSessionFromCompanion(session: SupabaseSession): Result<SupabaseSession> =
+        withContext(Dispatchers.IO) {
+            if (session.accessToken.isBlank() || session.userId.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("Incomplete Supabase session"))
+            }
+            try {
+                val lastUserId = preferencesRepository.supabaseLastSyncedUserId.first()
+                finalizeSignedInSession(session = session, lastUserId = lastUserId)
+                Result.success(session)
+            } catch (e: Exception) {
+                isInitialRestoreInProgress.set(false)
+                SyncCoordinator.isGoogleInitialRestoreActive.set(false)
+                Log.e(TAG, "Companion session restore failed", e)
+                Result.failure(e)
+            }
+        }
+
+    suspend fun restoreSessionFromCompanion(
+        refreshToken: String,
+        googleIdToken: String? = null
+    ): Result<SupabaseSession> = withContext(Dispatchers.IO) {
+        try {
+            val cleanRefresh = refreshToken.trim()
+            val cleanIdToken = googleIdToken?.trim()?.takeIf { it.isNotEmpty() }
+            val lastUserId = preferencesRepository.supabaseLastSyncedUserId.first()
+            val authResult = when {
+                cleanRefresh.isNotEmpty() -> authClient.refreshSession(cleanRefresh)
+                cleanIdToken != null -> authClient.signInWithGoogleIdToken(cleanIdToken)
+                else -> return@withContext Result.failure(
+                    IllegalArgumentException("Provide a valid Supabase refresh token or Google ID token.")
+                )
+            }
+            if (authResult.isFailure) {
+                return@withContext Result.failure(
+                    authResult.exceptionOrNull() ?: Exception("Supabase authentication failed")
+                )
+            }
+            val session = authResult.getOrThrow()
+            finalizeSignedInSession(session = session, lastUserId = lastUserId)
+            Result.success(session)
+        } catch (e: Exception) {
+            isInitialRestoreInProgress.set(false)
+            SyncCoordinator.isGoogleInitialRestoreActive.set(false)
+            Log.e(TAG, "Companion sign-in failed", e)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun finalizeSignedInSession(
+        session: SupabaseSession,
+        lastUserId: String?
+    ) {
+        sessionGeneration.incrementAndGet()
+        isInitialRestoreInProgress.set(true)
+        SyncCoordinator.isGoogleInitialRestoreActive.set(true)
+        try {
+            currentSessionCache = session
+            preferencesRepository.setSupabaseSession(session)
+
+            // Always reset watermarks and efficiency caches on fresh sign-in so we pull complete cloud state
+            preferencesRepository.setSupabasePlaybackWatermark(null)
+            preferencesRepository.setSupabaseWatchlistWatermark(null)
+            preferencesRepository.setSupabasePlaylistsWatermark(null)
+            preferencesRepository.setSupabaseAddonsWatermark(null)
+            preferencesRepository.clearSupabaseSyncCache()
+            preferencesRepository.setSupabaseLastSyncedUserId(session.userId)
+            // Clear any stale pending deletion tombstones so they don't clobber incoming cloud addons
+            val staleDeletions = preferencesRepository.supabasePendingDeletedAddonUrls.first()
+            if (staleDeletions.isNotEmpty()) {
+                preferencesRepository.clearPendingDeletedAddonUrls(staleDeletions)
+            }
+
+            val account = CloudUserAccount(
+                userId = session.userId,
+                email = session.email,
+                displayName = session.displayName,
+                avatarUrl = session.avatarUrl,
+                activeProfileId = profileManager.activeProfileId.value
+            )
+            restClient.upsertAccount(account)
+
+            val isSameOrGuestUser = (lastUserId == null || lastUserId == session.userId)
+            triggerSafeMergeAndSync(
+                session = session,
+                mergePreExistingLocal = isSameOrGuestUser
+            )
+        } finally {
+            isInitialRestoreInProgress.set(false)
+            SyncCoordinator.isGoogleInitialRestoreActive.set(false)
         }
     }
 

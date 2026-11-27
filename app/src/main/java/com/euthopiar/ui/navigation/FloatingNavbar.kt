@@ -1,9 +1,6 @@
 package com.euthopiar.ui.navigation
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -29,6 +26,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -46,8 +44,8 @@ import com.euthopiar.ui.theme.AppFontFamily
 import com.euthopiar.ui.theme.GlassDefaults
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalHeroMoodState
+import com.euthopiar.ui.theme.LocalLowEndDevice
 import com.euthopiar.ui.theme.heroMoodGlassSurface
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,13 +54,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -81,10 +83,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.addOutline
@@ -106,6 +111,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -115,12 +121,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import com.euthopiar.data.preferences.NavbarStyle
 import com.euthopiar.ui.components.LocalTvContentFocusMemory
 import com.euthopiar.ui.components.TvRouteFocusMemory
+import com.euthopiar.ui.components.restoreFocusAfterFrame
 import com.euthopiar.ui.components.tvClickable
 import com.euthopiar.ui.components.tvFocusable
 import com.euthopiar.ui.icons.EuthopiarIcons
 import com.euthopiar.ui.icons.NavIconSet
 import com.euthopiar.ui.theme.Accent
-import com.euthopiar.ui.theme.AppleDecelCurve
 import com.euthopiar.ui.theme.AppTypography
 import com.euthopiar.ui.theme.Dimens
 import com.euthopiar.ui.theme.EuthopiarMotionTokens
@@ -132,6 +138,7 @@ import com.euthopiar.ui.theme.ShapeFull
 import com.euthopiar.ui.theme.TextPrimary
 import com.euthopiar.ui.theme.TextTertiary
 import com.euthopiar.ui.theme.pressable
+import kotlinx.coroutines.launch
 
 val LocalTvRailFocused = compositionLocalOf { mutableStateOf(false) }
 
@@ -194,20 +201,22 @@ fun FloatingNavbar(
 ) {
     val hazeState = LocalNavbarHazeState.current
     val reduceMotion = LocalReduceMotion.current
+    val density = LocalDensity.current
     val isImeVisible = WindowInsets.isImeVisible
     val effectivelyVisible = isVisible && !isImeVisible
 
     val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val hideDistance = maxOf(144.dp, 94.dp + navBarBottomInset + 16.dp)
+    val hideDistancePx = with(density) { hideDistance.toPx() }
 
-    val navOffsetY by animateDpAsState(
-        targetValue = if (effectivelyVisible) 0.dp else hideDistance,
+    val navOffsetY by animateFloatAsState(
+        targetValue = if (effectivelyVisible) 0f else hideDistancePx,
         animationSpec = if (reduceMotion) {
             snap()
         } else if (effectivelyVisible) {
-            spring(dampingRatio = 0.82f, stiffness = 380f)
+            spring(dampingRatio = 0.90f, stiffness = 380f)
         } else {
-            spring(dampingRatio = 0.88f, stiffness = 420f)
+            tween(durationMillis = Motion.DurationHudExit, easing = HudExitEasing)
         },
         label = "navbarScrollOffset"
     )
@@ -225,9 +234,8 @@ fun FloatingNavbar(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                val hidePx = hideDistance.toPx()
-                translationY = navOffsetY.toPx()
-                alpha = if (hidePx > 0f) (1f - (navOffsetY.toPx() / hidePx)).coerceIn(0f, 1f) else 1f
+                translationY = navOffsetY
+                alpha = if (hideDistancePx > 0f) (1f - (navOffsetY / hideDistancePx)).coerceIn(0f, 1f) else 1f
             },
         contentAlignment = Alignment.BottomCenter
     ) {
@@ -300,7 +308,7 @@ private fun NavbarRow(
             snap()
         } else {
             spring(
-                dampingRatio = 0.76f,
+                dampingRatio = 0.88f,
                 stiffness = 420f
             )
         },
@@ -600,31 +608,33 @@ private fun Modifier.frostedGlassSurface(
     isAmoled: Boolean = false,
     useTvRailTint: Boolean = false,
     moodColor: Color = Color.Unspecified
-): Modifier {
+): Modifier = composed {
     if (useTvRailTint) {
-        return this.heroMoodGlassSurface(
+        return@composed this.heroMoodGlassSurface(
             shape = shape,
             moodColor = moodColor,
             isAmoled = isAmoled,
             hazeState = hazeState,
             blurRadius = 28.dp,
-            borderWidth = 0.75.dp,
+            borderWidth = HairlineWidth,
             topLightAlpha = 0.11f,
             catchlightAlpha = 0.45f
         )
     }
 
+    val isLowEndDevice = LocalLowEndDevice.current
     val tintsList = listOf(HazeTint(GlassDefaults.TintColor))
     val fallbackColor = GlassDefaults.NavbarFallbackColor
     val effectiveBlurRadius = GlassDefaults.BlurRadius
+    val usesHaze = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
 
-    return this
+    this
         .clip(shape)
         .then(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                Modifier.hazeEffect(state = hazeState) {
+            if (usesHaze) {
+                Modifier.hazeEffect(state = hazeState!!) {
                     blurRadius = effectiveBlurRadius
-                    inputScale = if (effectiveBlurRadius >= 7.dp) HazeInputScale.Fixed(0.5f) else HazeInputScale.None
+                    inputScale = if (effectiveBlurRadius >= 7.dp) HazeInputScale.Fixed(0.35f) else HazeInputScale.None
                     tints = tintsList
                     noiseFactor = GlassDefaults.NoiseFactor
                     fallbackTint = HazeTint(fallbackColor)
@@ -672,6 +682,154 @@ private fun Modifier.frostedGlassSurface(
             brush = GlassDefaults.BorderBrush,
             shape = shape
         )
+}
+
+/**
+ * GPU-clipped frosted glass backdrop fill for the TV floating rail.
+ */
+private fun Modifier.tvRailGlassBackdrop(
+    hazeState: HazeState?,
+    isAmoled: Boolean,
+    moodColor: Color
+): Modifier = composed {
+    val isLowEndDevice = LocalLowEndDevice.current
+    val palette = GlassDefaults.resolveHeroMoodSurfacePalette(
+        moodColor = moodColor,
+        isAmoled = isAmoled,
+        anchorAlpha = if (isAmoled) 0.68f else 0.46f,
+        liftAlpha = if (isAmoled) 0.055f else 0.042f,
+        solidAlpha = 0.86f
+    )
+    val nonHazeFill = palette.solidSurfaceColor
+    val nonHazeBottomFill = lerp(nonHazeFill, if (isAmoled) Color.Black else Color(0xFF05070C), 0.34f)
+        .copy(alpha = (nonHazeFill.alpha + 0.06f).coerceAtMost(0.96f))
+    val usesHaze = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
+
+    if (usesHaze) {
+        Modifier.hazeEffect(state = hazeState!!) {
+            blurRadius = 28.dp
+            inputScale = HazeInputScale.Fixed(0.35f)
+            tints = listOf(HazeTint(palette.anchorTint), HazeTint(palette.liftTint))
+            noiseFactor = GlassDefaults.NoiseFactor
+            fallbackTint = HazeTint(nonHazeFill)
+        }
+    } else {
+        Modifier.drawWithCache {
+            val opticalFillBrush = Brush.verticalGradient(
+                colors = listOf(nonHazeFill, nonHazeBottomFill),
+                startY = 0f,
+                endY = size.height.coerceAtLeast(1f)
+            )
+            onDrawBehind {
+                drawRect(brush = opticalFillBrush)
+            }
+        }
+    }
+}
+
+/**
+ * Draws the TV rail's specular top light, inner bevel, catchlight streak, and hairline rim
+ * directly in the draw phase for the animated capsule width without re-measuring child rows.
+ */
+private fun Modifier.tvRailGlassRim(
+    collapsedWidthPx: Float,
+    cornerRadiusDp: Dp,
+    isAmoled: Boolean,
+    moodColor: Color,
+    isRtl: Boolean,
+    expandProgressProvider: () -> Float
+): Modifier = drawWithCache {
+    val palette = GlassDefaults.resolveHeroMoodSurfacePalette(
+        moodColor = moodColor,
+        isAmoled = isAmoled,
+        anchorAlpha = if (isAmoled) 0.68f else 0.46f,
+        liftAlpha = if (isAmoled) 0.055f else 0.042f,
+        solidAlpha = 0.86f
+    )
+    val topLightBrush = Brush.verticalGradient(
+        colors = listOf(
+            palette.sheenColor.copy(alpha = 0.11f),
+            palette.sheenColor.copy(alpha = 0.11f * 0.28f),
+            Color.Transparent
+        ),
+        startY = 0f,
+        endY = size.height * 0.45f
+    )
+    val innerBevelBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.22f),
+            Color.White.copy(alpha = 0.04f)
+        ),
+        startY = 0f,
+        endY = size.height
+    )
+    val hairPx = HairlineWidth.toPx()
+    val halfHair = hairPx * 0.5f
+    val cornerPx = cornerRadiusDp.toPx()
+    val minCatchlightInset = 24.dp.toPx()
+
+    onDrawBehind {
+        if (size.width <= 1f || size.height <= 1f) return@onDrawBehind
+        val progress = expandProgressProvider().coerceIn(0f, 1f)
+        val w = (collapsedWidthPx + (size.width - collapsedWidthPx) * progress).coerceIn(1f, size.width)
+        val left = if (isRtl) size.width - w else 0f
+        val r = cornerPx.coerceAtMost(minOf(w, size.height) * 0.5f)
+        val outerCr = CornerRadius(r, r)
+
+        drawRoundRect(
+            brush = topLightBrush,
+            topLeft = Offset(left, 0f),
+            size = Size(w, size.height),
+            cornerRadius = outerCr
+        )
+
+        val insetW = (w - hairPx).coerceAtLeast(1f)
+        val insetH = (size.height - hairPx).coerceAtLeast(1f)
+        val innerR = (r - halfHair).coerceAtLeast(0f)
+        val innerCr = CornerRadius(innerR, innerR)
+        val insetTl = Offset(left + halfHair, halfHair)
+        val insetSz = Size(insetW, insetH)
+
+        drawRoundRect(
+            brush = innerBevelBrush,
+            topLeft = insetTl,
+            size = insetSz,
+            cornerRadius = innerCr,
+            style = Stroke(width = hairPx)
+        )
+
+        val catchlightInset = (size.height * 0.42f)
+            .coerceAtLeast(minCatchlightInset)
+            .coerceAtMost(w * 0.30f)
+        if (w > catchlightInset * 2f) {
+            val cs = left + catchlightInset
+            val ce = left + w - catchlightInset
+            val cy = 1.dp.toPx()
+            drawLine(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.White.copy(alpha = 0.45f),
+                        Color.Transparent
+                    ),
+                    startX = cs,
+                    endX = ce
+                ),
+                start = Offset(cs, cy),
+                end = Offset(ce, cy),
+                strokeWidth = hairPx,
+                cap = StrokeCap.Round
+            )
+        }
+
+        drawRoundRect(
+            brush = palette.borderBrush,
+            topLeft = insetTl,
+            size = insetSz,
+            cornerRadius = innerCr,
+            style = Stroke(width = hairPx)
+        )
+    }
 }
 
 /**
@@ -798,7 +956,7 @@ fun AdaptiveNavigationRail(
     val heroMoodTarget = LocalHeroMoodState.current.targetColor
     val animatedMoodColor by animateColorAsState(
         targetValue = heroMoodTarget,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 600, easing = LinearOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 280, easing = Motion.EmphasizedDecelerateEasing),
         label = "tvRailHeroMoodTint"
     )
     val railExpandScrimBrush = remember {
@@ -828,41 +986,78 @@ fun AdaptiveNavigationRail(
     }
 
     val tabFocusRequesters = remember { List(tabs.size) { FocusRequester() } }
-
-    val railWidth by animateDpAsState(
-        targetValue = if (isRailFocused) Dimens.tvRailExpandedWidth else Dimens.tvRailCollapsedWidth,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.86f, stiffness = 380f),
-        label = "tvRailWidth"
-    )
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     val expandProgress by animateFloatAsState(
         targetValue = if (isRailFocused) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.88f, stiffness = 380f),
+        animationSpec = if (reduceMotion) {
+            snap()
+        } else if (isRailFocused) {
+            spring(dampingRatio = 0.90f, stiffness = 380f)
+        } else {
+            tween(durationMillis = Motion.DurationHudExit, easing = HudExitEasing)
+        },
         label = "tvRailExpandProgress"
     )
 
-    val railSlideX by animateDpAsState(
-        targetValue = if (isVisible) 0.dp else -(Dimens.tvRailExpandedWidth + Dimens.tvRailOuterMarginStart + 24.dp),
+    val useExpandedHaze by remember {
+        derivedStateOf { expandProgress > 0.01f }
+    }
+
+    val hiddenSlideXPx = with(density) {
+        -(Dimens.tvRailExpandedWidth + Dimens.tvRailOuterMarginStart + 24.dp).toPx()
+    }
+    val railSlideX by animateFloatAsState(
+        targetValue = if (isVisible) 0f else hiddenSlideXPx,
         animationSpec = if (reduceMotion) {
             snap()
         } else if (isVisible) {
-            spring(dampingRatio = 0.82f, stiffness = 380f)
+            spring(dampingRatio = 0.90f, stiffness = 380f)
         } else {
-            spring(dampingRatio = 0.88f, stiffness = 420f)
+            tween(durationMillis = Motion.DurationHudExit, easing = HudExitEasing)
         },
         label = "tvRailVisibilityOffset"
     )
 
     val indicatorIndex by animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 420f),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.88f, stiffness = 420f),
         label = "tvRailLensIndicator"
     )
 
-    val railShape = RoundedCornerShape(28.dp)
+    val capsuleCornerDp = 28.dp
+    val capsuleCornerPx = with(density) { capsuleCornerDp.toPx() }
+    val collapsedWidthPx = with(density) { Dimens.tvRailCollapsedWidth.toPx() }
+    val collapsedTabWidthPx = with(density) { (Dimens.tvRailCollapsedWidth - 20.dp).toPx() }
     val tabShape = RoundedCornerShape(18.dp)
     val tabHeight = 56.dp
     val tabSpacing = 10.dp
+
+    val capsuleAnimatedShape = remember(collapsedWidthPx, capsuleCornerPx) {
+        object : Shape {
+            override fun createOutline(
+                size: Size,
+                layoutDirection: LayoutDirection,
+                density: Density
+            ): Outline {
+                val progress = expandProgress.coerceIn(0f, 1f)
+                val w = (collapsedWidthPx + (size.width - collapsedWidthPx) * progress)
+                    .coerceIn(1f, size.width.coerceAtLeast(1f))
+                val r = capsuleCornerPx.coerceAtMost(minOf(w, size.height) * 0.5f)
+                val left = if (layoutDirection == LayoutDirection.Rtl) size.width - w else 0f
+                return Outline.Rounded(
+                    RoundRect(
+                        left = left,
+                        top = 0f,
+                        right = left + w,
+                        bottom = size.height,
+                        radiusX = r,
+                        radiusY = r
+                    )
+                )
+            }
+        }
+    }
 
     val isRestoringContentFocus = contentFocusMemory?.isPendingRestore(normalizedRoute) == true
     val allowTabFocus = isVisible && !suppressFocus && !isRestoringContentFocus
@@ -878,239 +1073,284 @@ fun AdaptiveNavigationRail(
                         }
                     }
                 }
-            .graphicsLayer {
-                translationX = railSlideX.toPx()
-                alpha = if (isVisible) 1f else 0f
-            },
-        contentAlignment = Alignment.CenterStart
-    ) {
-        // Non-interactive ambient left vignette scrim when the rail spring-expands
-        if (expandProgress > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .width(420.dp)
-                    .graphicsLayer { alpha = expandProgress }
-                    .background(railExpandScrimBrush)
-            )
-        }
-
-        // Bounded floating glass capsule centered vertically with TV safe-zone outer margins
-        Box(
-            modifier = Modifier
-                .padding(
-                    start = Dimens.tvRailOuterMarginStart,
-                    top = Dimens.tvRailOuterMarginVertical,
-                    bottom = Dimens.tvRailOuterMarginVertical
-                )
-                .width(railWidth)
-                .wrapContentHeight()
+                .graphicsLayer {
+                    translationX = railSlideX
+                    alpha = if (hiddenSlideXPx < 0f) {
+                        (1f - (railSlideX / hiddenSlideXPx)).coerceIn(0f, 1f)
+                    } else if (isVisible) {
+                        1f
+                    } else {
+                        0f
+                    }
+                },
+            contentAlignment = Alignment.CenterStart
         ) {
-            // Clipped frosted-glass backdrop layer (no filled RenderNode shadow to preserve Haze optical refraction)
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .frostedGlassSurface(
-                        shape = railShape,
-                        hazeState = if (expandProgress > 0.05f) hazeState else null,
-                        isAmoled = isAmoled,
-                        useTvRailTint = true,
-                        moodColor = animatedMoodColor
-                    )
-            )
-
-            // Foreground 2-section dock content (Top Branding Zone + Center 4-Tab Zone)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 14.dp),
-                horizontalAlignment = Alignment.Start
-            ) {
-                // 1. Top Brand Zone (Non-Focusable) — subtly morphs from metallic "E" logo into "EUTHOPIAR [TV]" typography
-                AdaptiveNavRailBrandZone(expandProgress = expandProgress)
-
-                Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    thickness = 0.5.dp,
-                    color = Color.White.copy(alpha = 0.12f)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // 2. Center 4-Tab Zone (Strictly Home, Search, Library, Profile)
-                val isSelectedTabFocused = focusedStates.getOrElse(selectedIndex) { false }
-                val railGroupFocusRequester = LocalTvRailFocusRequester.current
+            // Non-interactive ambient left vignette scrim when the rail spring-expands
+            if (useExpandedHaze) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (railGroupFocusRequester != null) {
-                                Modifier.focusRequester(railGroupFocusRequester)
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .focusProperties {
-                            enter = { tabFocusRequesters[selectedIndex.coerceIn(0, tabs.lastIndex)] }
+                        .fillMaxHeight()
+                        .width(420.dp)
+                        .graphicsLayer { alpha = expandProgress }
+                        .background(railExpandScrimBrush)
+                )
+            }
+
+            // Fixed-width slot with GPU-composited capsule clip/reveal (0 child row re-measures per frame)
+            Box(
+                modifier = Modifier
+                    .padding(
+                        start = Dimens.tvRailOuterMarginStart,
+                        top = Dimens.tvRailOuterMarginVertical,
+                        bottom = Dimens.tvRailOuterMarginVertical
+                    )
+                    .width(Dimens.tvRailExpandedWidth)
+                    .wrapContentHeight()
+            ) {
+                // Clipped frosted-glass backdrop layer (Haze gated on expandProgress > 0.01f & !lowEndDevice)
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            clip = true
+                            shape = capsuleAnimatedShape
                         }
-                        .focusGroup()
+                        .tvRailGlassBackdrop(
+                            hazeState = if (useExpandedHaze) hazeState else null,
+                            isAmoled = isAmoled,
+                            moodColor = animatedMoodColor
+                        )
+                )
+
+                // Foreground 2-section dock content (Top Branding Zone + Center 4-Tab Zone)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            clip = true
+                            shape = capsuleAnimatedShape
+                        }
+                        .padding(horizontal = 10.dp, vertical = 14.dp),
+                    horizontalAlignment = Alignment.Start
                 ) {
-                    // Sliding liquid-glass lens rendered behind the 4 focusable tabs
+                    // 1. Top Brand Zone (Non-Focusable) — subtly morphs from metallic "E" logo into "EUTHOPIAR [TV]" typography
+                    AdaptiveNavRailBrandZone(expandProgressProvider = { expandProgress })
+
+                    Spacer(modifier = Modifier.height(12.dp))
                     Box(
                         modifier = Modifier
-                            .matchParentSize()
+                            .fillMaxWidth()
+                            .height(HairlineWidth)
                             .drawBehind {
-                                if (size.width <= 0f) return@drawBehind
-                                val tabHeightPx = tabHeight.toPx()
-                                val spacingPx = tabSpacing.toPx()
-                                val stepPx = tabHeightPx + spacingPx
-                                val cellTop = indicatorIndex * stepPx
-                                val cellBottom = cellTop + tabHeightPx
-                                drawVerticalGlassLens(
-                                    cellLeft = 0f,
-                                    cellTop = cellTop,
-                                    cellRight = size.width,
-                                    cellBottom = cellBottom,
-                                    cornerRadiusDp = 18.dp,
-                                    isSelectedFocused = isSelectedTabFocused,
-                                    moodColor = animatedMoodColor
-                                )
+                                val progress = expandProgress.coerceIn(0f, 1f)
+                                val w = (collapsedTabWidthPx + (size.width - collapsedTabWidthPx) * progress)
+                                    .coerceIn(0f, size.width)
+                                val left = if (rtl) size.width - w else 0f
+                                val inset = 8.dp.toPx()
+                                if (w > inset * 2f) {
+                                    drawLine(
+                                        color = Color.White.copy(alpha = 0.12f),
+                                        start = Offset(left + inset, size.height * 0.5f),
+                                        end = Offset(left + w - inset, size.height * 0.5f),
+                                        strokeWidth = HairlineWidth.toPx()
+                                    )
+                                }
                             }
                     )
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(tabSpacing)
-                    ) {
-                        tabs.forEachIndexed { index, tab ->
-                            AdaptiveNavRailTabItem(
-                                tab = tab,
-                                isSelected = index == selectedIndex,
-                                isTabFocused = focusedStates.getOrElse(index) { false },
-                                expandProgress = expandProgress,
-                                tabHeight = tabHeight,
-                                tabShape = tabShape,
-                                reduceMotion = reduceMotion,
-                                profileName = activeProfile.name,
-                                profileAvatarId = activeProfile.avatarId,
-                                focusRequester = tabFocusRequesters[index],
-                                upFocusRequester = tabFocusRequesters.getOrNull(index - 1),
-                                downFocusRequester = tabFocusRequesters.getOrNull(index + 1),
-                                allowFocus = allowTabFocus,
-                                contentFocusRequester = contentFocusRequester,
-                                contentFocusMemory = contentFocusMemory,
-                                onFocusChange = { focused ->
-                                    if (index < focusedStates.size) {
-                                        focusedStates[index] = focused
-                                    }
-                                },
-                                onTabSelected = onTabSelected,
-                                onTabReselected = onTabReselected
+                    // 2. Center 4-Tab Zone (Strictly Home, Search, Library, Profile)
+                    val isSelectedTabFocused = focusedStates.getOrElse(selectedIndex) { false }
+                    val railGroupFocusRequester = LocalTvRailFocusRequester.current
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (railGroupFocusRequester != null) {
+                                    Modifier.focusRequester(railGroupFocusRequester)
+                                } else {
+                                    Modifier
+                                }
                             )
+                            .focusProperties {
+                                enter = { tabFocusRequesters[selectedIndex.coerceIn(0, tabs.lastIndex)] }
+                            }
+                            .focusGroup()
+                    ) {
+                        // Sliding liquid-glass lens rendered behind the 4 focusable tabs
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .drawBehind {
+                                    if (size.width <= 0f) return@drawBehind
+                                    val tabHeightPx = tabHeight.toPx()
+                                    val spacingPx = tabSpacing.toPx()
+                                    val stepPx = tabHeightPx + spacingPx
+                                    val cellTop = indicatorIndex * stepPx
+                                    val cellBottom = cellTop + tabHeightPx
+                                    val progress = expandProgress.coerceIn(0f, 1f)
+                                    val lensW = (collapsedTabWidthPx + (size.width - collapsedTabWidthPx) * progress)
+                                        .coerceIn(0f, size.width)
+                                    val lensLeft = if (rtl) size.width - lensW else 0f
+                                    drawVerticalGlassLens(
+                                        cellLeft = lensLeft,
+                                        cellTop = cellTop,
+                                        cellRight = lensLeft + lensW,
+                                        cellBottom = cellBottom,
+                                        cornerRadiusDp = 18.dp,
+                                        isSelectedFocused = isSelectedTabFocused,
+                                        moodColor = animatedMoodColor
+                                    )
+                                }
+                        )
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(tabSpacing)
+                        ) {
+                            tabs.forEachIndexed { index, tab ->
+                                AdaptiveNavRailTabItem(
+                                    tab = tab,
+                                    isSelected = index == selectedIndex,
+                                    isTabFocused = focusedStates.getOrElse(index) { false },
+                                    isRailFocused = isRailFocused,
+                                    collapsedTabWidthPx = collapsedTabWidthPx,
+                                    isRtl = rtl,
+                                    expandProgressProvider = { expandProgress },
+                                    tabHeight = tabHeight,
+                                    tabShape = tabShape,
+                                    reduceMotion = reduceMotion,
+                                    profileName = activeProfile.name,
+                                    profileAvatarId = activeProfile.avatarId,
+                                    focusRequester = tabFocusRequesters[index],
+                                    upFocusRequester = tabFocusRequesters.getOrNull(index - 1),
+                                    downFocusRequester = tabFocusRequesters.getOrNull(index + 1),
+                                    allowFocus = allowTabFocus,
+                                    contentFocusRequester = contentFocusRequester,
+                                    contentFocusMemory = contentFocusMemory,
+                                    onFocusChange = { focused ->
+                                        if (index < focusedStates.size) {
+                                            focusedStates[index] = focused
+                                        }
+                                    },
+                                    onTabSelected = onTabSelected,
+                                    onTabReselected = onTabReselected
+                                )
+                            }
                         }
                     }
                 }
+
+                // Draw hairline specular rim & top catchlight along animated capsule bounds
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .tvRailGlassRim(
+                            collapsedWidthPx = collapsedWidthPx,
+                            cornerRadiusDp = capsuleCornerDp,
+                            isAmoled = isAmoled,
+                            moodColor = animatedMoodColor,
+                            isRtl = rtl,
+                            expandProgressProvider = { expandProgress }
+                        )
+                )
             }
-        }
         }
     }
 }
 
 @Composable
-private fun AdaptiveNavRailBrandZone(expandProgress: Float) {
-    val logoAlpha = (1f - expandProgress * 2.15f).coerceIn(0f, 1f)
-    val textAlpha = ((expandProgress - 0.20f) / 0.68f).coerceIn(0f, 1f)
-
+private fun AdaptiveNavRailBrandZone(expandProgressProvider: () -> Float) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(44.dp),
         contentAlignment = Alignment.CenterStart
     ) {
-        if (logoAlpha > 0.01f) {
+        Box(
+            modifier = Modifier
+                .width(60.dp)
+                .height(44.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Box(
                 modifier = Modifier
-                    .width(60.dp)
-                    .height(44.dp),
+                    .size(42.dp)
+                    .graphicsLayer {
+                        val ep = expandProgressProvider()
+                        val logoAlpha = (1f - ep * 2.15f).coerceIn(0f, 1f)
+                        alpha = logoAlpha
+                        val s = 1f - 0.14f * ep
+                        scaleX = s
+                        scaleY = s
+                        translationX = ep * 8.dp.toPx()
+                    }
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.07f))
+                    .border(
+                        width = HairlineWidth,
+                        color = Color.White.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(14.dp)
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .graphicsLayer {
-                            alpha = logoAlpha
-                            val s = 1f - 0.14f * expandProgress
-                            scaleX = s
-                            scaleY = s
-                            translationX = expandProgress * 8.dp.toPx()
-                        }
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.07f * logoAlpha))
-                        .border(
-                            width = 0.5.dp,
-                            color = Color.White.copy(alpha = 0.18f * logoAlpha),
-                            shape = RoundedCornerShape(14.dp)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.euthopiar_logo_e),
-                        contentDescription = "Euthopiar",
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
+                Image(
+                    painter = painterResource(id = R.drawable.euthopiar_logo_e),
+                    contentDescription = "Euthopiar",
+                    modifier = Modifier.size(28.dp)
+                )
             }
         }
 
-        if (textAlpha > 0.01f) {
-            Row(
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .graphicsLayer {
+                    val ep = expandProgressProvider()
+                    val textAlpha = ((ep - 0.20f) / 0.68f).coerceIn(0f, 1f)
+                    alpha = textAlpha
+                    val s = 0.92f + 0.08f * textAlpha
+                    scaleX = s
+                    scaleY = s
+                    translationX = (1f - textAlpha) * -8.dp.toPx()
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "EUTHOPIAR",
+                fontFamily = AppFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                letterSpacing = 0.14.em,
+                color = Color.White,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip
+            )
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
-                    .graphicsLayer {
-                        alpha = textAlpha
-                        val s = 0.92f + 0.08f * textAlpha
-                        scaleX = s
-                        scaleY = s
-                        translationX = (1f - textAlpha) * -8.dp.toPx()
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .border(
+                        width = HairlineWidth,
+                        color = Color.White.copy(alpha = 0.34f),
+                        shape = RoundedCornerShape(6.dp)
+                    )
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "EUTHOPIAR",
+                    text = "TV",
                     fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    letterSpacing = 0.16.em,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 12.sp,
+                    letterSpacing = 0.10.em,
                     color = Color.White,
                     maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip
+                    softWrap = false
                 )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .border(
-                            width = 0.5.dp,
-                            color = Color.White.copy(alpha = 0.34f),
-                            shape = RoundedCornerShape(6.dp)
-                        )
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "TV",
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 11.5.sp,
-                        letterSpacing = 0.10.em,
-                        color = Color.White,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
             }
         }
     }
@@ -1122,7 +1362,10 @@ private fun AdaptiveNavRailTabItem(
     tab: NavTab,
     isSelected: Boolean,
     isTabFocused: Boolean,
-    expandProgress: Float,
+    isRailFocused: Boolean,
+    collapsedTabWidthPx: Float,
+    isRtl: Boolean,
+    expandProgressProvider: () -> Float,
     tabHeight: Dp,
     tabShape: Shape,
     reduceMotion: Boolean,
@@ -1140,6 +1383,7 @@ private fun AdaptiveNavRailTabItem(
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val coroutineScope = rememberCoroutineScope()
 
     val contentTint by animateColorAsState(
         targetValue = when {
@@ -1153,7 +1397,7 @@ private fun AdaptiveNavRailTabItem(
 
     val focusHighlight by animateFloatAsState(
         targetValue = if (!isSelected && isTabFocused) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 140),
+        animationSpec = if (reduceMotion) snap() else if (isTabFocused) tween(durationMillis = 140) else tween(durationMillis = Motion.DurationHudExit, easing = HudExitEasing),
         label = "tvRailFocusBg_${tab.name}"
     )
 
@@ -1189,7 +1433,7 @@ private fun AdaptiveNavRailTabItem(
         }
     }
 
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(tabHeight)
@@ -1197,47 +1441,40 @@ private fun AdaptiveNavRailTabItem(
             .semantics {
                 this.selected = isSelected
             }
-            .drawBehind {
-                if (focusHighlight > 0.01f) {
-                    val cornerPx = 18.dp.toPx()
-                    val cr = CornerRadius(cornerPx, cornerPx)
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.22f * focusHighlight),
-                                Color.White.copy(alpha = 0.10f * focusHighlight)
-                            )
-                        ),
-                        cornerRadius = cr
-                    )
-                    drawRoundRect(
-                        color = Color.White.copy(alpha = 0.34f * focusHighlight),
-                        cornerRadius = cr,
-                        style = Stroke(width = 0.75.dp.toPx())
-                    )
-                    val streakInset = 14.dp.toPx().coerceAtMost(size.width * 0.25f)
-                    if (size.width > streakInset * 2f) {
-                        drawLine(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = 0.55f * focusHighlight),
-                                    Color.Transparent
-                                ),
-                                startX = streakInset,
-                                endX = size.width - streakInset
-                            ),
-                            start = Offset(streakInset, 1.dp.toPx()),
-                            end = Offset(size.width - streakInset, 1.dp.toPx()),
-                            strokeWidth = 0.75.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                    }
-                }
-            }
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
-                    contentFocusMemory?.restoreFocusForRoute() == true
+                    val mem = contentFocusMemory
+                    if (mem != null) {
+                        val route = mem.activeRoute
+                        if (mem.tryRestoreExactForRoute(route)) {
+                            return@onPreviewKeyEvent true
+                        }
+                        if (mem.hasSavedFocusTarget(route)) {
+                            mem.markPendingRestore(route)
+                            coroutineScope.launch {
+                                val hasScreenScrollRestore = route == NavTab.HOME.route ||
+                                    route == NavTab.SEARCH.route ||
+                                    route == NavTab.LIBRARY.route
+                                if (hasScreenScrollRestore) {
+                                    var remainingFrames = 16
+                                    while (mem.isPendingRestore(route) && remainingFrames > 0) {
+                                        withFrameNanos { }
+                                        remainingFrames--
+                                    }
+                                }
+                                if (mem.isPendingRestore(route)) {
+                                    if (!mem.restoreFocusAfterFrame(route)) {
+                                        runCatching { contentFocusRequester?.requestFocus() }
+                                    }
+                                }
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        if (mem.restoreFallbackForRoute(route)) {
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                    false
                 } else {
                     false
                 }
@@ -1266,44 +1503,96 @@ private fun AdaptiveNavRailTabItem(
                 focusedElevation = 0.dp,
                 onFocusChange = onFocusChange,
                 onClick = onTabActivate
-            )
-            .padding(start = 14.dp, end = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+            ),
+        contentAlignment = Alignment.CenterStart
     ) {
-        // Fixed 32dp leading slot keeps icons/avatar locked horizontally during spring expansion
-        Box(
-            modifier = Modifier.size(32.dp),
-            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(tabHeight)
+                .drawBehind {
+                    if (focusHighlight > 0.01f) {
+                        val progress = expandProgressProvider().coerceIn(0f, 1f)
+                        val w = (collapsedTabWidthPx + (size.width - collapsedTabWidthPx) * progress)
+                            .coerceIn(0f, size.width)
+                        val left = if (isRtl) size.width - w else 0f
+                        val cornerPx = 18.dp.toPx()
+                        val cr = CornerRadius(cornerPx, cornerPx)
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.22f * focusHighlight),
+                                    Color.White.copy(alpha = 0.10f * focusHighlight)
+                                )
+                            ),
+                            topLeft = Offset(left, 0f),
+                            size = Size(w, size.height),
+                            cornerRadius = cr
+                        )
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.34f * focusHighlight),
+                            topLeft = Offset(left, 0f),
+                            size = Size(w, size.height),
+                            cornerRadius = cr,
+                            style = Stroke(width = HairlineWidth.toPx())
+                        )
+                        val streakInset = 14.dp.toPx().coerceAtMost(w * 0.25f)
+                        if (w > streakInset * 2f) {
+                            drawLine(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = 0.55f * focusHighlight),
+                                        Color.Transparent
+                                    ),
+                                    startX = left + streakInset,
+                                    endX = left + w - streakInset
+                                ),
+                                start = Offset(left + streakInset, 1.dp.toPx()),
+                                end = Offset(left + w - streakInset, 1.dp.toPx()),
+                                strokeWidth = HairlineWidth.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+                }
+                .padding(start = 14.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (tab == NavTab.PROFILE) {
-                ProfileAvatarImage(
-                    avatarId = profileAvatarId,
-                    size = 28.dp,
-                    borderColor = if (isSelected) {
-                        Color(0xFF0B0B0F).copy(alpha = 0.28f)
-                    } else {
-                        Color.White.copy(alpha = 0.32f)
-                    },
-                    borderWidth = 1.dp,
-                    contentDescription = "Profile: $profileName"
-                )
-            } else {
-                Icon(
-                    imageVector = tab.iconSet.forState(isSelected),
-                    contentDescription = tab.title,
-                    tint = contentTint,
-                    modifier = Modifier.size(24.dp)
-                )
+            // Fixed 32dp leading slot keeps icons/avatar locked horizontally during capsule reveal
+            Box(
+                modifier = Modifier.size(32.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (tab == NavTab.PROFILE) {
+                    ProfileAvatarImage(
+                        avatarId = profileAvatarId,
+                        size = 28.dp,
+                        borderColor = if (isSelected) {
+                            Color(0xFF0B0B0F).copy(alpha = 0.28f)
+                        } else {
+                            Color.White.copy(alpha = 0.32f)
+                        },
+                        borderWidth = 1.dp,
+                        contentDescription = "Profile: $profileName"
+                    )
+                } else {
+                    Icon(
+                        imageVector = tab.iconSet.forState(isSelected),
+                        contentDescription = tab.title,
+                        tint = contentTint,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
-        }
 
-        if (expandProgress > 0.12f) {
-            val labelAlpha = ((expandProgress - 0.15f) / 0.72f).coerceIn(0f, 1f)
             Spacer(modifier = Modifier.width(12.dp))
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .graphicsLayer {
+                        val ep = expandProgressProvider()
+                        val labelAlpha = ((ep - 0.15f) / 0.72f).coerceIn(0f, 1f)
                         alpha = labelAlpha
                         translationX = (1f - labelAlpha) * -6.dp.toPx()
                     },
@@ -1312,7 +1601,7 @@ private fun AdaptiveNavRailTabItem(
                 Text(
                     text = tab.title,
                     fontFamily = AppFontFamily,
-                    fontSize = 15.sp,
+                    fontSize = 16.sp,
                     fontWeight = if (isSelected || isTabFocused) FontWeight.SemiBold else FontWeight.Medium,
                     color = contentTint,
                     maxLines = 1,
@@ -1323,7 +1612,7 @@ private fun AdaptiveNavRailTabItem(
                     Text(
                         text = profileName,
                         fontFamily = AppFontFamily,
-                        fontSize = 12.5.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Normal,
                         color = if (isSelected) contentTint.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.72f),
                         maxLines = 1,

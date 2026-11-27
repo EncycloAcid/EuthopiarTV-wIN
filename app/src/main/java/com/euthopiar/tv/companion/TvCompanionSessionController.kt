@@ -40,10 +40,12 @@ sealed interface TvCompanionSessionState {
 class TvCompanionSessionController(
     private val context: Context,
     private val onSearchQueryPushed: ((query: String, submit: Boolean) -> Unit)? = null,
-    private val onChangesApplied: (() -> Unit)? = null
+    private val onChangesApplied: (() -> Unit)? = null,
+    private val onAvatarApplied: ((avatarId: String) -> Unit)? = null
 ) {
     companion object {
         private const val IDLE_TIMEOUT_MS = 10L * 60L * 1000L
+        private val safeCustomFileNameRegex = Regex("""^[a-zA-Z0-9_.-]+\.(png|jpg|jpeg)$""")
     }
 
     private val json = Json {
@@ -59,6 +61,7 @@ class TvCompanionSessionController(
     private var server: TvCompanionHttpServer? = null
     private var idleWatchdogJob: Job? = null
     private var activeSection: PortalSection = PortalSection.PLUGINS
+    private var activeTargetProfileId: String? = null
     private var activeIpAddress: String? = null
     private var currentToken: String = ""
 
@@ -68,9 +71,10 @@ class TvCompanionSessionController(
     @Volatile
     private var latestCommitRecord: PendingTvCommit? = null
 
-    fun start(section: PortalSection) {
+    fun start(section: PortalSection, targetProfileId: String? = null) {
         stop()
         activeSection = section
+        activeTargetProfileId = targetProfileId
         _state.value = TvCompanionSessionState.Starting
 
         val lanResult = LanNetworkResolver.resolveLocalLanAddress()
@@ -139,6 +143,7 @@ class TvCompanionSessionController(
         latestCommitRecord = null
         currentToken = ""
         activeIpAddress = null
+        activeTargetProfileId = null
         _state.value = TvCompanionSessionState.Idle
     }
 
@@ -153,7 +158,11 @@ class TvCompanionSessionController(
                 latestCommitRecord = applying
                 updateActiveState { it.copy(pendingCommit = applying) }
 
-                val result = TvCompanionCommitEngine.applyApprovedCommit(context, applying)
+                val result = TvCompanionCommitEngine.applyApprovedCommit(
+                    context = context,
+                    commit = applying,
+                    onAvatarResolved = { avatarId -> onAvatarApplied?.invoke(avatarId) }
+                )
                 if (result.isSuccess) {
                     val msg = result.getOrDefault("Changes applied to TV")
                     val applied = applying.copy(
@@ -224,7 +233,8 @@ class TvCompanionSessionController(
                 val snapshot = TvCompanionCommitEngine.buildSnapshot(
                     context = context,
                     initialSection = activeSection,
-                    pendingCommit = latestCommitRecord
+                    pendingCommit = latestCommitRecord,
+                    targetProfileId = activeTargetProfileId
                 )
                 HttpResponse.json(200, json.encodeToString(snapshot))
             }
@@ -244,6 +254,20 @@ class TvCompanionSessionController(
             req.method == "GET" && req.path == "/api/simkl/auth-url" -> {
                 val authUrl = TvCompanionCommitEngine.generateSimklAuthUrl(context)
                 HttpResponse.json(200, json.encodeToString(SimklAuthUrlResponse(authUrl)))
+            }
+
+            req.method == "GET" && (req.path == "/api/trakt-auth" || req.path == "/api/trakt/auth-url") -> {
+                val authUrl = TvCompanionCommitEngine.generateTraktAuthUrl(context)
+                HttpResponse.json(200, json.encodeToString(TraktAuthUrlResponse(authUrl)))
+            }
+
+            req.method == "GET" && req.path == "/api/google/auth-url" -> {
+                val (authUrl, configured) = TvCompanionCommitEngine.generateGoogleAuthUrl()
+                HttpResponse.json(200, json.encodeToString(GoogleAuthUrlResponse(authUrl, configured)))
+            }
+
+            req.method == "GET" && req.path == "/api/avatar/image" -> {
+                serveAvatarImage(req.queryParams["id"])
             }
 
             req.method == "GET" && req.path == "/api/backup/export" -> {
@@ -401,5 +425,38 @@ class TvCompanionSessionController(
         val bytes = ByteArray(16)
         SecureRandom().nextBytes(bytes)
         return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun serveAvatarImage(rawId: String?): HttpResponse {
+        val id = rawId?.trim().orEmpty()
+        if (id.isEmpty()) return HttpResponse.json(400, """{"error":"Missing avatar id"}""")
+
+        if (Regex("""^avatar_[1-8]$""").matches(id)) {
+            val bytes = runCatching {
+                context.assets.open("profiles/$id.png").use { it.readBytes() }
+            }.getOrNull() ?: return HttpResponse.json(404, """{"error":"Avatar preset not found"}""")
+            return HttpResponse.bytes(200, "image/png", bytes)
+        }
+
+        if (id.startsWith("custom:")) {
+            val fileName = id.removePrefix("custom:")
+            if (fileName.contains("..") || fileName.contains("/") || fileName.contains("\\") ||
+                !safeCustomFileNameRegex.matches(fileName)
+            ) {
+                return HttpResponse.json(400, """{"error":"Invalid avatar identifier"}""")
+            }
+            val file = com.euthopiar.data.profile.CustomAvatarRepository.getAvatarFile(context, fileName)
+            if (!file.exists()) return HttpResponse.json(404, """{"error":"Custom avatar not found"}""")
+            val bytes = runCatching { file.readBytes() }.getOrNull()
+                ?: return HttpResponse.json(500, """{"error":"Unable to read avatar"}""")
+            val mime = if (fileName.endsWith(".jpg", true) || fileName.endsWith(".jpeg", true)) {
+                "image/jpeg"
+            } else {
+                "image/png"
+            }
+            return HttpResponse.bytes(200, mime, bytes)
+        }
+
+        return HttpResponse.json(404, """{"error":"Unknown avatar id"}""")
     }
 }

@@ -92,27 +92,27 @@ object CardDimensions {
      * Dynamic title font size below content cards across the 3 card sizes.
      */
     fun titleFontSize(mode: CardScaleMode): TextUnit = when (mode) {
-        CardScaleMode.COMPACT -> 13.sp
-        CardScaleMode.BALANCED -> 14.5.sp
-        CardScaleMode.FLAGSHIP -> 16.sp
+        CardScaleMode.COMPACT -> 16.sp
+        CardScaleMode.BALANCED -> 16.sp
+        CardScaleMode.FLAGSHIP -> 17.sp
     }
 
     /**
      * Dynamic title line height below content cards across the 3 card sizes.
      */
     fun titleLineHeight(mode: CardScaleMode): TextUnit = when (mode) {
-        CardScaleMode.COMPACT -> 17.sp
-        CardScaleMode.BALANCED -> 19.sp
-        CardScaleMode.FLAGSHIP -> 21.sp
+        CardScaleMode.COMPACT -> 21.sp
+        CardScaleMode.BALANCED -> 21.sp
+        CardScaleMode.FLAGSHIP -> 22.sp
     }
 
     /**
      * Dynamic font size for the "x.x/10" IMDb rating text beside the title.
      */
     fun ratingFontSize(mode: CardScaleMode): TextUnit = when (mode) {
-        CardScaleMode.COMPACT -> 12.sp
-        CardScaleMode.BALANCED -> 13.5.sp
-        CardScaleMode.FLAGSHIP -> 14.5.sp
+        CardScaleMode.COMPACT -> 14.sp
+        CardScaleMode.BALANCED -> 14.sp
+        CardScaleMode.FLAGSHIP -> 15.sp
     }
 
     /**
@@ -166,9 +166,9 @@ object CardDimensions {
      * Dynamic catalogue section header subtitle font size across the 3 card sizes.
      */
     fun sectionSubtitleFontSize(mode: CardScaleMode): TextUnit = when (mode) {
-        CardScaleMode.COMPACT -> 12.sp
-        CardScaleMode.BALANCED -> 12.5.sp
-        CardScaleMode.FLAGSHIP -> 13.sp
+        CardScaleMode.COMPACT -> 16.sp
+        CardScaleMode.BALANCED -> 16.sp
+        CardScaleMode.FLAGSHIP -> 16.sp
     }
 
     /**

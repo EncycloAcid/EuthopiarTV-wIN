@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -29,8 +27,8 @@ import com.euthopiar.data.sync.supabase.SyncStatus
 import com.euthopiar.tv.companion.PortalSection
 import com.euthopiar.tv.companion.TvCompanionCommitEngine
 import com.euthopiar.tv.companion.TvDialogPillButton
-import com.euthopiar.tv.companion.TvStandaloneQrDialog
 import com.euthopiar.ui.components.EuthopiarGlassDialog
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.settings.pages.IntegrationsSettingsViewModel
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
@@ -53,19 +51,20 @@ fun TvIntegrationsSettingsPane(
     var editingKeyProvider by remember { mutableStateOf<String?>(null) }
     var showSimklKeyboardInput by remember { mutableStateOf(false) }
     var showDisconnectSimkl by remember { mutableStateOf(false) }
-    var traktQrUrl by remember { mutableStateOf<String?>(null) }
     var showTraktKeyboardInput by remember { mutableStateOf(false) }
     var showDisconnectTrakt by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         TvSettingsPhoneBannerCard(
-            title = "Manage Debrid Keys & Simkl from Phone",
-            subtitle = "Scan QR to paste API keys or authorize Simkl comfortably from your phone browser",
+            title = "Manage Accounts & Debrid from Phone",
+            subtitle = "Scan QR to paste API keys or authorize Google, Trakt & Simkl comfortably from your phone",
             buttonText = "Open QR",
             onOpenQr = { onOpenQrPortal(PortalSection.DEBRID) }
         )
         TvSettingsSectionHeader("Google Cloud Sync")
-        TvGoogleCloudSyncSection()
+        TvGoogleCloudSyncSection(
+            onOpenGoogleQr = { onOpenQrPortal(PortalSection.GOOGLE) }
+        )
         TvDebridIntegrationsSection(
             debridEnabled = debridEnabled, activeProvider = activeProvider,
             rdKey = rdKey, adKey = adKey, tbKey = tbKey,
@@ -78,7 +77,7 @@ fun TvIntegrationsSettingsPane(
             onOpenSimklQr = { onOpenQrPortal(PortalSection.SIMKL) },
             onSimklKeyboardInput = { showSimklKeyboardInput = true },
             onDisconnectSimkl = { showDisconnectSimkl = true },
-            onOpenTraktQr = { traktQrUrl = prepareTraktPkceUrl(context, scope) },
+            onOpenTraktQr = { onOpenQrPortal(PortalSection.TRAKT) },
             onTraktKeyboardInput = { showTraktKeyboardInput = true },
             onDisconnectTrakt = { showDisconnectTrakt = true }
         )
@@ -90,12 +89,11 @@ fun TvIntegrationsSettingsPane(
             "Real-Debrid" -> rdKey; "AllDebrid" -> adKey; "TorBox" -> tbKey; else -> ""
         },
         showSimklKeyboardInput = showSimklKeyboardInput, showDisconnectSimkl = showDisconnectSimkl,
-        traktQrUrl = traktQrUrl, showTraktKeyboardInput = showTraktKeyboardInput,
+        showTraktKeyboardInput = showTraktKeyboardInput,
         showDisconnectTrakt = showDisconnectTrakt,
         onDismissKeyEditor = { editingKeyProvider = null },
         onDismissSimklInput = { showSimklKeyboardInput = false },
         onDismissDisconnectSimkl = { showDisconnectSimkl = false },
-        onDismissTraktQr = { traktQrUrl = null },
         onDismissTraktInput = { showTraktKeyboardInput = false },
         onDismissDisconnectTrakt = { showDisconnectTrakt = false },
         onVerifySimklToken = { raw ->
@@ -152,17 +150,6 @@ private fun TvSimklAndTraktColumns(
     )
 }
 
-private fun prepareTraktPkceUrl(context: Context, scope: kotlinx.coroutines.CoroutineScope): String {
-    val authUrl = TraktClient.getInstance().getAuthorizationUrl()
-    val verifier = TraktClient.getInstance().pendingCodeVerifier
-    if (!verifier.isNullOrBlank()) {
-        context.getSharedPreferences("trakt_auth_prefs", Context.MODE_PRIVATE)
-            .edit().putString("pending_code_verifier", verifier).commit()
-        scope.launch { PreferencesRepository.getInstance(context).setTraktCodeVerifier(verifier) }
-    }
-    return authUrl
-}
-
 @Composable
 private fun TvDebridIntegrationsSection(
     debridEnabled: Boolean,
@@ -214,7 +201,9 @@ private fun TvDebridIntegrationsSection(
 }
 
 @Composable
-private fun TvGoogleCloudSyncSection() {
+private fun TvGoogleCloudSyncSection(
+    onOpenGoogleQr: () -> Unit
+) {
     val context = LocalContext.current
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
@@ -238,7 +227,7 @@ private fun TvGoogleCloudSyncSection() {
             subtitle = "Sync watch history, bookmarks, playlists, addons, and preferences across devices",
             valueText = if (isSigningIn) "Signing in..." else "Connect",
             enabled = !isSigningIn,
-            showDivider = false,
+            showDivider = true,
             onClick = {
                 if (activity != null && !isSigningIn) {
                     isSigningIn = true
@@ -254,6 +243,14 @@ private fun TvGoogleCloudSyncSection() {
                     }
                 }
             }
+        )
+        TvSettingsActionRow(
+            title = "Sign in with Google (Phone QR)",
+            subtitle = "Pair via your phone browser when Google sign-in isn't available on this TV",
+            valueText = "QR Code",
+            enabled = !isSigningIn,
+            showDivider = false,
+            onClick = onOpenGoogleQr
         )
     } else {
         val statusLabel = when (syncStatus) {
@@ -283,7 +280,7 @@ private fun TvGoogleCloudSyncSection() {
             confirmText = "Sign Out",
             dismissText = "Cancel",
             isDestructive = true,
-            icon = Icons.Outlined.CloudOff,
+            icon = LucideIcons.WifiOff,
             onConfirm = {
                 showSignOutConfirm = false
                 scope.launch {
@@ -338,8 +335,8 @@ private fun TvSimklIntegrationsSection(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            TvDialogPillButton(text = "Manage via QR", isPrimary = false, onClick = onOpenQr, modifier = Modifier.weight(1f))
-            TvDialogPillButton(text = "Disconnect Simkl", isPrimary = false, onClick = onDisconnect, modifier = Modifier.weight(1f))
+            TvDialogPillButton(text = "Manage via QR", isPrimary = false, onClick = onOpenQr, modifier = Modifier.weight(1f).trackTvSettingsDetailFocus("simkl:manage_qr"))
+            TvDialogPillButton(text = "Disconnect Simkl", isPrimary = false, onClick = onDisconnect, modifier = Modifier.weight(1f).trackTvSettingsDetailFocus("simkl:disconnect"))
         }
     }
 }
@@ -363,13 +360,13 @@ private fun TvTraktIntegrationsSection(
     if (!isConnected) {
         TvSettingsActionRow(
             title = "Connect Trakt.tv via Phone (QR)",
-            subtitle = "Scan QR to authorize Trakt OAuth 2.0 PKCE on your phone, then paste the code below",
+            subtitle = "Scan QR to authorize Trakt OAuth 2.0 PKCE in the phone portal and commit directly to TV",
             valueText = "QR Code",
             onClick = onOpenQr
         )
         TvSettingsActionRow(
             title = "Enter Trakt authorization code",
-            subtitle = "Paste your Trakt redirect URL or OAuth code (supports Phone Companion keyboard)",
+            subtitle = "Fallback TV keyboard entry for Trakt redirect URL or OAuth code",
             showDivider = false,
             onClick = onKeyboardInput
         )
@@ -389,7 +386,8 @@ private fun TvTraktIntegrationsSection(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            TvDialogPillButton(text = "Disconnect Trakt", isPrimary = false, onClick = onDisconnect, modifier = Modifier.weight(1f))
+            TvDialogPillButton(text = "Manage via QR", isPrimary = false, onClick = onOpenQr, modifier = Modifier.weight(1f).trackTvSettingsDetailFocus("trakt:manage_qr"))
+            TvDialogPillButton(text = "Disconnect Trakt", isPrimary = false, onClick = onDisconnect, modifier = Modifier.weight(1f).trackTvSettingsDetailFocus("trakt:disconnect"))
         }
     }
 }
@@ -400,13 +398,11 @@ private fun TvIntegrationsDialogsHost(
     currentKey: String,
     showSimklKeyboardInput: Boolean,
     showDisconnectSimkl: Boolean,
-    traktQrUrl: String?,
     showTraktKeyboardInput: Boolean,
     showDisconnectTrakt: Boolean,
     onDismissKeyEditor: () -> Unit,
     onDismissSimklInput: () -> Unit,
     onDismissDisconnectSimkl: () -> Unit,
-    onDismissTraktQr: () -> Unit,
     onDismissTraktInput: () -> Unit,
     onDismissDisconnectTrakt: () -> Unit,
     onVerifySimklToken: (String) -> Unit,
@@ -453,15 +449,6 @@ private fun TvIntegrationsDialogsHost(
             isDestructive = true,
             onConfirm = { viewModel.disconnectSimkl(); onDismissDisconnectSimkl() },
             onDismiss = onDismissDisconnectSimkl
-        )
-    }
-
-    traktQrUrl?.let { authUrl ->
-        TvStandaloneQrDialog(
-            title = "Authorize Trakt.tv",
-            subtitle = "Scan this QR code on your phone to sign in on Trakt.tv, then select 'Enter Trakt authorization code' and paste the code.",
-            qrUrl = authUrl,
-            onDismiss = onDismissTraktQr
         )
     }
 
