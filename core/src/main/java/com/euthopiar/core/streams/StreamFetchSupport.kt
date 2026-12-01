@@ -169,7 +169,8 @@ fun PluginRuntimeResult.toStreamItem(
         codec = codec?.trim()?.takeIf { it.isNotBlank() },
         audioFormat = audioFormat?.trim()?.takeIf { it.isNotBlank() },
         sourceType = sourceType?.trim()?.takeIf { it.isNotBlank() },
-        tags = tags.orEmpty()
+        tags = tags.orEmpty(),
+        isOfficialProvider = scraper.isOfficialEuthopiar
     )
 }
 

@@ -108,29 +108,7 @@ internal object PlayerStreamHelpers {
         return 0
     }
 
-    private val RESOLUTION_BRAND_NOISE_REGEX =
-        Regex("""(?i)\b(?:4khdhub|ds4k|4k\s*remaster(?:ed)?|hdr10\+?|hdr|hdrip|hdts|hdtv|hdtc|hdcam)\b""")
-
-    fun parseResolutionHeight(label: String): Int {
-        val clean = label.lowercase(Locale.US)
-        when {
-            Regex("""\b2160p?\b""").containsMatchIn(clean) -> return 2160
-            Regex("""\b1440p?\b""").containsMatchIn(clean) -> return 1440
-            Regex("""\b1080p?\b""").containsMatchIn(clean) -> return 1080
-            Regex("""\b720p?\b""").containsMatchIn(clean) -> return 720
-            Regex("""\b(?:576|480)p?\b""").containsMatchIn(clean) -> return 480
-            Regex("""\b360p?\b""").containsMatchIn(clean) -> return 360
-        }
-        val stripped = clean.replace(RESOLUTION_BRAND_NOISE_REGEX, " ")
-        return when {
-            Regex("""\b(?:4k|uhd)\b""").containsMatchIn(stripped) -> 2160
-            Regex("""\b(?:2k|qhd)\b""").containsMatchIn(stripped) -> 1440
-            Regex("""\bfhd\b""").containsMatchIn(stripped) -> 1080
-            Regex("""\bhd\b""").containsMatchIn(stripped) -> 720
-            Regex("""\bsd\b""").containsMatchIn(stripped) -> 480
-            else -> Regex("""(\d{3,4})p""").find(clean)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        }
-    }
+    fun parseResolutionHeight(label: String): Int = parseResolutionHeightFromMeta(label)
 
     fun labelForHeight(h: Int): String = when {
         h >= 2160 -> "4K (2160p)"
@@ -195,6 +173,9 @@ internal object PlayerStreamHelpers {
             matchScore >= 0.65 -> 100.0
             matchScore > 0.0 -> matchScore * 100.0
             else -> 0.0
+        }
+        if (src.isOfficialProvider) {
+            score += 60.0
         }
 
         val height = parseResolutionHeight(option.resolutionLabel.ifBlank { src.quality })
@@ -265,16 +246,16 @@ internal object PlayerStreamHelpers {
         val resLabel = selectedServer?.resolutionLabel ?: ""
         val combinedMeta = "$serverName $resLabel $selectedAudioLabel"
 
-        val height = vFormat?.height?.takeIf { it > 0 } ?: selectedQualityHeight ?: 0
-        val width = vFormat?.width?.takeIf { it > 0 } ?: 0
-        val resolutionBadge = when {
-            height >= 2160 || width >= 3800 || combinedMeta.contains("4K", ignoreCase = true) || combinedMeta.contains("2160") -> "4K"
-            height >= 1440 || width >= 2500 || combinedMeta.contains("1440") -> "1440p"
-            height >= 1080 || width >= 1900 || combinedMeta.contains("1080") -> "1080p"
-            height >= 720 || width >= 1200 || combinedMeta.contains("720") -> "720p"
-            height in 1..719 -> "${height}p"
-            else -> null
-        }
+        // Resolution: strictly trust actual decoded ExoPlayer dimensions first;
+        // fall back to word-boundary metadata parsing only before decoder format is available.
+        val vHeight = vFormat?.height?.takeIf { it > 0 } ?: 0
+        val vWidth = vFormat?.width?.takeIf { it > 0 } ?: 0
+        val resolutionBadge = resolveAccurateResolutionBadge(
+            decodedWidth = vWidth,
+            decodedHeight = vHeight,
+            selectedQualityHeight = selectedQualityHeight?.takeIf { it > 0 } ?: 0,
+            fallbackMeta = combinedMeta
+        )
 
         val mime = vFormat?.sampleMimeType ?: ""
         val codecs = vFormat?.codecs ?: ""

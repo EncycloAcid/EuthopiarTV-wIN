@@ -76,15 +76,14 @@ object StreamMetadataFormatter {
     }
 
     fun extractResolution(quality: String?, fallbackName: String? = null): String? {
-        val target = quality?.takeIf { it.isNotBlank() } ?: fallbackName ?: return null
-        val upper = target.uppercase(Locale.US)
+        if (quality.isNullOrBlank() && fallbackName.isNullOrBlank()) return null
+        val h = streamHeightFromMetadata(quality = quality, fallbackName = fallbackName)
         return when {
-            upper.contains("4K") || upper.contains("2160") || upper.contains("UHD") -> "4K 2160p"
-            upper.contains("1440P") || upper.contains("1440") || upper.contains("2K") -> "1440p"
-            upper.contains("1080P") || upper.contains("1080") || upper.contains("FHD") -> "1080p"
-            upper.contains("720P") || upper.contains("720") || Regex("""\bHD\b""").containsMatchIn(upper) -> "720p"
-            upper.contains("480P") || upper.contains("480") || Regex("""\bSD\b""").containsMatchIn(upper) -> "480p"
-            upper.contains("360P") || upper.contains("360") -> "360p"
+            h >= 2160 -> "4K 2160p"
+            h == 1440 -> "1440p"
+            h == 1080 -> "1080p"
+            h == 720 -> "720p"
+            h in 1..719 -> if (h == 480 || h == 576) "480p" else "${h}p"
             quality != null && Regex("""\b\d{3,4}[pP]\b""").containsMatchIn(quality) -> quality.trim()
             else -> null
         }

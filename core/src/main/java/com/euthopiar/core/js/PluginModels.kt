@@ -40,6 +40,21 @@ fun computeCanonicalRepoId(repoUrl: String): String {
     return "repo_" + digest.take(16).joinToString("") { "%02x".format(it) }
 }
 
+const val OFFICIAL_EUTHOPIAR_REPO_URL =
+    "https://raw.githubusercontent.com/TheARCreactorGUY/Plugins/main/manifest.json"
+
+fun isOfficialEuthopiarRepo(repoUrl: String): Boolean {
+    val norm = repoUrl.trim().lowercase()
+    return norm.contains("thearcreactorguy/plugins")
+}
+
+private val ANIME_OR_CARTOON_SPECIALIST_IDS = setOf(
+    "allanime", "allwish", "animekai", "anizone", "anikototv", "anidb",
+    "animepahe", "animesalt", "animedekho", "animetsu", "animeworld",
+    "anime-sama", "animezey", "hianime", "reanime", "gogoanime", "aniwave",
+    "topcartoons", "onlykdrama"
+)
+
 @Serializable
 data class PluginScraper(
     val id: String,
@@ -58,6 +73,23 @@ data class PluginScraper(
 ) {
     val canonicalRepoId: String
         get() = if (repoId.isNotBlank()) repoId else computeCanonicalRepoId(repositoryUrl)
+
+    val isOfficialEuthopiar: Boolean
+        get() = isOfficialEuthopiarRepo(repositoryUrl)
+
+    val isAnimeSpecialized: Boolean
+        get() {
+            if (isOfficialEuthopiar) return false
+            val normTypes = supportedTypes.map { normalizePluginType(it) }.distinct()
+            if (normTypes.isNotEmpty() && normTypes.all { it == "anime" }) return true
+            val cleanId = id.substringAfter(":").lowercase().trim()
+            val cleanName = name.lowercase().trim()
+            return cleanId in ANIME_OR_CARTOON_SPECIALIST_IDS ||
+                cleanId.contains("anime") ||
+                cleanId.contains("cartoon") ||
+                cleanName.contains("anime") ||
+                cleanName.contains("cartoon")
+        }
 
     fun supportsType(type: String): Boolean {
         if (supportedTypes.isNullOrEmpty()) return true

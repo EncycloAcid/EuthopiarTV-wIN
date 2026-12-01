@@ -32,6 +32,64 @@ object PluginRuntime {
     private val scraperSemaphore = Semaphore(MAX_CONCURRENT_PLUGINS)
     private val activeRepoJobs = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CopyOnWriteArrayList<Job>>()
 
+    private data class ScraperHealthStats(
+        val consecutiveTimeouts: Int = 0,
+        val consecutiveFailures: Int = 0,
+        val lastFailureAtMs: Long = 0L
+    )
+
+    private val scraperHealthMap = java.util.concurrent.ConcurrentHashMap<String, ScraperHealthStats>()
+    private const val HEALTH_DECAY_WINDOW_MS = 10 * 60 * 1000L
+    private const val OFFICIAL_TIMEOUT_MS = 25_000L
+    private const val THIRD_PARTY_TIMEOUT_MS = 20_000L
+    private const val DEGRADED_TIMEOUT_MS = 12_000L
+
+    fun isScraperDegraded(scraperId: String): Boolean {
+        val stats = scraperHealthMap[scraperId] ?: return false
+        val expired = System.currentTimeMillis() - stats.lastFailureAtMs > HEALTH_DECAY_WINDOW_MS
+        if (expired) return false
+        return stats.consecutiveTimeouts >= 2 || stats.consecutiveFailures >= 3
+    }
+
+    fun recordScraperSuccess(scraperId: String) {
+        if (scraperId.isNotBlank()) scraperHealthMap.remove(scraperId)
+    }
+
+    fun recordScraperTimeout(scraperId: String) {
+        if (scraperId.isBlank()) return
+        scraperHealthMap.compute(scraperId) { _, prev ->
+            val now = System.currentTimeMillis()
+            val base = if (prev != null && now - prev.lastFailureAtMs <= HEALTH_DECAY_WINDOW_MS) prev else ScraperHealthStats()
+            base.copy(
+                consecutiveTimeouts = base.consecutiveTimeouts + 1,
+                consecutiveFailures = base.consecutiveFailures + 1,
+                lastFailureAtMs = now
+            )
+        }
+    }
+
+    fun recordScraperError(scraperId: String) {
+        if (scraperId.isBlank()) return
+        scraperHealthMap.compute(scraperId) { _, prev ->
+            val now = System.currentTimeMillis()
+            val base = if (prev != null && now - prev.lastFailureAtMs <= HEALTH_DECAY_WINDOW_MS) prev else ScraperHealthStats()
+            base.copy(
+                consecutiveFailures = base.consecutiveFailures + 1,
+                lastFailureAtMs = now
+            )
+        }
+    }
+
+    fun effectiveTimeoutMs(scraperId: String, isOfficial: Boolean): Long = when {
+        isOfficial -> OFFICIAL_TIMEOUT_MS
+        isScraperDegraded(scraperId) -> DEGRADED_TIMEOUT_MS
+        else -> THIRD_PARTY_TIMEOUT_MS
+    }
+
+    fun resetHealthForTesting() {
+        scraperHealthMap.clear()
+    }
+
     fun registerRepoJob(repoId: String, job: Job) {
         if (repoId.isBlank()) return
         val list = activeRepoJobs.computeIfAbsent(repoId) { java.util.concurrent.CopyOnWriteArrayList() }
@@ -70,38 +128,51 @@ object PluginRuntime {
         anilistId: Int? = null,
         romajiTitle: String? = null,
         englishTitle: String? = null,
-        seasonSpecificTitle: String? = null
+        seasonSpecificTitle: String? = null,
+        isOfficial: Boolean = false
     ): List<PluginRuntimeResult> {
+        val timeoutMs = effectiveTimeoutMs(scraperId, isOfficial)
         return scraperSemaphore.withPermit {
             withContext(pluginDispatcher) {
                 coroutineContext[Job]?.let { job ->
                     if (repoId.isNotBlank()) registerRepoJob(repoId, job)
                 }
-                withTimeout(PLUGIN_TIMEOUT_MS) {
-                    executePluginInternal(
-                        code = code,
-                        tmdbId = tmdbId,
-                        mediaType = mediaType,
-                        season = season,
-                        episode = episode,
-                        scraperId = scraperId,
-                        scraperSettingsJson = scraperSettingsJson,
-                        imdbId = imdbId,
-                        absoluteEpisode = absoluteEpisode,
-                        title = title,
-                        year = year,
-                        repoId = repoId,
-                        originalTitle = originalTitle,
-                        alternativeTitles = alternativeTitles,
-                        tvdbId = tvdbId,
-                        seasonYear = seasonYear,
-                        seasonName = seasonName,
-                        malId = malId,
-                        anilistId = anilistId,
-                        romajiTitle = romajiTitle,
-                        englishTitle = englishTitle,
-                        seasonSpecificTitle = seasonSpecificTitle
-                    )
+                try {
+                    withTimeout(timeoutMs) {
+                        val results = executePluginInternal(
+                            code = code,
+                            tmdbId = tmdbId,
+                            mediaType = mediaType,
+                            season = season,
+                            episode = episode,
+                            scraperId = scraperId,
+                            scraperSettingsJson = scraperSettingsJson,
+                            imdbId = imdbId,
+                            absoluteEpisode = absoluteEpisode,
+                            title = title,
+                            year = year,
+                            repoId = repoId,
+                            originalTitle = originalTitle,
+                            alternativeTitles = alternativeTitles,
+                            tvdbId = tvdbId,
+                            seasonYear = seasonYear,
+                            seasonName = seasonName,
+                            malId = malId,
+                            anilistId = anilistId,
+                            romajiTitle = romajiTitle,
+                            englishTitle = englishTitle,
+                            seasonSpecificTitle = seasonSpecificTitle,
+                            timeoutMs = timeoutMs
+                        )
+                        if (results.isNotEmpty()) {
+                            recordScraperSuccess(scraperId)
+                        }
+                        results
+                    }
+                } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                    recordScraperTimeout(scraperId)
+                    android.util.Log.w("PluginRuntime", "Plugin $scraperId timed out after ${timeoutMs}ms")
+                    emptyList()
                 }
             }
         }
@@ -129,7 +200,8 @@ object PluginRuntime {
         anilistId: Int? = null,
         romajiTitle: String? = null,
         englishTitle: String? = null,
-        seasonSpecificTitle: String? = null
+        seasonSpecificTitle: String? = null,
+        timeoutMs: Long = PLUGIN_TIMEOUT_MS
     ): List<PluginRuntimeResult> {
         val jsRuntime = JsRuntime()
         val deferred = CompletableDeferred<String>()
@@ -175,7 +247,7 @@ object PluginRuntime {
         }
 
         try {
-            jsRuntime.use {
+            jsRuntime.use(timeoutMs = timeoutMs) {
                 hostRegistry.registerAll(this)
                 evaluateCached({ JsRuntime.polyfillBytecode(this) }, JsBindings.staticPolyfillCode)
                 evaluate<Any?>(wrapPluginModule(code))
@@ -186,6 +258,7 @@ object PluginRuntime {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
+            recordScraperError(scraperId)
             android.util.Log.e("PluginRuntime", "Error executing plugin $scraperId: ${e.message}", e)
             return emptyList()
         } finally {

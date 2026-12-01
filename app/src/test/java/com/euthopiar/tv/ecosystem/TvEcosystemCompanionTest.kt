@@ -16,9 +16,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 class TvEcosystemCompanionTest {
@@ -31,9 +35,12 @@ class TvEcosystemCompanionTest {
         .build()
 
     private var server: TvMobileCompanionServer? = null
+    private var udpResponder: TvLanDiscoveryResponder? = null
 
     @After
     fun tearDown() {
+        udpResponder?.stop()
+        udpResponder = null
         server?.stop()
         server = null
     }
@@ -57,6 +64,12 @@ class TvEcosystemCompanionTest {
         assertEquals("alldebrid", normalizeDebridProviderId("ALL_DEBRID"))
         assertEquals("torbox", normalizeDebridProviderId("TOR_BOX"))
         assertEquals("torbox", normalizeDebridProviderId("torbox"))
+
+        assertEquals(
+            "euthopiar-tv://pair?host=192.168.1.42&port=47831&pin=123456&name=Living%20Room%20TV",
+            buildPairingQrPayload("192.168.1.42", 47831, "123456", "Living Room TV")
+        )
+        assertEquals("", buildPairingQrPayload(null, 47831, "123456", "Living Room TV"))
     }
 
     @Test
@@ -271,5 +284,158 @@ class TvEcosystemCompanionTest {
         ).execute()
         assertEquals(401, revokedPing.code)
         revokedPing.close()
+    }
+
+    @Test
+    fun infoEndpoint_returnsUnauthenticatedTvIdentity() {
+        val srv = TvMobileCompanionServer(
+            validatePinAndIssueToken = { _, _ -> TvMobileCompanionServer.PairResult.Rejected("unused") },
+            authenticateBearerToken = { null },
+            onHandoff = { _, _ -> },
+            onCommand = { _, _ -> },
+            onConfigPush = { _, _ -> TvConfigPushResponse(ok = true) },
+            currentStatusProvider = { TvLiveStatus() },
+            infoProvider = {
+                TvInfoResponse(
+                    ok = true,
+                    tvId = "tv-uuid-v2",
+                    tvName = "Cinema OLED TV",
+                    port = TV_COMPANION_DEFAULT_PORT,
+                    appVersion = "0.5.2-Beta",
+                    protocolVersion = TV_COMPANION_PROTOCOL_VERSION
+                )
+            }
+        )
+        server = srv
+        val port = srv.start(0).getOrThrow()
+
+        val resp = httpClient.newCall(
+            Request.Builder().url("http://127.0.0.1:$port/api/v1/info").get().build()
+        ).execute()
+        assertEquals(200, resp.code)
+        val body = resp.body!!.string()
+        resp.close()
+
+        val info = json.decodeFromString<TvInfoResponse>(body)
+        assertTrue(info.ok)
+        assertEquals("tv-uuid-v2", info.tvId)
+        assertEquals("Cinema OLED TV", info.tvName)
+        assertEquals(TV_COMPANION_DEFAULT_PORT, info.port)
+        assertEquals("0.5.2-Beta", info.appVersion)
+        assertEquals(2, info.protocolVersion)
+    }
+
+    @Test
+    fun udpDiscoveryResponder_repliesWithTvMetadataToProbe() {
+        val responder = TvLanDiscoveryResponder()
+        udpResponder = responder
+        val udpPort = responder.start(0) {
+            TvUdpReplyPacket(
+                magic = TV_COMPANION_UDP_ANNOUNCE_MAGIC,
+                tvId = "tv-udp-99",
+                tvName = "Living Room TV",
+                port = TV_COMPANION_DEFAULT_PORT,
+                version = "0.5.2-Beta",
+                protocolVersion = TV_COMPANION_PROTOCOL_VERSION
+            )
+        }.getOrThrow()
+
+        DatagramSocket().use { clientSocket ->
+            clientSocket.soTimeout = 3_000
+            val probeBytes = """{"magic":"$TV_COMPANION_UDP_DISCOVER_MAGIC","nonce":"abc123"}""".toByteArray(Charsets.UTF_8)
+            val loopback = InetAddress.getByName("127.0.0.1")
+            clientSocket.send(DatagramPacket(probeBytes, probeBytes.size, loopback, udpPort))
+
+            val recvBuf = ByteArray(1024)
+            val recvPacket = DatagramPacket(recvBuf, recvBuf.size)
+            clientSocket.receive(recvPacket)
+            val replyJson = String(recvPacket.data, recvPacket.offset, recvPacket.length, Charsets.UTF_8)
+            val reply = json.decodeFromString<TvUdpReplyPacket>(replyJson)
+
+            assertEquals(TV_COMPANION_UDP_ANNOUNCE_MAGIC, reply.magic)
+            assertEquals("tv-udp-99", reply.tvId)
+            assertEquals("Living Room TV", reply.tvName)
+            assertEquals(TV_COMPANION_DEFAULT_PORT, reply.port)
+            assertEquals("0.5.2-Beta", reply.version)
+            assertEquals(2, reply.protocolVersion)
+        }
+    }
+
+    @Test
+    fun websocketReconnect_evictsPreviousSessionForSameToken() {
+        val token = "same-token-for-reconnect-test"
+        val srv = TvMobileCompanionServer(
+            validatePinAndIssueToken = { _, _ -> TvMobileCompanionServer.PairResult.Rejected("unused") },
+            authenticateBearerToken = { candidate ->
+                if (candidate == token) {
+                    TvMobileCompanionServer.AuthenticatedDevice(token = token, deviceName = "Google Pixel 8")
+                } else {
+                    null
+                }
+            },
+            onHandoff = { _, _ -> },
+            onCommand = { _, _ -> },
+            onConfigPush = { _, _ -> TvConfigPushResponse(ok = true) },
+            currentStatusProvider = { TvLiveStatus() }
+        )
+        server = srv
+        val port = srv.start(0).getOrThrow()
+
+        val ws1Open = CountDownLatch(1)
+        val ws1Evicted = CountDownLatch(1)
+        val ws1 = httpClient.newWebSocket(
+            Request.Builder().url("ws://127.0.0.1:$port/ws?token=$token").build(),
+            object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    ws1Open.countDown()
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    ws1Evicted.countDown()
+                    webSocket.close(1000, null)
+                }
+
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    ws1Evicted.countDown()
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    ws1Evicted.countDown()
+                }
+            }
+        )
+        assertTrue(ws1Open.await(3, TimeUnit.SECONDS))
+        assertEquals(1, srv.activeClientCount)
+        assertEquals(setOf("Google Pixel 8"), srv.connectedDeviceNames.value)
+
+        val ws2Open = CountDownLatch(1)
+        val ws2Alive = AtomicBoolean(false)
+        val ws2 = httpClient.newWebSocket(
+            Request.Builder().url("ws://127.0.0.1:$port/ws?token=$token").build(),
+            object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    ws2Alive.set(true)
+                    ws2Open.countDown()
+                }
+            }
+        )
+        assertTrue(ws2Open.await(3, TimeUnit.SECONDS))
+        assertTrue("Previous WS session with the same token must be evicted", ws1Evicted.await(3, TimeUnit.SECONDS))
+        assertTrue(ws2Alive.get())
+
+        // Allow WS1 read loop finally block to settle if still unwinding
+        Thread.sleep(50)
+        assertEquals(1, srv.activeClientCount)
+        assertEquals(setOf("Google Pixel 8"), srv.connectedDeviceNames.value)
+
+        // Heartbeat should keep fresh WS2 alive and prune if stale timeout is exceeded
+        srv.pingClientsAndPruneStale(System.currentTimeMillis())
+        assertEquals(1, srv.activeClientCount)
+        srv.pingClientsAndPruneStale(System.currentTimeMillis() + 80_000L)
+        assertEquals(0, srv.activeClientCount)
+        assertTrue(srv.connectedDeviceNames.value.isEmpty())
+
+        ws1.cancel()
+        ws2.cancel()
     }
 }

@@ -530,21 +530,16 @@ internal fun matchesTvPrePlayQuality(
     qualityTab: TvPrePlayQualityTab
 ): Boolean {
     if (qualityTab == TvPrePlayQualityTab.ALL) return true
-    val badge = formatResolutionBadge(server)?.lowercase(Locale.US).orEmpty()
-    val blob = buildString {
-        append(badge)
-        append(' ')
-        append(server.resolutionLabel.lowercase(Locale.US))
-        append(' ')
-        append(server.streamSource.quality.lowercase(Locale.US))
-        append(' ')
-        append(server.serverName.lowercase(Locale.US))
-    }
+    val badge = formatResolutionBadge(server).orEmpty()
+    val height = parseResolutionHeightFromMeta(badge).takeIf { it > 0 }
+        ?: parseResolutionHeightFromMeta(server.resolutionLabel).takeIf { it > 0 }
+        ?: parseResolutionHeightFromMeta(server.streamSource.quality).takeIf { it > 0 }
+        ?: parseResolutionHeightFromMeta(server.serverName)
     return when (qualityTab) {
         TvPrePlayQualityTab.ALL -> true
-        TvPrePlayQualityTab.Q_4K -> blob.contains("4k") || blob.contains("2160") || blob.contains("uhd")
-        TvPrePlayQualityTab.Q_1080P -> blob.contains("1080") || blob.contains("fhd")
-        TvPrePlayQualityTab.Q_720P -> blob.contains("720") || Regex("\\bhd\\b").containsMatchIn(blob)
+        TvPrePlayQualityTab.Q_4K -> height >= 2160
+        TvPrePlayQualityTab.Q_1080P -> height == 1080
+        TvPrePlayQualityTab.Q_720P -> height == 720
     }
 }
 

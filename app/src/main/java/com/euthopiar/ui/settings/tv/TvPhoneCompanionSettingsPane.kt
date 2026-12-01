@@ -16,6 +16,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.euthopiar.tv.companion.QrCodeBitmapGenerator
 import com.euthopiar.tv.ecosystem.PairedPhoneDevice
+import com.euthopiar.tv.ecosystem.TvEcosystemBridge
 import com.euthopiar.tv.ecosystem.TvEcosystemCompanionManager
 import com.euthopiar.tv.ecosystem.TvEcosystemUiState
 import com.euthopiar.ui.components.EuthopiarGlassDialog
@@ -59,6 +61,10 @@ fun TvPhoneCompanionSettingsPane() {
     var showRevokeAllDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { manager.refreshNetworkState() }
+    DisposableEffect(Unit) {
+        TvEcosystemBridge.setCompanionSettingsVisible(true)
+        onDispose { TvEcosystemBridge.setCompanionSettingsVisible(false) }
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         TvSettingsSectionHeader("Mobile Companion", isFirst = true)
@@ -284,7 +290,7 @@ private fun TvPhonePairingQrColumn(
             }
         }
         Text(
-            text = "Scan to pair",
+            text = "Scan with phone camera",
             style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.62f))
         )
     }

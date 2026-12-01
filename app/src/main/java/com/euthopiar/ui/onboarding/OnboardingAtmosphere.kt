@@ -180,13 +180,18 @@ fun Modifier.onboardingGlassSurface(
     shape: Shape,
     hazeState: HazeState? = null,
     isAmoled: Boolean = false,
-    customFill: Color = OnboardingTokens.GlassFill,
-    fallbackFill: Color = OnboardingTokens.GlassFallbackFill,
+    customFill: Color? = null,
+    fallbackFill: Color? = null,
     borderAlpha: Float = 0.16f,
 ): Modifier = composed {
     val isLowEndDevice = LocalLowEndDevice.current
     val canBlur = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null && !isAmoled
-    val resolvedFallback = if (isAmoled) Color.Black.copy(alpha = 0.92f) else fallbackFill
+    val resolvedCustomFill = customFill ?: OnboardingTokens.GlassFill
+    val resolvedFallback = if (isAmoled) {
+        Color.Black.copy(alpha = 0.92f)
+    } else {
+        fallbackFill ?: OnboardingTokens.GlassFallbackFill
+    }
     val resolvedBorderAlpha = if (isAmoled) maxOf(borderAlpha, 0.22f) else borderAlpha
 
     this
@@ -197,7 +202,7 @@ fun Modifier.onboardingGlassSurface(
                     blurRadius = 18.dp
                     inputScale = HazeInputScale.Fixed(0.35f)
                     noiseFactor = GlassDefaults.NoiseFactor
-                    tints = listOf(HazeTint(customFill))
+                    tints = listOf(HazeTint(resolvedCustomFill))
                     fallbackTint = HazeTint(resolvedFallback)
                 }
             } else {

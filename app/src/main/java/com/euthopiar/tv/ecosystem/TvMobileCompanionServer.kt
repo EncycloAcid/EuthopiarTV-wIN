@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,10 +28,11 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Embedded LAN HTTP + RFC 6455 WebSocket server for Euthopiar Mobile <-> Android TV communication.
- * Implements the exact v1 REST + /ws contract on port 47831 (or ephemeral port 0 for tests).
+ * Implements the v1/v2 REST + /ws contract on port 47831 (or ephemeral port 0 for tests).
  */
 class TvMobileCompanionServer(
     private val validatePinAndIssueToken: suspend (pin: String, deviceName: String) -> PairResult,
@@ -40,7 +42,8 @@ class TvMobileCompanionServer(
     private val onConfigPush: suspend (payload: TvConfigPushPayload, deviceName: String) -> TvConfigPushResponse,
     private val currentStatusProvider: () -> TvLiveStatus,
     private val validatePinWithAddress: (suspend (pin: String, deviceName: String, remoteAddress: String) -> PairResult)? = null,
-    private val pairRateLimiter: PairRateLimiter = PairRateLimiter()
+    private val pairRateLimiter: PairRateLimiter = PairRateLimiter(),
+    private val infoProvider: (() -> TvInfoResponse)? = null
 ) {
     sealed interface PairResult {
         data class Accepted(val response: TvPairResponse) : PairResult
@@ -143,7 +146,8 @@ class TvMobileCompanionServer(
         val deviceName: String,
         val socket: Socket,
         val output: OutputStream,
-        val writeLock: Any = Any()
+        val writeLock: Any = Any(),
+        val lastActivityMs: AtomicLong = AtomicLong(System.currentTimeMillis())
     )
 
     companion object {
@@ -152,6 +156,8 @@ class TvMobileCompanionServer(
         private const val MAX_BODY_BYTES = 2 * 1024 * 1024
         private const val MAX_WS_FRAME_BYTES = 256 * 1024
         private const val HTTP_SOCKET_TIMEOUT_MS = 12_000
+        private const val WS_HEARTBEAT_INTERVAL_MS = 25_000L
+        private const val WS_STALE_TIMEOUT_MS = 70_000L
 
         private const val MAX_FAILED_PAIR_ATTEMPTS = 5
         private const val PAIR_FAILURE_WINDOW_MS = 2 * 60 * 1000L
@@ -234,6 +240,8 @@ class TvMobileCompanionServer(
     private var serverSocket: ServerSocket? = null
     private var serverScope: CoroutineScope? = null
     private var acceptJob: Job? = null
+    private var heartbeatJob: Job? = null
+    private val wsSessionCounter = AtomicLong(0L)
     private val wsClients = ConcurrentHashMap<String, WsClientSession>()
 
     private val _connectedDeviceNames = MutableStateFlow<Set<String>>(emptySet())
@@ -244,6 +252,9 @@ class TvMobileCompanionServer(
 
     val isRunning: Boolean
         get() = serverSocket != null && serverSocket?.isClosed == false
+
+    internal val activeClientCount: Int
+        get() = wsClients.size
 
     fun start(port: Int = TV_COMPANION_DEFAULT_PORT): Result<Int> {
         stop()
@@ -268,14 +279,24 @@ class TvMobileCompanionServer(
                 launch { handleConnection(client) }
             }
         }
+        heartbeatJob = scope.launch {
+            while (isActive && !socket.isClosed) {
+                delay(WS_HEARTBEAT_INTERVAL_MS)
+                if (wsClients.isNotEmpty()) {
+                    pingClientsAndPruneStale()
+                }
+            }
+        }
         return Result.success(socket.localPort)
     }
 
     fun stop() {
         disconnectAllClients()
+        runCatching { heartbeatJob?.cancel() }
         runCatching { acceptJob?.cancel() }
         runCatching { serverSocket?.close() }
         runCatching { serverScope?.cancel() }
+        heartbeatJob = null
         acceptJob = null
         serverSocket = null
         serverScope = null
@@ -393,6 +414,11 @@ class TvMobileCompanionServer(
             return
         }
 
+        if (req.path == "/api/v1/info" && req.method == "GET" && infoProvider != null) {
+            writeJsonHttp(output, 200, json.encodeToString(infoProvider.invoke()), requestOrigin)
+            return
+        }
+
         val bearer = extractBearerToken(req)
         val device = bearer?.let { authenticateBearerToken(it) }
         if (device == null) {
@@ -471,8 +497,13 @@ class TvMobileCompanionServer(
         output.write(handshake.toByteArray(Charsets.ISO_8859_1))
         output.flush()
 
-        runCatching { socket.soTimeout = 0 }
-        val sessionId = "${device.deviceName}_${System.nanoTime()}"
+        runCatching {
+            socket.soTimeout = 0
+            socket.keepAlive = true
+            socket.tcpNoDelay = true
+        }
+        evictPreviousSessionsForToken(device.token)
+        val sessionId = "${device.deviceName}_${System.nanoTime()}_${wsSessionCounter.incrementAndGet()}"
         val session = WsClientSession(
             id = sessionId,
             token = device.token,
@@ -524,6 +555,7 @@ class TvMobileCompanionServer(
                         payload[i] = (payload[i].toInt() xor maskKey[i % 4].toInt()).toByte()
                     }
                 }
+                session.lastActivityMs.set(System.currentTimeMillis())
 
                 when (opcode) {
                     0x8 -> { // Close
@@ -570,6 +602,40 @@ class TvMobileCompanionServer(
         val env = runCatching { json.decodeFromString<TvWsEnvelope>(text) }.getOrNull() ?: return
         if (env.type == "command") {
             env.command?.let { cmd -> onCommand(cmd, session.deviceName) }
+        }
+    }
+
+    private fun evictPreviousSessionsForToken(token: String) {
+        val tokenBytes = token.toByteArray(Charsets.UTF_8)
+        val matchingIds = wsClients.values
+            .filter { MessageDigest.isEqual(it.token.toByteArray(Charsets.UTF_8), tokenBytes) }
+            .map { it.id }
+        if (matchingIds.isEmpty()) return
+        for (id in matchingIds) {
+            wsClients[id]?.let { oldSession ->
+                writeWsFrame(oldSession, byteArrayOf(0x88.toByte(), 0x00))
+            }
+            closeClient(id)
+        }
+        publishConnectedNames()
+    }
+
+    internal fun pingClientsAndPruneStale(nowMs: Long = System.currentTimeMillis()) {
+        if (wsClients.isEmpty()) return
+        val pingFrame = buildUnmaskedFrame(0x9, byteArrayOf())
+        val deadIds = mutableListOf<String>()
+        for ((id, client) in wsClients) {
+            if (nowMs - client.lastActivityMs.get() > WS_STALE_TIMEOUT_MS) {
+                deadIds.add(id)
+                continue
+            }
+            if (!writeWsFrame(client, pingFrame)) {
+                deadIds.add(id)
+            }
+        }
+        if (deadIds.isNotEmpty()) {
+            deadIds.forEach { id -> closeClient(id) }
+            publishConnectedNames()
         }
     }
 

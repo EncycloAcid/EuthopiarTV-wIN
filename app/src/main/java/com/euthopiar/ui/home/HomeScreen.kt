@@ -160,6 +160,7 @@ fun HomeScreen(
     val mediaReactions by viewModel.mediaReactions.collectAsState()
     val snackbarController = LocalSnackbarController.current
     val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val isAnimeLoading by viewModel.isAnimeLoading.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     var quickActionItem by remember { mutableStateOf<MediaItem?>(null) }
     var quickActionContinueWatching by remember { mutableStateOf<com.euthopiar.data.local.PlaybackHistoryEntity?>(null) }
@@ -1002,7 +1003,7 @@ fun HomeScreen(
                                     item(key = "universal_top_10", contentType = "top_10") {
                                         val isFirstRow = firstContentRowKey == "universal_top_10"
                                         TopTenRow(
-                                            title = "Top 10 today",
+                                            title = if (selectedTab == HomeFilterTab.ANIME) "Top 10 Anime today" else "Top 10 today",
                                             items = topTenForTab,
                                             style = top10Style,
                                             sectionLabelStyle = sectionLabelStyle,
@@ -1023,6 +1024,22 @@ fun HomeScreen(
                                                 reduceMotion = isReducedMotion
                                             )
                                         )
+                                    }
+                                }
+
+                                if (selectedTab == HomeFilterTab.ANIME && contentRowsForTab.isEmpty() && isAnimeLoading) {
+                                    item(key = "anime_tab_loader", contentType = "loader") {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(120.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(28.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        }
                                     }
                                 }
 

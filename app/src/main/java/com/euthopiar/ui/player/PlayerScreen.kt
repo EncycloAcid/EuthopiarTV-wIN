@@ -312,7 +312,8 @@ fun PlayerScreen(
             onStop = onBack,
             onSeekRelative = { deltaMs -> viewModel.seekRelative(deltaMs) },
             onPrevEpisode = { if (uiState.hasPrevEpisode) viewModel.playPrevEpisode() },
-            onNextEpisode = { if (uiState.hasNextEpisode) viewModel.playNextEpisode() }
+            onNextEpisode = { if (uiState.hasNextEpisode) viewModel.playNextEpisode() },
+            onSeekTo = { posMs -> viewModel.seekTo(posMs) }
         )
         onDispose {
             com.euthopiar.tv.ecosystem.TvEcosystemBridge.clearPlayerCallbacks()
@@ -409,7 +410,7 @@ fun PlayerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Background)
+            .background(Color.Black)
             .focusRequester(playerFocusRequester)
             .onFocusChanged { isPlayerRootFocused = it.isFocused }
             .onPreviewKeyEvent { event ->
@@ -835,6 +836,8 @@ fun PlayerScreen(
                         PlayerView(ctx).apply {
                             this.player = exoPlayer
                             useController = false
+                            setBackgroundColor(android.graphics.Color.BLACK)
+                            setShutterBackgroundColor(android.graphics.Color.BLACK)
                             subtitleView?.visibility = android.view.View.GONE
                             resizeMode = when (uiState.aspectRatioMode) {
                                 AspectRatioMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -879,7 +882,7 @@ fun PlayerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Background.copy(alpha = 0.25f))
+                        .background(Color.Black.copy(alpha = 0.25f))
                 )
             }
 

@@ -214,9 +214,9 @@ private fun TvPluginsMainContentColumn(
         TvSettingsToggleRow(
             title = "Allow P2P torrent streams",
             subtitle = when {
-                p2pStreamsEnabled -> "Include BitTorrent and magnet sources"
-                hasActiveDebrid -> "Torrents stream via Debrid HTTPS"
-                else -> "Direct HTTPS/HLS/DASH streams only"
+                p2pStreamsEnabled -> "Streams torrents from peers (needs active seeds/Wi-Fi, or Debrid)"
+                hasActiveDebrid -> "Peer swarm off — Torrents stream via Debrid HTTPS"
+                else -> "P2P off — Direct HTTPS / HLS streams only"
             },
             checked = p2pStreamsEnabled,
             showDivider = false,
@@ -359,7 +359,7 @@ private fun TvRepositoriesListSection(
     onDeleteRepo: (String) -> Unit
 ) {
     if (repositoryUrls.isEmpty()) {
-        TvEmptySectionNotice("No repositories installed. Use QR Portal or Sync Official.")
+        TvEmptySectionNotice("No repositories installed. Use QR Portal or Sync Official for curated Euthopiar & Nuvio JS sources.")
         return
     }
     val uniqueRepos = repositoryUrls.distinct()
@@ -571,7 +571,7 @@ private fun TvPluginsDialogsHost(
     if (showKeyboardAddRepo) {
         TvSettingsTextInputDialog(
             title = "Add Plugin Repository",
-            subtitle = "Or use Manage from Phone (QR).",
+            subtitle = "Supports Euthopiar Official & Nuvio JS repos, or use Manage from Phone (QR).",
             placeholder = "https://example.com/manifest.json",
             confirmText = "Install Repo",
             onConfirm = { url ->
@@ -586,7 +586,7 @@ private fun TvPluginsDialogsHost(
     if (showKeyboardAddAddon) {
         TvSettingsTextInputDialog(
             title = "Install Stremio Addon",
-            subtitle = "Enter an HTTPS or stremio:// manifest.json URL.",
+            subtitle = "Enter an HTTPS or stremio:// manifest.json URL for catalogs, Debrid & streams.",
             placeholder = "https://addon.example.com/manifest.json",
             confirmText = "Install Addon",
             onConfirm = { url ->

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import java.lang.ref.WeakReference
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class TvHandoffEvent(
     val payload: TvHandoffPayload,
@@ -86,8 +87,16 @@ object TvEcosystemBridge {
     @Volatile private var onPauseCb: (() -> Unit)? = null
     @Volatile private var onStopCb: (() -> Unit)? = null
     @Volatile private var onSeekRelativeCb: ((Long) -> Unit)? = null
+    @Volatile private var onSeekToCb: ((Long) -> Unit)? = null
     @Volatile private var onPrevEpisodeCb: (() -> Unit)? = null
     @Volatile private var onNextEpisodeCb: (() -> Unit)? = null
+    private val companionSettingsVisible = AtomicBoolean(false)
+
+    fun setCompanionSettingsVisible(visible: Boolean) {
+        companionSettingsVisible.set(visible)
+    }
+
+    fun isCompanionSettingsVisible(): Boolean = companionSettingsVisible.get()
 
     fun attachActivity(activity: Activity) {
         activityRef = WeakReference(activity)
@@ -159,7 +168,8 @@ object TvEcosystemBridge {
         onStop: () -> Unit,
         onSeekRelative: (Long) -> Unit,
         onPrevEpisode: () -> Unit,
-        onNextEpisode: () -> Unit
+        onNextEpisode: () -> Unit,
+        onSeekTo: ((Long) -> Unit)? = null
     ) {
         onPlayCb = onPlay
         onPauseCb = onPause
@@ -167,6 +177,7 @@ object TvEcosystemBridge {
         onSeekRelativeCb = onSeekRelative
         onPrevEpisodeCb = onPrevEpisode
         onNextEpisodeCb = onNextEpisode
+        onSeekToCb = onSeekTo
     }
 
     fun clearPlayerCallbacks() {
@@ -174,6 +185,7 @@ object TvEcosystemBridge {
         onPauseCb = null
         onStopCb = null
         onSeekRelativeCb = null
+        onSeekToCb = null
         onPrevEpisodeCb = null
         onNextEpisodeCb = null
         clearPlaybackStatus()
@@ -259,6 +271,10 @@ object TvEcosystemBridge {
                 val delta = command.valueMs ?: 0L
                 if (delta != 0L) mainHandler.post { onSeekRelativeCb?.invoke(delta) }
             }
+            "seek_to" -> {
+                val targetMs = command.valueMs
+                if (targetMs != null && targetMs >= 0L) mainHandler.post { onSeekToCb?.invoke(targetMs) }
+            }
             "prev_episode" -> mainHandler.post { onPrevEpisodeCb?.invoke() }
             "next_episode" -> mainHandler.post { onNextEpisodeCb?.invoke() }
             "volume_up" -> adjustMediaVolume(context, AudioManager.ADJUST_RAISE)
@@ -269,6 +285,8 @@ object TvEcosystemBridge {
             "dpad_left" -> dispatchKey(KeyEvent.KEYCODE_DPAD_LEFT)
             "dpad_right" -> dispatchKey(KeyEvent.KEYCODE_DPAD_RIGHT)
             "dpad_center" -> dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)
+            "menu" -> dispatchKey(KeyEvent.KEYCODE_MENU)
+            "info" -> dispatchKey(KeyEvent.KEYCODE_INFO)
             "back" -> {
                 val act = activityRef?.get()
                 if (act != null && !act.isFinishing && !act.isDestroyed) {

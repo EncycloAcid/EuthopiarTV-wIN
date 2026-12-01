@@ -1,3 +1,24 @@
+# Euthopiar Android TV v0.5.2-Beta
+
+## ✨ New Features
+- Upgrade TV Connect v2, plugin reliability, anime tab, player & search
+- Overhaul 0.5.0-Beta TV UI, D-pad focus memory, and structured plugin pipeline
+- Optimize UI performance, hardware-accelerate clear logos, and remove left-edge black box artifact
+- Release v0.4.2-Beta with Phone Companion ecosystem, cloud sync tombstones, Trakt PKCE, smart cache & P2P policy
+- Redesign Media Details cinema experience and season/action dialogs
+
+## 🐛 Bug Fixes & Stability
+- Disable PiP, remove non-TV layouts, default to AMOLED Black & fix Search top-result scroll
+
+## 🔧 Improvements & Polish
+- Eliminate UI lag, startup/details stalls, and disk cache corruption while preserving full frosted-glass visuals
+- Harden R8 proguard rules for TV Companion, Kotlinx Serialization, Room & QuickJS
+- Baseline TV Elements 1-3 and Home focus memory before media-details-redesign
+- Remove specific plugin manifest URL and generalize plugin architecture
+- Update repository link in PRIVACY.md to Euthopiar
+- Add Trakt disclaimer notice to README and fix repository URLs in PRIVACY.md
+---
+
 # Euthopiar Android TV v0.5.0-Beta
 
 ## ✨ New Features

@@ -199,7 +199,8 @@ data class StreamSource(
     val audioFormat: String? = null,
     val sourceType: String? = null,
     val tags: List<String> = emptyList(),
-    val language: String? = null
+    val language: String? = null,
+    val isOfficialProvider: Boolean = false
 ) {
     val server: String get() = serverName
     val isM3M8: Boolean get() = isM3u8

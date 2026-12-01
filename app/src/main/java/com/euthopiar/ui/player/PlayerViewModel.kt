@@ -311,13 +311,7 @@ class PlayerViewModel(
         registerNetworkCallback()
         viewModelScope.launch {
             preferencesRepository.defaultQuality.collect { q ->
-                sortPrefHeight = when {
-                    q.contains("4K", ignoreCase = true) || q.contains("2160", ignoreCase = true) -> 2160
-                    q.contains("1440", ignoreCase = true) || q.contains("2K", ignoreCase = true) -> 1440
-                    q.contains("720", ignoreCase = true) -> 720
-                    q.contains("480", ignoreCase = true) -> 480
-                    else -> 1080
-                }
+                sortPrefHeight = qualityPreferenceHeight(q)
             }
         }
     }
@@ -690,6 +684,13 @@ class PlayerViewModel(
                 lastReportedVideoFormat = runCatching { player.videoFormat }.getOrNull()
                 lastReportedAudioFormat = runCatching { player.audioFormat }.getOrNull()
                 extractExoPlayerTracks(tracks)
+            }
+
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                lastReportedVideoFormat = runCatching { player.videoFormat }.getOrNull() ?: lastReportedVideoFormat
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    updateMediaFormatInfo()
+                }
             }
 
             override fun onCues(cueGroup: CueGroup) {

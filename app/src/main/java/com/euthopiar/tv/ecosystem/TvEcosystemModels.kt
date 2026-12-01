@@ -7,6 +7,30 @@ import java.util.Locale
 
 const val TV_COMPANION_DEFAULT_PORT = 47831
 const val TV_COMPANION_NSD_SERVICE_TYPE = "_euthopiar._tcp."
+const val TV_COMPANION_PROTOCOL_VERSION = 2
+const val TV_COMPANION_UDP_DISCOVERY_PORT = 47832
+const val TV_COMPANION_UDP_DISCOVER_MAGIC = "EUTHOPIAR_DISCOVER_V1"
+const val TV_COMPANION_UDP_ANNOUNCE_MAGIC = "EUTHOPIAR_TV_V1"
+
+@Serializable
+data class TvInfoResponse(
+    val ok: Boolean = true,
+    val tvId: String,
+    val tvName: String,
+    val port: Int,
+    val appVersion: String,
+    val protocolVersion: Int = TV_COMPANION_PROTOCOL_VERSION
+)
+
+@Serializable
+data class TvUdpReplyPacket(
+    val magic: String = TV_COMPANION_UDP_ANNOUNCE_MAGIC,
+    val tvId: String,
+    val tvName: String,
+    val port: Int,
+    val version: String,
+    val protocolVersion: Int = TV_COMPANION_PROTOCOL_VERSION
+)
 
 @Serializable
 data class TvPairRequest(
@@ -167,4 +191,10 @@ fun normalizeDebridProviderId(raw: String?): String? {
         clean == "TORBOX" || clean == "TOR_BOX" -> "torbox"
         else -> null
     }
+}
+
+fun buildPairingQrPayload(host: String?, port: Int, pin: String, tvName: String): String {
+    if (host.isNullOrBlank()) return ""
+    val encodedName = java.net.URLEncoder.encode(tvName.ifBlank { "Living Room TV" }, "UTF-8").replace("+", "%20")
+    return "euthopiar-tv://pair?host=$host&port=$port&pin=$pin&name=$encodedName"
 }

@@ -316,4 +316,45 @@ class TvSearchScreenTest {
         composeTestRule.onNodeWithTag("tv_search_grid_card_m2").assertIsDisplayed().performClick()
         assertEquals("m2", clickedItem?.id)
     }
+
+    @Test
+    fun tvSearch_stabilizeResultsFreezesExistingOrderWhileAppendingNewItems() {
+        val sample = sampleItems()
+        val m1 = sample[0]
+        val m2 = sample[1]
+        val m3 = sample[2]
+        val m4 = sample[3]
+        val addonTop = MediaItem(
+            id = "addon-1",
+            title = "Dune: Part Two (Addon)",
+            url = "addon://1",
+            posterUrl = null,
+            type = MediaType.MOVIE,
+            year = 2024,
+            provider = "AddonX"
+        )
+
+        val (initialOrdered, pinnedKeys) = stabilizeTvSearchResults(
+            incoming = listOf(m1, m2, m3),
+            pinnedKeys = emptyList(),
+            freezeOrder = false
+        )
+        assertEquals(listOf("m1", "m2", "m3"), initialOrdered.map { it.id })
+
+        // While TV focus is inside results, late secondary items append strictly at bottom
+        val (frozenOrdered, nextPinned) = stabilizeTvSearchResults(
+            incoming = listOf(addonTop, m2, m1, m3, m4),
+            pinnedKeys = pinnedKeys,
+            freezeOrder = true
+        )
+        assertEquals(listOf("m1", "m2", "m3", "addon-1", "m4"), frozenOrdered.map { it.id })
+
+        // Leaving results to top search dock unfreezes and applies full sorted order
+        val (refreshedOrdered, _) = stabilizeTvSearchResults(
+            incoming = listOf(addonTop, m2, m1, m3, m4),
+            pinnedKeys = nextPinned,
+            freezeOrder = false
+        )
+        assertEquals(listOf("addon-1", "m2", "m1", "m3", "m4"), refreshedOrdered.map { it.id })
+    }
 }

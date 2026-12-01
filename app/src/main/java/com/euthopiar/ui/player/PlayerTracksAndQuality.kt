@@ -463,6 +463,7 @@ internal fun PlayerViewModel.updateServerLatency(optionId: String, latencyMs: Lo
 
 internal fun PlayerViewModel.isPrimeCandidateImpl(option: ServerSourceOption, hasDebrid: Boolean, prefHeight: Int): Boolean {
     val src = option.streamSource
+    if (!src.isOfficialProvider && src.matchScore < 0.80) return false
     if (src.matchScore < 0.75) return false
     val url = src.url.lowercase()
     val isTorrent = src.infoHash != null || url.startsWith("magnet:") || url.startsWith("torrent:") || url.startsWith("torrent://") || com.euthopiar.core.p2p.extractP2pStreamRequest(src.url, src.infoHash) != null

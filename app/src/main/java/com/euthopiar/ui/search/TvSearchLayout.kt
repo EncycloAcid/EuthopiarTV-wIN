@@ -208,6 +208,8 @@ internal val TV_SEARCH_GENRE_CHIPS = listOf(
 
 internal class TvSearchFocusKeyHolder(var key: String? = null)
 
+private class TvSearchPinnedKeysHolder(var keys: List<String> = emptyList())
+
 internal data class TvSearchSegmentedOption(
     val id: String,
     val label: String,
@@ -568,8 +570,13 @@ fun TvSearchScreen(
     val focusMemory = LocalTvContentFocusMemory.current
     val focusRoute = LocalTvContentFocusRoute.current ?: NavTab.SEARCH.route
     val lastFocusedKeyHolder = remember { TvSearchFocusKeyHolder() }
+    var hasFocusedSearchResults by remember { mutableStateOf(false) }
     val recordFocusedKey: (String) -> Unit = remember {
-        { key -> lastFocusedKeyHolder.key = key }
+        { key ->
+            lastFocusedKeyHolder.key = key
+            hasFocusedSearchResults =
+                key.startsWith("search:best_match") || key.startsWith("search:grid:")
+        }
     }
 
     var hasRequestedInitialFocus by rememberSaveable { mutableStateOf(false) }
@@ -645,7 +652,7 @@ fun TvSearchScreen(
         )
     }
 
-    val filteredResults = remember(rawResults, query, selectedType, normalizedGenreFilter, normalizedYearFilter, selectedSort) {
+    val sortedFilteredResults = remember(rawResults, query, selectedType, normalizedGenreFilter, normalizedYearFilter, selectedSort) {
         filterAndSortSearchItems(
             items = rawResults,
             query = query,
@@ -654,6 +661,30 @@ fun TvSearchScreen(
             selectedYear = normalizedYearFilter,
             selectedSort = selectedSort
         )
+    }
+
+    val pinnedResultsHolder = remember { TvSearchPinnedKeysHolder() }
+    remember(query, selectedType, normalizedGenreFilter, normalizedYearFilter, selectedSort, isResultsActive) {
+        pinnedResultsHolder.keys = emptyList()
+        true
+    }
+    LaunchedEffect(query, selectedType, normalizedGenreFilter, normalizedYearFilter, selectedSort, isResultsActive) {
+        hasFocusedSearchResults = false
+    }
+
+    val filteredResults = remember(sortedFilteredResults, isResultsActive, uiState, hasFocusedSearchResults) {
+        if (!isResultsActive || uiState !is SearchUiState.Results) {
+            pinnedResultsHolder.keys = emptyList()
+            sortedFilteredResults
+        } else {
+            val (stabilized, nextKeys) = stabilizeTvSearchResults(
+                incoming = sortedFilteredResults,
+                pinnedKeys = pinnedResultsHolder.keys,
+                freezeOrder = hasFocusedSearchResults
+            )
+            pinnedResultsHolder.keys = nextKeys
+            stabilized
+        }
     }
 
     val orderedLazyItemKeys = remember(
@@ -1878,5 +1909,41 @@ fun TvSearchScreen(
             )
         }
     }
+}
+
+internal fun searchResultStableKey(item: MediaItem): String =
+    "${item.type.name}|${item.id}|${item.provider.orEmpty()}"
+
+/**
+ * Keeps already-rendered search cards in their exact positions once TV focus enters results,
+ * appending newly arrived progressive items strictly at the bottom so D-Pad focus never jumps.
+ */
+internal fun stabilizeTvSearchResults(
+    incoming: List<MediaItem>,
+    pinnedKeys: List<String>,
+    freezeOrder: Boolean
+): Pair<List<MediaItem>, List<String>> {
+    if (!freezeOrder || pinnedKeys.isEmpty()) {
+        return incoming to incoming.map(::searchResultStableKey)
+    }
+    val byKey = LinkedHashMap<String, MediaItem>(incoming.size)
+    incoming.forEach { item ->
+        byKey.putIfAbsent(searchResultStableKey(item), item)
+    }
+    val ordered = ArrayList<MediaItem>(incoming.size)
+    val emittedKeys = HashSet<String>(incoming.size * 2)
+    pinnedKeys.forEach { key ->
+        val existing = byKey[key]
+        if (existing != null && emittedKeys.add(key)) {
+            ordered.add(existing)
+        }
+    }
+    incoming.forEach { item ->
+        val key = searchResultStableKey(item)
+        if (emittedKeys.add(key)) {
+            ordered.add(item)
+        }
+    }
+    return ordered to ordered.map(::searchResultStableKey)
 }
 

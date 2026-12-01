@@ -1,6 +1,10 @@
 package com.euthopiar.tv.ecosystem
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.util.Log
 import com.euthopiar.data.preferences.PreferencesRepository
@@ -51,12 +55,19 @@ class TvEcosystemCompanionManager private constructor(private val appContext: Co
     @Volatile private var pairedDevicesList: List<PairedPhoneDevice> = emptyList()
     @Volatile private var cachedTvId: String = ""
     @Volatile private var cachedTvName: String = ""
+    @Volatile private var cachedAppVersion: String = "1.0.0"
+    @Volatile private var lastAdvertisedLanIp: String? = null
 
     private val nsdAdvertiser = TvNsdAdvertiser(appContext)
+    private val lanDiscoveryResponder = TvLanDiscoveryResponder { msg ->
+        Log.w("TvCompanionManager", msg)
+    }
     private val pairRateLimiter = TvMobileCompanionServer.PairRateLimiter()
     private var server: TvMobileCompanionServer? = null
     private var statusTickerJob: Job? = null
     private var wsCollectJob: Job? = null
+    private var networkRefreshJob: Job? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var initialized = false
 
     private val _uiState = MutableStateFlow(TvEcosystemUiState(pairingPin = activePin))
@@ -135,7 +146,7 @@ class TvEcosystemCompanionManager private constructor(private val appContext: Co
         }
     }
 
-    private suspend fun ensureMetadataLoaded() {
+    internal suspend fun ensureMetadataLoaded() {
         if (initialized) return
         lifecycleMutex.withLock {
             if (initialized) return
@@ -165,6 +176,11 @@ class TvEcosystemCompanionManager private constructor(private val appContext: Co
                 refreshUiState(enabled = true, isRunning = true, error = null)
                 return
             }
+            val appVersion = runCatching {
+                appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName ?: "1.0.0"
+            }.getOrDefault("1.0.0")
+            cachedAppVersion = appVersion
+
             val srv = TvMobileCompanionServer(
                 validatePinAndIssueToken = { pin, deviceName ->
                     handlePairAttempt(pin, deviceName, "unknown")
@@ -191,7 +207,18 @@ class TvEcosystemCompanionManager private constructor(private val appContext: Co
                 },
                 currentStatusProvider = { TvEcosystemBridge.liveStatus.value },
                 validatePinWithAddress = ::handlePairAttempt,
-                pairRateLimiter = pairRateLimiter
+                pairRateLimiter = pairRateLimiter,
+                infoProvider = {
+                    val activePort = server?.listeningPort?.takeIf { it > 0 } ?: TV_COMPANION_DEFAULT_PORT
+                    TvInfoResponse(
+                        ok = true,
+                        tvId = cachedTvId,
+                        tvName = cachedTvName.ifBlank { computeDefaultTvName() },
+                        port = activePort,
+                        appVersion = cachedAppVersion,
+                        protocolVersion = TV_COMPANION_PROTOCOL_VERSION
+                    )
+                }
             )
             val startRes = srv.start(TV_COMPANION_DEFAULT_PORT)
             if (startRes.isFailure) {
@@ -202,9 +229,8 @@ class TvEcosystemCompanionManager private constructor(private val appContext: Co
             }
             server = srv
             val boundPort = startRes.getOrDefault(TV_COMPANION_DEFAULT_PORT)
-            val appVersion = runCatching {
-                appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName ?: "1.0.0"
-            }.getOrDefault("1.0.0")
+            val currentLanIp = (LanNetworkResolver.resolveLocalLanAddress() as? LanAddressResult.Ready)?.ipAddress
+            lastAdvertisedLanIp = currentLanIp
 
             nsdAdvertiser.start(
                 serviceName = cachedTvName,
@@ -213,6 +239,17 @@ class TvEcosystemCompanionManager private constructor(private val appContext: Co
                 tvId = cachedTvId,
                 versionName = appVersion
             )
+            lanDiscoveryResponder.start(TV_COMPANION_UDP_DISCOVERY_PORT) {
+                TvUdpReplyPacket(
+                    magic = TV_COMPANION_UDP_ANNOUNCE_MAGIC,
+                    tvId = cachedTvId,
+                    tvName = cachedTvName.ifBlank { computeDefaultTvName() },
+                    port = boundPort,
+                    version = cachedAppVersion,
+                    protocolVersion = TV_COMPANION_PROTOCOL_VERSION
+                )
+            }
+            registerNetworkCallback()
 
             wsCollectJob?.cancel()
             wsCollectJob = scope.launch {
@@ -221,20 +258,94 @@ class TvEcosystemCompanionManager private constructor(private val appContext: Co
                 }
             }
             startStatusTicker(srv)
-            refreshUiState(enabled = true, isRunning = true, error = null)
+            refreshUiState(enabled = true, isRunning = true, error = null, resolvedIp = currentLanIp)
         }
     }
 
     private suspend fun stopInternal() {
         lifecycleMutex.withLock {
+            unregisterNetworkCallback()
+            networkRefreshJob?.cancel()
+            networkRefreshJob = null
             statusTickerJob?.cancel()
             statusTickerJob = null
             wsCollectJob?.cancel()
             wsCollectJob = null
+            lanDiscoveryResponder.stop()
             nsdAdvertiser.stop()
             server?.stop()
             server = null
+            lastAdvertisedLanIp = null
             refreshUiState(enabled = false, isRunning = false, error = null)
+        }
+    }
+
+    private fun registerNetworkCallback() {
+        unregisterNetworkCallback()
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val registeredAtMs = System.currentTimeMillis()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                scheduleNetworkRefresh(
+                    forceReadvertise = System.currentTimeMillis() - registeredAtMs > 500L
+                )
+            }
+
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: android.net.LinkProperties) {
+                scheduleNetworkRefresh(forceReadvertise = false)
+            }
+
+            override fun onLost(network: Network) {
+                scheduleNetworkRefresh(forceReadvertise = false)
+            }
+        }
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+            .build()
+        runCatching {
+            cm.registerNetworkCallback(request, callback)
+            networkCallback = callback
+        }.onFailure { err ->
+            Log.w("TvCompanionManager", "Could not register network callback: ${err.message}")
+        }
+    }
+
+    private fun unregisterNetworkCallback() {
+        val cb = networkCallback ?: return
+        networkCallback = null
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        runCatching { cm.unregisterNetworkCallback(cb) }
+    }
+
+    private fun scheduleNetworkRefresh(forceReadvertise: Boolean) {
+        networkRefreshJob?.cancel()
+        networkRefreshJob = scope.launch {
+            delay(350L)
+            val srv = server ?: return@launch
+            if (!srv.isRunning) return@launch
+            ensureMetadataLoaded()
+            val resolvedIp = (LanNetworkResolver.resolveLocalLanAddress() as? LanAddressResult.Ready)?.ipAddress
+            val ipChanged = resolvedIp != lastAdvertisedLanIp
+            if (resolvedIp != null && (forceReadvertise || ipChanged)) {
+                lastAdvertisedLanIp = resolvedIp
+                val boundPort = srv.listeningPort.takeIf { it > 0 } ?: TV_COMPANION_DEFAULT_PORT
+                nsdAdvertiser.start(
+                    serviceName = cachedTvName,
+                    port = boundPort,
+                    tvName = cachedTvName,
+                    tvId = cachedTvId,
+                    versionName = cachedAppVersion
+                )
+            } else if (ipChanged) {
+                lastAdvertisedLanIp = resolvedIp
+            }
+            refreshUiState(
+                enabled = _uiState.value.enabled,
+                isRunning = srv.isRunning,
+                error = _uiState.value.errorMessage,
+                resolvedIp = resolvedIp
+            )
         }
     }
 
@@ -267,7 +378,7 @@ class TvEcosystemCompanionManager private constructor(private val appContext: Co
         }
     }
 
-    private suspend fun handlePairAttempt(
+    internal suspend fun handlePairAttempt(
         providedPin: String,
         deviceName: String,
         remoteAddress: String
@@ -285,10 +396,15 @@ class TvEcosystemCompanionManager private constructor(private val appContext: Co
             .trim()
             .ifBlank { "Euthopiar Mobile" }
             .take(48)
-        val approved = TvEcosystemBridge.requestPairApproval(
-            deviceName = cleanName,
-            remoteAddress = remoteAddress
-        )
+        val autoApproved = TvEcosystemBridge.isCompanionSettingsVisible()
+        val approved = if (autoApproved) {
+            true
+        } else {
+            TvEcosystemBridge.requestPairApproval(
+                deviceName = cleanName,
+                remoteAddress = remoteAddress
+            )
+        }
         if (!approved) {
             return TvMobileCompanionServer.PairResult.Rejected("Pairing declined on TV")
         }
@@ -302,6 +418,11 @@ class TvEcosystemCompanionManager private constructor(private val appContext: Co
         val updatedList = synchronized(devicesLock) {
             val filtered = pairedDevicesList.filterNot { it.deviceName.equals(cleanName, ignoreCase = true) }
             (listOf(newDevice) + filtered).take(12).also { pairedDevicesList = it }
+        }
+        if (autoApproved) {
+            synchronized(pinLock) {
+                activePin = generateRandomPin()
+            }
         }
         persistPairedDevices(updatedList)
         TvEcosystemBridge.emitToast("Paired with $cleanName")
@@ -351,18 +472,20 @@ class TvEcosystemCompanionManager private constructor(private val appContext: Co
         val pinSnapshot = synchronized(pinLock) { activePin }
         val devicesSnapshot = synchronized(devicesLock) { pairedDevicesList }
         val port = server?.listeningPort?.takeIf { it > 0 } ?: TV_COMPANION_DEFAULT_PORT
-        val qr = if (!resolvedIp.isNullOrBlank()) {
-            "euthopiar-tv://pair?host=$resolvedIp&port=$port&pin=$pinSnapshot"
-        } else {
-            ""
-        }
+        val effectiveName = cachedTvName.ifBlank { computeDefaultTvName() }
+        val qr = buildPairingQrPayload(
+            host = resolvedIp,
+            port = port,
+            pin = pinSnapshot,
+            tvName = effectiveName
+        )
         _uiState.value = TvEcosystemUiState(
             enabled = enabled,
             isRunning = isRunning,
             lanIp = resolvedIp,
             port = port,
             tvId = cachedTvId,
-            tvName = cachedTvName.ifBlank { computeDefaultTvName() },
+            tvName = effectiveName,
             pairingPin = pinSnapshot,
             pairedDevices = devicesSnapshot,
             connectedDeviceNames = server?.connectedDeviceNames?.value ?: emptySet(),

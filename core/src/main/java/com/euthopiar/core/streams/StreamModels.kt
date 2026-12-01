@@ -45,7 +45,8 @@ data class StreamItem(
     val codec: String? = null,
     val audioFormat: String? = null,
     val sourceType: String? = null,
-    val tags: List<String> = emptyList()
+    val tags: List<String> = emptyList(),
+    val isOfficialProvider: Boolean = false
 ) {
     val effectiveInfoHash: String?
         get() = infoHash ?: url?.let { u ->

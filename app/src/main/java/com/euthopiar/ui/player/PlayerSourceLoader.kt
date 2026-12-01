@@ -583,13 +583,7 @@ internal fun PlayerViewModel.loadStreamImpl(
                             val needsStart = !userExplicitServerSelection && (!hasStartedPlayback || _uiState.value.errorMessage != null || _uiState.value.userError != null || (curSelected != null && curSelected.id in failedServerIds))
                             if (needsStart) {
                                 val prefQualityStr = preferencesRepository.defaultQuality.firstOrNull() ?: "Auto"
-                                val prefHeight = when {
-                                    prefQualityStr.contains("4K", ignoreCase = true) || prefQualityStr.contains("2160", ignoreCase = true) -> 2160
-                                    prefQualityStr.contains("1440", ignoreCase = true) || prefQualityStr.contains("2K", ignoreCase = true) -> 1440
-                                    prefQualityStr.contains("720", ignoreCase = true) -> 720
-                                    prefQualityStr.contains("480", ignoreCase = true) -> 480
-                                    else -> 1080
-                                }
+                                val prefHeight = qualityPreferenceHeight(prefQualityStr)
 
                                 if (isPrimeCandidate(option, hasDebrid, prefHeight)) {
                                     // Immediate 0ms start for prime candidate
@@ -602,10 +596,12 @@ internal fun PlayerViewModel.loadStreamImpl(
                                         playStreamSource(option.streamSource, collectedSubtitles, seekToPosition = resumePosition)
                                     }
                                 } else if (!hasStartedPlayback) {
-                                    // 450ms readiness window
+                                    // Dynamic readiness window: wait longer if first arrival is unverified 3rd-party
+                                    val isLowConfidenceThirdParty = !option.streamSource.isOfficialProvider && option.streamSource.matchScore < 0.80
+                                    val readinessWindowMs = if (isLowConfidenceThirdParty) 1400L else 450L
                                     if (fastStartJob == null || !fastStartJob!!.isActive) {
                                         fastStartJob = viewModelScope.launch {
-                                            delay(450L)
+                                            delay(readinessWindowMs)
                                             if (isActive && !hasStartedPlayback) {
                                                 hasStartedPlayback = true
                                                 playbackStartTimestampMs = System.currentTimeMillis()
@@ -857,11 +853,7 @@ internal fun PlayerViewModel.loadStreamImpl(
             } else {
                 if (!hasStartedPlayback && _uiState.value.availableServers.isNotEmpty()) {
                     val prefQualityStr = preferencesRepository.defaultQuality.firstOrNull() ?: "Auto"
-                    val prefHeight = when {
-                        prefQualityStr.contains("4K", ignoreCase = true) || prefQualityStr.contains("2160", ignoreCase = true) -> 2160
-                        prefQualityStr.contains("720", ignoreCase = true) -> 720
-                        else -> 1080
-                    }
+                    val prefHeight = qualityPreferenceHeight(prefQualityStr)
                     val candidates = _uiState.value.availableServers.filter {
                         it.id !in failedServerIds && it.healthCategory != ServerHealthCategory.UNWATCHABLE
                     }
@@ -1241,8 +1233,7 @@ internal fun PlayerViewModel.playStreamSource(
 
                     try {
                         _uiState.update { it.copy(isLoading = true, isBuffering = true) }
-                        com.euthopiar.core.p2p.P2pStreamingEngine.initialize(getApplication())
-                        val loopbackUrl = com.euthopiar.core.p2p.P2pStreamingEngine.startStream(p2pRequest)
+                        val loopbackUrl = startP2pStreamWithTimeout(p2pRequest)
                         ensureActive()
                         observeP2pEngineState()
                         currentSource = currentSource.copy(url = loopbackUrl)
@@ -1295,20 +1286,23 @@ internal fun PlayerViewModel.playStreamSource(
                         } else null
                         if (p2pRequest != null) {
                             try {
-                                com.euthopiar.core.p2p.P2pStreamingEngine.initialize(getApplication())
-                                val loopbackUrl = com.euthopiar.core.p2p.P2pStreamingEngine.startStream(p2pRequest)
+                                val loopbackUrl = startP2pStreamWithTimeout(p2pRequest)
                                 ensureActive()
                                 observeP2pEngineState()
                                 currentSource = currentSource.copy(url = loopbackUrl)
                             } catch (p2pErr: Exception) {
                                 if (p2pErr is kotlinx.coroutines.CancellationException) throw p2pErr
-                                val err = resolveResult.exceptionOrNull()?.message ?: "Debrid resolution failed"
+                                val err = if (p2pErr is P2pStartTimeoutException) {
+                                    p2pErr.message ?: "No active P2P peers found"
+                                } else {
+                                    resolveResult.exceptionOrNull()?.message ?: "Debrid resolution failed"
+                                }
                                 val srv = _uiState.value.selectedServer
                                 if (srv != null) failedServerIds.add(srv.id)
                                 if (_uiState.value.smartFailoverEnabled) {
                                     triggerFailover(err)
                                 } else {
-                                    showToast("Debrid resolution failed: $err")
+                                    showToast(if (p2pErr is P2pStartTimeoutException) err else "Debrid resolution failed: $err")
                                     _uiState.update { it.copy(isLoading = false, isBuffering = false, userError = com.euthopiar.ui.util.UserError.SourceUnavailable, errorMessage = err) }
                                 }
                                 return@launch
@@ -1707,4 +1701,27 @@ internal fun PlayerViewModel.playStreamSourceInternal(
     }
     player.prepare()
     player.playWhenReady = true
+}
+
+private class P2pStartTimeoutException(message: String) : Exception(message)
+
+/**
+ * Starts a P2P stream under a bounded 30s handshake timeout so dead swarms fail cleanly.
+ */
+private suspend fun PlayerViewModel.startP2pStreamWithTimeout(
+    p2pRequest: com.euthopiar.core.p2p.P2pStreamRequest
+): String {
+    com.euthopiar.core.p2p.P2pStreamingEngine.initialize(getApplication())
+    return try {
+        kotlinx.coroutines.withTimeout(30_000L) {
+            com.euthopiar.core.p2p.P2pStreamingEngine.startStream(p2pRequest)
+        }
+    } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+        try {
+            com.euthopiar.core.p2p.P2pStreamingEngine.stopStream(evictTorrent = true)
+        } catch (_: Throwable) {}
+        throw P2pStartTimeoutException(
+            "No active P2P peers found — try a Direct server, a higher-seed source, or connect Debrid in Settings."
+        )
+    }
 }

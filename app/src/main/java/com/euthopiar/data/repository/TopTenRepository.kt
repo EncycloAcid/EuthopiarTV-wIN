@@ -56,7 +56,11 @@ class TopTenRepository(
                 // Double check cache timestamp inside mutex
                 val latestCached = dao.getByKey(cacheKey)
                 if (latestCached == null || (System.currentTimeMillis() - latestCached.fetchedAtEpochMs > cacheTtlMs)) {
-                    val freshItems = TmdbBridge.fetchTrendingTopTen(type, language, preset)
+                    val freshItems = if (type == MediaType.ANIME) {
+                        TmdbBridge.fetchAnimeTopTen(language = language)
+                    } else {
+                        TmdbBridge.fetchTrendingTopTen(type, language, preset)
+                    }
                     if (freshItems.isNotEmpty()) {
                         val entity = TopTenEntity(
                             cacheKey = cacheKey,
