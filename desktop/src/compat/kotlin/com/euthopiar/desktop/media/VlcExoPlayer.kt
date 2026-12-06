@@ -132,9 +132,14 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
                 val s = minOf(MAX_FRAME_WIDTH.toFloat() / bw, MAX_FRAME_HEIGHT.toFloat() / bh)
                 bw = (bw * s).toInt() and 0x7FFFFFFE; bh = (bh * s).toInt() and 0x7FFFFFFE
             }
-            frameInfo = ImageInfo(bw, bh, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
+            // libVLC reports the decoder-aligned size (e.g. 1088 rows for 1080p); the extra rows
+            // at the bottom/right are padding. Draw only the visible picture.
+            val (visW, visH) = visibleSize(w, h)
+            val cropW = (visW.toLong() * bw / w).toInt().coerceIn(1, bw)
+            val cropH = (visH.toLong() * bh / h).toInt().coerceIn(1, bh)
+            frameInfo = ImageInfo(cropW, cropH, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
             frameBytes = ByteArray(bw * bh * 4)
-            val size = VideoSize(w, h, sampleAspect())
+            val size = VideoSize(visW, visH, sampleAspect())
             if (size != videoSizeValue) {
                 videoSizeValue = size
                 main { listeners.forEach { it.onVideoSizeChanged(size) } }
@@ -162,6 +167,14 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
             main { listeners.forEach { it.onRenderedFirstFrame() } }
         }
     }
+
+    private fun visibleSize(w: Int, h: Int): Pair<Int, Int> = runCatching {
+        val v = mp?.media()?.info()?.videoTracks()?.firstOrNull()
+        val tw = v?.width() ?: 0
+        val th = v?.height() ?: 0
+        // Only trust the track size when it is the same picture minus alignment padding.
+        if (tw in (w - 64)..w && th in (h - 64)..h && tw > 0 && th > 0) tw to th else w to h
+    }.getOrDefault(w to h)
 
     private fun sampleAspect(): Float = runCatching {
         val v = mp?.media()?.info()?.videoTracks()?.firstOrNull()

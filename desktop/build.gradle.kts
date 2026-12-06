@@ -80,6 +80,7 @@ val syncSharedSources by tasks.registering(Sync::class) {
     filter { line ->
         line.replace(".nativeKeyEvent", ".androidKeyEvent")
             .replace("import androidx.lifecycle.viewmodel.compose.viewModel", "import com.euthopiar.desktop.compat.viewModel")
+            .replace("import androidx.compose.ui.focus.focusRestorer", "import com.euthopiar.desktop.compat.focusRestorer")
             .replace("import coil3.toBitmap", "import com.euthopiar.desktop.compat.toBitmap")
             .replace("rememberNavController()", "com.euthopiar.desktop.compat.rememberDesktopNavController()")
             // Esc / browser-back is the desktop "Back" button

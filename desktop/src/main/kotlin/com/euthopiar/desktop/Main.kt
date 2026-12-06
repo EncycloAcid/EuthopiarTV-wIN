@@ -85,15 +85,23 @@ fun main(args: Array<String>) {
         var toastSerial by remember { mutableStateOf(0) }
         var preFullscreenPlacement by remember { mutableStateOf(WindowPlacement.Floating) }
 
+        var isFullscreen by remember { mutableStateOf(false) }
+
+        // Tracked explicitly: the placement the platform reports back is not reliable everywhere.
         fun setFullscreen(on: Boolean) {
-            if (on && windowState.placement != WindowPlacement.Fullscreen) {
-                preFullscreenPlacement = windowState.placement
+            if (on == isFullscreen) return
+            if (on) {
+                preFullscreenPlacement = windowState.placement.takeIf { it != WindowPlacement.Fullscreen } ?: WindowPlacement.Floating
                 windowState.placement = WindowPlacement.Fullscreen
-            } else if (!on && windowState.placement == WindowPlacement.Fullscreen) {
+            } else {
                 windowState.placement = preFullscreenPlacement
             }
+            isFullscreen = on
         }
 
+        CompositionLocalProvider(
+            androidx.compose.ui.window.LocalWindowExceptionHandlerFactory provides CrashHandler.factory,
+        ) {
         Window(
             onCloseRequest = {
                 activity.onPause(); activity.onStop(); activity.onDestroy()
@@ -107,7 +115,7 @@ fun main(args: Array<String>) {
                 when {
                     e.type == KeyEventType.KeyDown && (e.key == Key.F11 ||
                         (e.key == Key.Enter && e.isAltPressedCompat())) -> {
-                        setFullscreen(windowState.placement != WindowPlacement.Fullscreen); true
+                        setFullscreen(!isFullscreen); true
                     }
                     else -> false
                 }
@@ -161,6 +169,8 @@ fun main(args: Array<String>) {
                 LocalView provides DesktopPlatform.rootView,
                 LocalLifecycleOwner provides DesktopPlatform.lifecycleOwner,
                 LocalViewModelStoreOwner provides RootViewModelStoreOwner,
+                // Haze 1.5 (the Compose 1.7 line) needs a backdrop colour for scaled blur input
+                dev.chrisbanes.haze.LocalHazeStyle provides dev.chrisbanes.haze.HazeStyle(backgroundColor = Color(0xFF0B0B0F), tints = emptyList()),
             ) {
                 Box(Modifier.fillMaxSize()) {
                     activity.Content()
@@ -179,6 +189,7 @@ fun main(args: Array<String>) {
                     }
                 }
             }
+        }
         }
     }
 }
