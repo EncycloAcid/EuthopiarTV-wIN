@@ -202,11 +202,15 @@ dependencies {
 // ---------------------------------------------------------------------------------------------
 
 val generateEuthopiarSources by tasks.registering {
+    // Locals, not script-level vals: the configuration cache cannot store the build script object.
+    val resDir = sharedRes
+    val assetsDir = sharedAssets
+    val versionLabel = appVersionLabel
     val outKotlin = layout.buildDirectory.dir("generated/euthopiar/kotlin")
     val outRes = layout.buildDirectory.dir("generated/euthopiar/resources")
     val localPropsFile = rootProject.file("local.properties")
-    inputs.dir(sharedRes)
-    inputs.dir(sharedAssets)
+    inputs.dir(resDir)
+    inputs.dir(assetsDir)
     if (localPropsFile.exists()) inputs.file(localPropsFile)
     outputs.dir(outKotlin)
     outputs.dir(outRes)
@@ -240,14 +244,14 @@ val generateEuthopiarSources by tasks.registering {
                 const val APPLICATION_ID: String = "com.euthopiar"
                 const val BUILD_TYPE: String = "release"
                 const val VERSION_CODE: Int = 19
-                const val VERSION_NAME: String = "$appVersionLabel"
+                const val VERSION_NAME: String = "$versionLabel"
             }
             """.trimIndent()
         )
 
         // Copy res/ and assets/ onto the classpath and build the R class.
         val types = sortedMapOf<String, MutableMap<String, String>>()
-        sharedRes.listFiles()!!.filter { it.isDirectory }.sortedBy { it.name }.forEach { dir ->
+        resDir.listFiles()!!.filter { it.isDirectory }.sortedBy { it.name }.forEach { dir ->
             val type = dir.name.substringBefore('-')
             if (type == "values") return@forEach
             dir.listFiles()!!.sortedBy { it.name }.forEach { f ->
@@ -259,13 +263,13 @@ val generateEuthopiarSources by tasks.registering {
                 if (entries[name] == null || dir.name.contains("xxxhdpi") || dir.name.contains("nodpi")) entries[name] = rel
             }
         }
-        sharedAssets.walkTopDown().filter { it.isFile }.forEach { f ->
-            f.copyTo(File(rDir, "euthopiar-assets/" + f.relativeTo(sharedAssets).invariantSeparatorsPath), overwrite = true)
+        assetsDir.walkTopDown().filter { it.isFile }.forEach { f ->
+            f.copyTo(File(rDir, "euthopiar-assets/" + f.relativeTo(assetsDir).invariantSeparatorsPath), overwrite = true)
         }
         // strings.xml
         val strings = sortedMapOf<String, String>()
         val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
-            .parse(File(sharedRes, "values/strings.xml"))
+            .parse(File(resDir, "values/strings.xml"))
         val nodes = doc.getElementsByTagName("string")
         for (i in 0 until nodes.length) {
             val n = nodes.item(i)
