@@ -23,8 +23,10 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-val appVersionName = "0.5.2"
-val appVersionLabel = "0.5.2-Beta"
+/** Same version as the Android app; installers need the numeric part only (e.g. 0.5.2). */
+val appVersionLabel: String = Regex("""versionName\s*=\s*"([^"]+)"""")
+    .find(rootProject.file("app/build.gradle.kts").readText())?.groupValues?.get(1) ?: "0.0.0"
+val appVersionName: String = Regex("""^\d+(\.\d+){0,2}""").find(appVersionLabel)?.value ?: "0.0.0"
 
 /** JavaFX ships per-OS jars; the Windows installer is built on Windows (see windows.yml). */
 val javafxPlatform: String = run {

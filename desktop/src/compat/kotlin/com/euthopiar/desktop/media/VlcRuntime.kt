@@ -38,6 +38,8 @@ object VlcRuntime {
                 NativeLibrary.addSearchPath(libName, bundled.absolutePath)
                 NativeLibrary.addSearchPath(RuntimeUtil.getLibVlcCoreLibraryName(), bundled.absolutePath)
                 if (System.getProperty("jna.library.path") == null) System.setProperty("jna.library.path", bundled.absolutePath)
+                // Load libvlccore first so libvlc's dependency resolves from the bundle, not PATH.
+                runCatching { NativeLibrary.getInstance(RuntimeUtil.getLibVlcCoreLibraryName()) }
                 Log.i(TAG, "Using libVLC from ${bundled.absolutePath}")
             } else {
                 NativeDiscovery().discover()

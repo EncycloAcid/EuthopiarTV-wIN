@@ -1,0 +1,87 @@
+name: Windows desktop build
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'core/src/main/**'
+      - 'app/src/main/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - '.github/workflows/windows.yml'
+
+env:
+  VLC_VERSION: 3.0.21
+
+jobs:
+  windows:
+    name: Build Windows installer
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Bundle libVLC
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\vlc.zip"
+          Invoke-WebRequest "https://download.videolan.org/pub/videolan/vlc/$env:VLC_VERSION/win64/vlc-$env:VLC_VERSION-win64.zip" -OutFile $zip
+          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\vlc"
+          $src = "$env:RUNNER_TEMP\vlc\vlc-$env:VLC_VERSION"
+          $dst = "desktop\appResources\windows\vlc"
+          New-Item -ItemType Directory -Force $dst | Out-Null
+          Copy-Item "$src\libvlc.dll","$src\libvlccore.dll" $dst
+          Copy-Item "$src\plugins" $dst -Recurse
+          # Pre-build the plugin cache so the first playback starts without a plugin scan
+          & "$src\vlc-cache-gen.exe" "$dst\plugins"
+          Get-ChildItem $dst | Format-Table Name, Length
+
+      - name: Desktop tests
+        run: ./gradlew :desktop:test --no-daemon
+        env:
+          EUTHOPIAR_VLC_DIR: ${{ github.workspace }}\desktop\appResources\windows\vlc
+
+      - name: Build MSI and EXE
+        run: ./gradlew :desktop:packageMsi :desktop:packageExe --no-daemon
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          TRAKT_CLIENT_SECRET: ${{ secrets.TRAKT_CLIENT_SECRET }}
+          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
+          SUBDL_API_KEY: ${{ secrets.SUBDL_API_KEY }}
+          FREEKZ_KEY_TOKEN: ${{ secrets.FREEKZ_KEY_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: euthopiar-windows
+          path: |
+            desktop/build/compose/binaries/main/msi/*.msi
+            desktop/build/compose/binaries/main/exe/*.exe
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            desktop/build/compose/binaries/main/msi/*.msi
+            desktop/build/compose/binaries/main/exe/*.exe
