@@ -270,11 +270,12 @@ private fun TvAppearanceLivePreviewCard(
     cardScaleMode: CardScaleMode,
     top10Style: Top10Style
 ) {
-    val shape = RoundedCornerShape(14.dp)
-    val bgModifier = if (amoledMode) {
-        Modifier.background(Color.Black)
-    } else {
-        Modifier.background(Brush.verticalGradient(listOf(Color(0xFF15161C), Color(0xFF0B0C10))))
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val shape = if (isDesktop) RoundedCornerShape(8.dp) else RoundedCornerShape(14.dp)
+    val bgModifier = when {
+        isDesktop -> Modifier.background(com.euthopiar.ui.theme.LauncherStyle.RailBackground)
+        amoledMode -> Modifier.background(Color.Black)
+        else -> Modifier.background(Brush.verticalGradient(listOf(Color(0xFF15161C), Color(0xFF0B0C10))))
     }
     val cardCount = when (cardScaleMode) {
         CardScaleMode.COMPACT -> 4
@@ -287,7 +288,11 @@ private fun TvAppearanceLivePreviewCard(
             .fillMaxWidth()
             .clip(shape)
             .then(bgModifier)
-            .border(HairlineWidth, Color.White.copy(alpha = 0.14f), shape)
+            .border(
+                if (isDesktop) 1.dp else HairlineWidth,
+                if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.BorderSubtle else Color.White.copy(alpha = 0.14f),
+                shape
+            )
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {

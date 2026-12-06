@@ -185,7 +185,14 @@ fun TvSettingsMasterDetailScreen(
 
     BackHandler(enabled = !isEmbeddedInTab && onBack != null) { onBack?.invoke() }
 
-    val startPadding = if (isEmbeddedInTab) Dimens.tvRailClearanceStart else Dimens.TvOverscanPadding
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val startPadding = when {
+        isDesktop -> 32.dp
+        isEmbeddedInTab -> Dimens.tvRailClearanceStart
+        else -> Dimens.TvOverscanPadding
+    }
+    val edgePadding = if (isDesktop) 24.dp else Dimens.TvOverscanPadding
+    val endPadding = if (isDesktop) 32.dp else Dimens.TvOverscanPadding
 
     Box(
         modifier = modifier
@@ -198,9 +205,9 @@ fun TvSettingsMasterDetailScreen(
                 .fillMaxSize()
                 .padding(
                     start = startPadding,
-                    top = Dimens.TvOverscanPadding,
-                    end = Dimens.TvOverscanPadding,
-                    bottom = Dimens.TvOverscanPadding
+                    top = edgePadding,
+                    end = endPadding,
+                    bottom = edgePadding
                 ),
             horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
@@ -908,6 +915,7 @@ private fun TvSettingsDetailHeader(
     isPaneActive: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
@@ -917,34 +925,46 @@ private fun TvSettingsDetailHeader(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = title,
-                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 24.sp, letterSpacing = (-0.4).sp, color = Color.White),
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = if (isDesktop) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = if (isDesktop) 21.sp else 24.sp,
+                        letterSpacing = (-0.4).sp,
+                        color = Color.White
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = subtitle,
-                    style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.62f)),
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontSize = if (isDesktop) 13.sp else 16.sp,
+                        color = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.TextMuted else Color.White.copy(alpha = 0.62f)
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.White.copy(alpha = if (isPaneActive) 0.12f else 0.05f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (isPaneActive) {
-                    Text(text = "Active", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Color.White.copy(alpha = 0.90f)))
-                } else {
-                    Text(text = "Edit", style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.62f)))
-                    Icon(imageVector = LucideIcons.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.62f), modifier = Modifier.size(16.dp))
+            if (!isDesktop) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.White.copy(alpha = if (isPaneActive) 0.12f else 0.05f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (isPaneActive) {
+                        Text(text = "Active", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Color.White.copy(alpha = 0.90f)))
+                    } else {
+                        Text(text = "Edit", style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.62f)))
+                        Icon(imageVector = LucideIcons.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.62f), modifier = Modifier.size(16.dp))
+                    }
                 }
             }
         }
-        HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = if (isPaneActive) 0.14f else 0.08f))
+        HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = if (isDesktop) 0.08f else if (isPaneActive) 0.14f else 0.08f))
     }
 }
 

@@ -134,11 +134,13 @@ private fun TvUpdateStatusHeroCard(
     onInstallReady: (java.io.File, String) -> Unit,
     onViewChangelog: (ReleaseInfo) -> Unit
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val shape = if (isDesktop) RoundedCornerShape(8.dp) else RoundedCornerShape(14.dp)
     val isChecking = updateState is UpdateCheckState.Checking
+    val appLabel = if (isDesktop) "Euthopiar" else "Euthopiar TV"
     val statusLine = when (updateState) {
-        UpdateCheckState.Idle -> "Check GitHub for the latest Euthopiar TV release"
-        UpdateCheckState.Checking -> "Checking Euthopiar TV releases..."
+        UpdateCheckState.Idle -> "Check GitHub for the latest $appLabel release"
+        UpdateCheckState.Checking -> "Checking $appLabel releases..."
         is UpdateCheckState.UpdateAvailable -> "New release ${updateState.release.tagName} is available"
         is UpdateCheckState.UpToDate -> "You are running the latest version (v$currentVersion)"
         is UpdateCheckState.Error -> updateState.message
@@ -148,18 +150,25 @@ private fun TvUpdateStatusHeroCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(HairlineWidth, Color.White.copy(alpha = 0.10f), shape)
+            .background(if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.RailBackground else Color.White.copy(alpha = 0.05f))
+            .border(
+                if (isDesktop) 1.dp else HairlineWidth,
+                if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.BorderSubtle else Color.White.copy(alpha = 0.10f),
+                shape
+            )
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "Euthopiar TV v$currentVersion",
-                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 19.sp, fontFeatureSettings = "tnum", color = Color.White)
+                text = "$appLabel v$currentVersion",
+                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.SemiBold, fontSize = if (isDesktop) 17.sp else 19.sp, fontFeatureSettings = "tnum", color = Color.White)
             )
             Box(
-                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 10.dp, vertical = 4.dp)
+                modifier = Modifier
+                    .clip(if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.InnerShape else RoundedCornerShape(6.dp))
+                    .background(if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated else Color.White.copy(alpha = 0.08f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = if (includePrereleases) "Pre-release channel" else "Stable channel",

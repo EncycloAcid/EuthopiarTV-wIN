@@ -159,14 +159,15 @@ fun TvRepoPluginsOverlay(
     viewModel: PluginManagerViewModel,
     onDismiss: () -> Unit
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val isAmoled = LocalAmoledMode.current
     TvModalGlassContainer(
         onDismissRequest = onDismiss,
         maxWidth = Dp.Unspecified,
-        horizontalMargin = Dimens.TvOverscanPadding,
-        verticalMargin = Dimens.TvOverscanPadding,
+        horizontalMargin = if (isDesktop) 32.dp else Dimens.TvOverscanPadding,
+        verticalMargin = if (isDesktop) 24.dp else Dimens.TvOverscanPadding,
         contentPadding = PaddingValues(28.dp),
-        shape = RoundedCornerShape(24.dp),
+        shape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.DialogShape else RoundedCornerShape(24.dp),
         hazeState = null,
         disableWindowBlur = isAmoled,
         modifier = Modifier.fillMaxSize()
@@ -183,13 +184,21 @@ fun TvRepoPluginsOverlay(
 
 @Composable
 private fun TvRepoCategoryTrack(selectedCategory: String, onSelectCategory: (String) -> Unit) {
-    val trackShape = RoundedCornerShape(12.dp)
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val trackShape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else RoundedCornerShape(12.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(trackShape)
-            .background(Color.White.copy(alpha = 0.055f), trackShape)
-            .border(HairlineWidth, Color.White.copy(alpha = 0.09f), trackShape)
+            .background(
+                if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.RailBackground else Color.White.copy(alpha = 0.055f),
+                trackShape
+            )
+            .border(
+                if (isDesktop) 1.dp else HairlineWidth,
+                if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.BorderSubtle else Color.White.copy(alpha = 0.09f),
+                trackShape
+            )
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
