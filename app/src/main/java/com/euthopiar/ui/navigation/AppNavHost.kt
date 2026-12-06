@@ -618,6 +618,13 @@ fun AppNavHost(
                         startDestination = NavTab.HOME.route,
                         modifier = Modifier
                             .fillMaxSize()
+                            .padding(
+                                top = if (NavChrome.useTopBar && showNavRail && normalizedRoute != NavTab.HOME.route) {
+                                    TopNavState.height
+                                } else {
+                                    0.dp
+                                }
+                            )
                             .focusRequester(mainContentFocusRequester)
                             .focusRestorer()
                             .focusGroup(),
@@ -1680,34 +1687,41 @@ fun AppNavHost(
         }
                 }
 
-            if (showNavRail) {
-                AdaptiveNavigationRail(
-                    currentRoute = currentRoute,
-                    onTabSelected = { tab ->
-                        if (tab == NavTab.HOME) {
-                            tvContentFocusMemory?.let { mem ->
-                                if (mem.hasSavedFocusTarget(NavTab.HOME.route)) {
-                                    mem.markPendingRestore(NavTab.HOME.route)
-                                }
-                            }
-                            navController.popBackStack(NavTab.HOME.route, inclusive = false)
-                        } else {
-                            if (tab == NavTab.SEARCH || tab == NavTab.LIBRARY) {
-                                tvContentFocusMemory?.let { mem ->
-                                    if (mem.hasSavedFocusTarget(tab.route)) {
-                                        mem.markPendingRestore(tab.route)
-                                    }
-                                }
-                            }
-                            navController.navigate(tab.route) {
-                                popUpTo(navController.graph.startDestinationId) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
+            val onNavTabSelected: (NavTab) -> Unit = { tab ->
+                    if (tab == NavTab.HOME) {
+                        tvContentFocusMemory?.let { mem ->
+                            if (mem.hasSavedFocusTarget(NavTab.HOME.route)) {
+                                mem.markPendingRestore(NavTab.HOME.route)
                             }
                         }
-                    },
+                        navController.popBackStack(NavTab.HOME.route, inclusive = false)
+                    } else {
+                        if (tab == NavTab.SEARCH || tab == NavTab.LIBRARY) {
+                            tvContentFocusMemory?.let { mem ->
+                                if (mem.hasSavedFocusTarget(tab.route)) {
+                                    mem.markPendingRestore(tab.route)
+                                }
+                            }
+                        }
+                        navController.navigate(tab.route) {
+                            popUpTo(navController.graph.startDestinationId) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                }
+            if (showNavRail && NavChrome.useTopBar) {
+                TopNavBar(
+                    currentRoute = currentRoute,
+                    onTabSelected = onNavTabSelected,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            } else if (showNavRail) {
+                AdaptiveNavigationRail(
+                    currentRoute = currentRoute,
+                    onTabSelected = onNavTabSelected,
                     onTabReselected = { tab ->
                         val currentDest = navController.currentDestination?.route
                         if (currentDest != null && normalizeNavTabRoute(currentDest) != tab.route) {

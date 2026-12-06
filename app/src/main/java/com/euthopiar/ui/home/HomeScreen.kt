@@ -265,6 +265,13 @@ fun HomeScreen(
     val windowDimensions = rememberWindowDimensions()
     val isReducedMotion = LocalReduceMotion.current
     val lazyListState = rememberLazyListState()
+    if (com.euthopiar.ui.navigation.NavChrome.useTopBar) {
+        LaunchedEffect(lazyListState) {
+            androidx.compose.runtime.snapshotFlow {
+                lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 80
+            }.collect { com.euthopiar.ui.navigation.TopNavState.contentScrolled.value = it }
+        }
+    }
     val coroutineScope = rememberCoroutineScope()
     val navbarVisible = com.euthopiar.ui.navigation.LocalNavbarVisible.current
     val railFocusRequester = LocalTvRailFocusRequester.current
@@ -546,6 +553,17 @@ fun HomeScreen(
                         tvContentFocusMemory?.isPendingRestore(tvContentFocusRoute) == true
 
                     val currentTabIndex = state.availableTabs.indexOf(selectedTab).coerceAtLeast(0)
+                    if (com.euthopiar.ui.navigation.NavChrome.useTopBar) {
+                        val tabsForTopBar = state.availableTabs
+                        LaunchedEffect(tabsForTopBar, currentTabIndex) {
+                            val nav = com.euthopiar.ui.navigation.TopNavState
+                            nav.homeCategories.value = tabsForTopBar.map { it.label }
+                            nav.selectedHomeCategory.intValue = currentTabIndex
+                            nav.onHomeCategorySelected = { index ->
+                                if (index in tabsForTopBar.indices) viewModel.selectTab(tabsForTopBar[index])
+                            }
+                        }
+                    }
                     val rowsForTab = state.rowsByTab[selectedTab] ?: state.filteredRows
                     val rankedTop10 = remember(rowsForTab) {
                         rowsForTab.firstOrNull { row ->
@@ -786,7 +804,7 @@ fun HomeScreen(
                                     isFeedScrolling = { isFeedScrolling },
                                     playFocusRequester = heroPlayFocusRequester,
                                     categoryOptions = remember(windowDimensions.isTV, state.availableTabs) {
-                                        if (windowDimensions.isTV && state.availableTabs.size > 1) {
+                                        if (windowDimensions.isTV && !com.euthopiar.ui.navigation.NavChrome.useTopBar && state.availableTabs.size > 1) {
                                             state.availableTabs.map { it.label }
                                         } else {
                                             emptyList()
@@ -811,7 +829,7 @@ fun HomeScreen(
                             }
 
                             // 2. Category Selector (Mobile: Snap Wheel below Hero; TV: Top-Center HeroCategoryBar notch unless Hero is empty)
-                            if (state.availableTabs.size > 1 && (!windowDimensions.isTV || state.heroItems.isEmpty())) {
+                            if (!com.euthopiar.ui.navigation.NavChrome.useTopBar && state.availableTabs.size > 1 && (!windowDimensions.isTV || state.heroItems.isEmpty())) {
                                 item(key = "category_tabs", contentType = if (windowDimensions.isTV) "hero_category_bar" else "snap_wheel") {
                                     if (windowDimensions.isTV) {
                                         Box(

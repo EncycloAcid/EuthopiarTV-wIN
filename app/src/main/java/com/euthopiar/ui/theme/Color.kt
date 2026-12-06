@@ -25,7 +25,7 @@ val LocalAppSurfaces = staticCompositionLocalOf<AppSurfaces> {
 // Semantic Color Tokens (Calm Dark Design System)
 // ============================================================================
 
-val Background = Color(0xFF0B0B0F)
+val Background = if (com.euthopiar.ui.navigation.NavChrome.useTopBar) Color(0xFF141414) else Color(0xFF0B0B0F)
 val SurfaceLow = Color(0xFF14141A)     // Cards, content rows, poster surfaces
 val SurfaceMid = Color(0xFF1C1C24)     // Bottom sheets, dialogs, search inputs
 val SurfaceHigh = Color(0xFF26262F)    // Selected pills, pressed surfaces
