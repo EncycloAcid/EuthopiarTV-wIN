@@ -14,7 +14,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1404,7 +1406,7 @@ fun TvHorizontalMediaCard(
     }
 }
 
-internal val TV_CARD_GUTTER_HEIGHT = 18.dp
+internal val TV_CARD_GUTTER_HEIGHT = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) 6.dp else 18.dp
 
 /**
  * Shared TV showcase card frame holding an unscaled D-pad focus/hit slot around a GPU-scaled
@@ -1430,32 +1432,36 @@ internal fun TvShowcaseCardFrame(
     rimOverlay: @Composable BoxScope.(focusProgressProvider: () -> Float) -> Unit = {},
     content: @Composable BoxScope.(focusProgressProvider: () -> Float) -> Unit
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val effectiveFocusedScale = if (isDesktop) 1f else focusedScale
     val reduceMotion = LocalReduceMotion.current
     val isAmoled = LocalAmoledMode.current
     val density = LocalDensity.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPointerPressed by interactionSource.collectIsPressedAsState()
+    val isHovered by interactionSource.collectIsHoveredAsState()
 
     var isFocused by remember { mutableStateOf(false) }
     var isKeyPressed by remember { mutableStateOf(false) }
     var longPressConsumed by remember { mutableStateOf(false) }
 
+    val isActive = isFocused || (isDesktop && isHovered)
     val isPressed = isPointerPressed || isKeyPressed
 
     val scope = rememberCoroutineScope()
     val motionState = remember(contentDescription) {
         TvCardMotionState(
-            initialFocused = isFocused,
+            initialFocused = isActive,
             initialPressed = false,
-            focusedScale = focusedScale
+            focusedScale = effectiveFocusedScale
         )
     }
 
     SideEffect {
         motionState.sync(
-            isFocused = isFocused,
+            isFocused = isActive,
             isPressed = isPressed,
-            focusedScale = focusedScale,
+            focusedScale = effectiveFocusedScale,
             reduceMotion = reduceMotion,
             scope = scope
         )
@@ -1472,7 +1478,7 @@ internal fun TvShowcaseCardFrame(
         modifier = modifier
             .width(cardWidth)
             .height(cardHeight + TV_CARD_GUTTER_HEIGHT)
-            .zIndex(if (isFocused) 10f else 0f)
+            .zIndex(if (isActive) 10f else 0f)
     ) {
         // Focus target sits on an UNSCALED card slot so horizontal navigation never alters
         // focus rect height/Y or triggers vertical LazyColumn bring-into-view jiggle.
@@ -1557,6 +1563,9 @@ internal fun TvShowcaseCardFrame(
                     }
                 )
                 .trackTvContentFocus(focusKey = focusKey)
+                .then(
+                    if (isDesktop) Modifier.hoverable(interactionSource) else Modifier
+                )
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -1566,7 +1575,7 @@ internal fun TvShowcaseCardFrame(
                     onClick = onClick
                 )
         ) {
-            if (!isAmoled && !com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+            if (!isAmoled && !isDesktop) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1631,82 +1640,100 @@ internal fun TvShowcaseCardFrame(
                         shape = cardShape
                         clip = true
                     }
-                    .background(SurfaceLow)
+                    .background(if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground else SurfaceLow)
             ) {
                 content(focusProgressProvider)
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .drawWithCache {
-                            val restingStrokePx = (if (subtleBottomOutline) 0.55f else 0.72f).dp.toPx()
-                            val focusedStrokePx = (if (subtleBottomOutline) 0.80f else 1.00f).dp.toPx()
-                            val restingHalf = restingStrokePx * 0.5f
-                            val focusedHalf = focusedStrokePx * 0.5f
-                            val restingRadius = CornerRadius((cornerRadiusPx - restingHalf).coerceAtLeast(0f))
-                            val focusedRadius = CornerRadius((cornerRadiusPx - focusedHalf).coerceAtLeast(0f))
-                            val restingTopLeft = Offset(restingHalf, restingHalf)
-                            val focusedTopLeft = Offset(focusedHalf, focusedHalf)
-                            val restingSize = Size(size.width - restingStrokePx, size.height - restingStrokePx)
-                            val focusedSize = Size(size.width - focusedStrokePx, size.height - focusedStrokePx)
-                            val restingBrush = Brush.verticalGradient(
-                                0.00f to Color.White.copy(alpha = if (subtleBottomOutline) 0.08f else 0.13f),
-                                0.36f to Color.White.copy(alpha = if (subtleBottomOutline) 0.03f else 0.08f),
-                                0.82f to Color.White.copy(alpha = if (subtleBottomOutline) 0f else 0.10f),
-                                1.00f to Color.White.copy(alpha = if (subtleBottomOutline) 0f else 0.11f)
+                if (isDesktop) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .border(
+                                width = 1.dp,
+                                color = if (isActive) {
+                                    com.euthopiar.ui.theme.LauncherStyle.BorderActive
+                                } else {
+                                    com.euthopiar.ui.theme.LauncherStyle.BorderSubtle
+                                },
+                                shape = cardShape
                             )
-                            val focusedBrush = Brush.verticalGradient(
-                                0.00f to Color.White.copy(alpha = if (subtleBottomOutline) 0.36f else 0.39f),
-                                0.36f to Color.White.copy(alpha = if (subtleBottomOutline) 0.13f else 0.19f),
-                                0.82f to Color.White.copy(alpha = if (subtleBottomOutline) 0.015f else 0.22f),
-                                1.00f to Color.White.copy(alpha = if (subtleBottomOutline) 0f else 0.24f)
-                            )
-                            val restingStroke = Stroke(width = restingStrokePx)
-                            val focusedStroke = Stroke(width = focusedStrokePx)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawWithCache {
+                                val restingStrokePx = (if (subtleBottomOutline) 0.55f else 0.72f).dp.toPx()
+                                val focusedStrokePx = (if (subtleBottomOutline) 0.80f else 1.00f).dp.toPx()
+                                val restingHalf = restingStrokePx * 0.5f
+                                val focusedHalf = focusedStrokePx * 0.5f
+                                val restingRadius = CornerRadius((cornerRadiusPx - restingHalf).coerceAtLeast(0f))
+                                val focusedRadius = CornerRadius((cornerRadiusPx - focusedHalf).coerceAtLeast(0f))
+                                val restingTopLeft = Offset(restingHalf, restingHalf)
+                                val focusedTopLeft = Offset(focusedHalf, focusedHalf)
+                                val restingSize = Size(size.width - restingStrokePx, size.height - restingStrokePx)
+                                val focusedSize = Size(size.width - focusedStrokePx, size.height - focusedStrokePx)
+                                val restingBrush = Brush.verticalGradient(
+                                    0.00f to Color.White.copy(alpha = if (subtleBottomOutline) 0.08f else 0.13f),
+                                    0.36f to Color.White.copy(alpha = if (subtleBottomOutline) 0.03f else 0.08f),
+                                    0.82f to Color.White.copy(alpha = if (subtleBottomOutline) 0f else 0.10f),
+                                    1.00f to Color.White.copy(alpha = if (subtleBottomOutline) 0f else 0.11f)
+                                )
+                                val focusedBrush = Brush.verticalGradient(
+                                    0.00f to Color.White.copy(alpha = if (subtleBottomOutline) 0.36f else 0.39f),
+                                    0.36f to Color.White.copy(alpha = if (subtleBottomOutline) 0.13f else 0.19f),
+                                    0.82f to Color.White.copy(alpha = if (subtleBottomOutline) 0.015f else 0.22f),
+                                    1.00f to Color.White.copy(alpha = if (subtleBottomOutline) 0f else 0.24f)
+                                )
+                                val restingStroke = Stroke(width = restingStrokePx)
+                                val focusedStroke = Stroke(width = focusedStrokePx)
 
-                            onDrawBehind {
-                                val progress = motionState.focusProgress.coerceIn(0f, 1f)
-                                val restAlpha = 1f - progress
-                                if (restAlpha > 0.01f) {
-                                    drawRoundRect(
-                                        brush = restingBrush,
-                                        topLeft = restingTopLeft,
-                                        size = restingSize,
-                                        cornerRadius = restingRadius,
-                                        alpha = restAlpha,
-                                        style = restingStroke
-                                    )
-                                }
-                                if (progress > 0.01f) {
-                                    drawRoundRect(
-                                        brush = focusedBrush,
-                                        topLeft = focusedTopLeft,
-                                        size = focusedSize,
-                                        cornerRadius = focusedRadius,
-                                        alpha = progress,
-                                        style = focusedStroke
-                                    )
+                                onDrawBehind {
+                                    val progress = motionState.focusProgress.coerceIn(0f, 1f)
+                                    val restAlpha = 1f - progress
+                                    if (restAlpha > 0.01f) {
+                                        drawRoundRect(
+                                            brush = restingBrush,
+                                            topLeft = restingTopLeft,
+                                            size = restingSize,
+                                            cornerRadius = restingRadius,
+                                            alpha = restAlpha,
+                                            style = restingStroke
+                                        )
+                                    }
+                                    if (progress > 0.01f) {
+                                        drawRoundRect(
+                                            brush = focusedBrush,
+                                            topLeft = focusedTopLeft,
+                                            size = focusedSize,
+                                            cornerRadius = focusedRadius,
+                                            alpha = progress,
+                                            style = focusedStroke
+                                        )
+                                    }
                                 }
                             }
-                        }
-                )
+                    )
+                }
 
                 rimOverlay(focusProgressProvider)
             }
         }
 
-        val showLightBar by remember(motionState) {
-            derivedStateOf { motionState.underlineAlpha > 0.001f }
-        }
-        if (isFocused || showLightBar) {
-            TvCardFocusLightBar(
-                alphaProvider = underlineAlphaProvider,
-                expandProvider = underlineExpandProvider,
-                barWidth = lightBarWidth,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 1.dp)
-            )
+        if (!isDesktop) {
+            val showLightBar by remember(motionState) {
+                derivedStateOf { motionState.underlineAlpha > 0.001f }
+            }
+            if (isFocused || showLightBar) {
+                TvCardFocusLightBar(
+                    alphaProvider = underlineAlphaProvider,
+                    expandProvider = underlineExpandProvider,
+                    barWidth = lightBarWidth,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 1.dp)
+                )
+            }
         }
     }
 }
@@ -1727,6 +1754,75 @@ internal fun TvContinueWatchingClearAllCard(
     val cornerRadius = CardDimensions.tvShowcaseCornerRadius(scaleMode)
     val cardShape = RoundedCornerShape(cornerRadius)
     val countLabel = if (itemCount == 1) "1 item" else "$itemCount items"
+
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        val interaction = remember { MutableInteractionSource() }
+        val hovered by interaction.collectIsHoveredAsState()
+        var isFocused by remember { mutableStateOf(false) }
+        val active = hovered || isFocused
+        Box(
+            modifier = modifier
+                .width(176.dp)
+                .height(cardHeight)
+                .clip(cardShape)
+                .background(
+                    if (active) com.euthopiar.ui.theme.LauncherStyle.SurfaceHover
+                    else com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground,
+                    cardShape
+                )
+                .border(
+                    1.dp,
+                    if (active) com.euthopiar.ui.theme.LauncherStyle.BorderActive
+                    else com.euthopiar.ui.theme.LauncherStyle.BorderSubtle,
+                    cardShape
+                )
+                .hoverable(interaction)
+                .tvClickable(
+                    shape = cardShape,
+                    focusedScale = 1f,
+                    pressScale = 0.985f,
+                    focusedBorderWidth = 0.dp,
+                    focusedElevation = 0.dp,
+                    focusKey = "cw:clear_all",
+                    focusFallbackKey = "cw",
+                    onFocusChange = { isFocused = it },
+                    onClickLabel = "Clear All Continue Watching ($countLabel)",
+                    onClick = onClick
+                )
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = com.euthopiar.ui.icons.LucideIcons.Delete,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = "Clear All",
+                    style = com.euthopiar.ui.theme.AppTypography.titleSmall.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    ),
+                    maxLines = 1
+                )
+                Text(
+                    text = countLabel,
+                    style = com.euthopiar.ui.theme.AppTypography.bodySmall.copy(
+                        fontSize = 12.sp,
+                        color = com.euthopiar.ui.theme.LauncherStyle.TextMuted
+                    ),
+                    maxLines = 1
+                )
+            }
+        }
+        return
+    }
 
     var isFocused by remember { mutableStateOf(false) }
     val glassColors = rememberTvGlassFocusColors(

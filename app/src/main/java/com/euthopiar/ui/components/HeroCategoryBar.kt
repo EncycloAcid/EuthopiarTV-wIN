@@ -429,7 +429,12 @@ internal fun Modifier.tvCategoryDockGlassSurface(
     isTopNotch: Boolean,
     notchBottomCornerRadius: androidx.compose.ui.unit.Dp,
     moodColor: Color = Color.Unspecified
-): Modifier = composed {
+): Modifier = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+    this
+        .clip(shape)
+        .background(com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground, shape)
+        .border(1.dp, com.euthopiar.ui.theme.LauncherStyle.BorderSubtle, shape)
+} else composed {
     val isLowEndDevice = LocalLowEndDevice.current
     val anchorAlpha = when {
         isAmoled && isTopNotch -> 0.68f
@@ -459,7 +464,8 @@ internal fun Modifier.tvCategoryDockGlassSurface(
         if (isAmoled) Color.Black else Color(0xFF05070C),
         0.34f
     ).copy(alpha = (fallbackColor.alpha + 0.06f).coerceAtMost(0.96f))
-    val usesHaze = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
+    val usesHaze = com.euthopiar.ui.navigation.NavChrome.useLiveBlur &&
+        !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
 
     this
         .clip(shape)

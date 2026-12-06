@@ -5,6 +5,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -610,6 +613,29 @@ private fun TvQuickGlassPill(
         reduceMotion = reduceMotion
     )
 
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val active = isFocused || (isDesktop && hovered)
+    val buttonShape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else CircleShape
+    val desktopContainer = when {
+        isPrimaryGlass -> if (active) com.euthopiar.ui.theme.LauncherStyle.PrimaryFillHover else com.euthopiar.ui.theme.LauncherStyle.PrimaryFill
+        isDestructive -> if (active) Color(0xFF3A1616) else Color(0xFF231212)
+        active -> com.euthopiar.ui.theme.LauncherStyle.SurfaceHover
+        else -> com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated
+    }
+    val desktopContent = when {
+        isPrimaryGlass -> com.euthopiar.ui.theme.LauncherStyle.PrimaryInk
+        isDestructive -> Color(0xFFFCA5A5)
+        else -> Color.White
+    }
+    val desktopBorder = when {
+        isPrimaryGlass -> Color.Transparent
+        isDestructive -> if (active) Color(0xFFEF4444).copy(alpha = 0.55f) else Color(0xFFEF4444).copy(alpha = 0.28f)
+        active -> com.euthopiar.ui.theme.LauncherStyle.BorderActive
+        else -> com.euthopiar.ui.theme.LauncherStyle.BorderControl
+    }
+
     val borderColor = if (isDestructive && isFocused) {
         Error.copy(alpha = 0.40f)
     } else {
@@ -617,6 +643,7 @@ private fun TvQuickGlassPill(
     }
 
     val iconTint = when {
+        isDesktop -> desktopContent
         isFocused -> glassColors.contentColor
         isActiveTint -> lerp(glassColors.contentColor, Accent, 0.85f)
         isDestructive -> Color(0xFFFCA5A5)
@@ -625,10 +652,11 @@ private fun TvQuickGlassPill(
 
     Box(
         modifier = modifier
-            .height(pillHeight)
-            .zIndex(if (isFocused) 2f else 0f)
+            .height(if (isDesktop) 42.dp else pillHeight)
+            .zIndex(if (active) 2f else 0f)
+            .then(if (isDesktop) Modifier.hoverable(interaction) else Modifier)
             .tvClickable(
-                shape = CircleShape,
+                shape = buttonShape,
                 focusedScale = EuthopiarMotionTokens.ControlFocusScale,
                 pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 focusedBorderWidth = 0.dp,
@@ -637,9 +665,9 @@ private fun TvQuickGlassPill(
                 onClickLabel = label,
                 onClick = onClick
             )
-            .clip(CircleShape)
-            .background(glassColors.containerColor)
-            .border(HairlineWidth, borderColor, CircleShape)
+            .clip(buttonShape)
+            .background(if (isDesktop) desktopContainer else glassColors.containerColor)
+            .border(if (isDesktop) 1.dp else HairlineWidth, if (isDesktop) desktopBorder else borderColor, buttonShape)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -651,15 +679,15 @@ private fun TvQuickGlassPill(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(17.dp)
             )
             Text(
                 text = label,
                 style = AppTypography.labelLarge.copy(
-                    fontSize = 16.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = if (isFocused || isPrimaryGlass) FontWeight.Bold else FontWeight.SemiBold,
-                    color = glassColors.contentColor,
+                    fontSize = if (isDesktop) 13.sp else 16.sp,
+                    lineHeight = if (isDesktop) 18.sp else 20.sp,
+                    fontWeight = if (isFocused || isPrimaryGlass) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isDesktop) desktopContent else glassColors.contentColor,
                     platformStyle = PlatformTextStyle(includeFontPadding = false)
                 ),
                 maxLines = 1,

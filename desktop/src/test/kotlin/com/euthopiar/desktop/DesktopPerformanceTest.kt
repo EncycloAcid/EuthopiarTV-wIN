@@ -29,6 +29,10 @@ class DesktopPerformanceTest {
         assertTrue(NavChrome.desktopChrome)
         assertTrue(NavChrome.useLauncherRail)
         assertFalse(NavChrome.useLiveBlur)
+        assertEquals(
+            com.euthopiar.ui.theme.LauncherStyle.PageBackground,
+            com.euthopiar.ui.theme.GlassDefaults.resolveAmbientTvCanvasBase(isAmoled = false)
+        )
     }
 
     @Test

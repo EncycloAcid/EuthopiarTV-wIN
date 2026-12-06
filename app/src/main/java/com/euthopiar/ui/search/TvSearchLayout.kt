@@ -959,7 +959,7 @@ fun TvSearchScreen(
                                         .fillMaxWidth()
                                         .focusRestorer()
                                         .focusGroup()
-                                        .tvHorizontalLeftFeatherFade(enabled = true, fadeColor = null)
+                                        .tvHorizontalLeftFeatherFade(enabled = !com.euthopiar.ui.navigation.NavChrome.desktopChrome, fadeColor = null)
                                         .testTag("tv_search_active_filters_row")
                                 ) {
                                     item(key = "active_label", contentType = "label") {
@@ -1089,7 +1089,7 @@ fun TvSearchScreen(
                                         .fillMaxWidth()
                                         .focusRestorer()
                                         .focusGroup()
-                                        .tvHorizontalLeftFeatherFade(enabled = true, fadeColor = null)
+                                        .tvHorizontalLeftFeatherFade(enabled = !com.euthopiar.ui.navigation.NavChrome.desktopChrome, fadeColor = null)
                                 ) {
                                     item(key = "recent_eyebrow", contentType = "eyebrow") {
                                         Row(

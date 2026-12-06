@@ -191,7 +191,7 @@ object GlassDefaults {
         isAmoled: Boolean,
         moodColor: Color = Color.Unspecified
     ): Color {
-        if (isAmoled) return Color.Black
+        if (isAmoled || com.euthopiar.ui.navigation.NavChrome.desktopChrome) return Color.Black
         val baseSlate = Color(0xFF10131C)
         if (moodColor == Color.Unspecified) return baseSlate
         val hsl = FloatArray(3)
@@ -250,7 +250,12 @@ fun Modifier.heroMoodGlassSurface(
     liftAlpha: Float? = null,
     inputScale: HazeInputScale? = null,
     useWindowBlurTranslucentFill: Boolean = false
-): Modifier = composed {
+): Modifier = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+    this
+        .clip(shape)
+        .background(LauncherStyle.SurfaceBackground, shape)
+        .border(borderWidth.coerceAtLeast(1.dp), LauncherStyle.BorderSubtle, shape)
+} else composed {
     val isLowEndDevice = LocalLowEndDevice.current
     val resolvedAnchorAlpha = anchorAlpha ?: if (isAmoled) 0.68f else 0.46f
     val resolvedLiftAlpha = liftAlpha ?: if (isAmoled) 0.055f else 0.042f
@@ -516,18 +521,22 @@ private class AmbientTvCanvasPainterState {
 fun Modifier.euthopiarAmbientTvCanvas(
     isAmoled: Boolean,
     accentTintProvider: () -> Color
-): Modifier = this.drawWithCache {
-    val holder = AmbientTvCanvasPainterState()
-    onDrawBehind {
-        if (isAmoled) {
-            drawRect(Color.Black)
-        } else {
-            holder.resolve(size = size, accentTint = accentTintProvider())
-            drawRect(holder.baseCanvas)
-            holder.plumeTopRight?.let { drawRect(it) }
-            holder.plumeMidTransition?.let { drawRect(it) }
-            holder.plumeBottomLeft?.let { drawRect(it) }
-            holder.plumeBottomRight?.let { drawRect(it) }
+): Modifier = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+    this.background(LauncherStyle.PageBackground)
+} else {
+    this.drawWithCache {
+        val holder = AmbientTvCanvasPainterState()
+        onDrawBehind {
+            if (isAmoled) {
+                drawRect(Color.Black)
+            } else {
+                holder.resolve(size = size, accentTint = accentTintProvider())
+                drawRect(holder.baseCanvas)
+                holder.plumeTopRight?.let { drawRect(it) }
+                holder.plumeMidTransition?.let { drawRect(it) }
+                holder.plumeBottomLeft?.let { drawRect(it) }
+                holder.plumeBottomRight?.let { drawRect(it) }
+            }
         }
     }
 }

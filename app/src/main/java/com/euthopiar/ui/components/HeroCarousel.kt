@@ -23,6 +23,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import com.euthopiar.ui.theme.Accent
@@ -995,6 +998,21 @@ internal fun rememberHeroFrostedGlassModifier(
     heroMoodColor: Color,
     isPrimaryGlass: Boolean = false
 ): Modifier {
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        val desktopShape = com.euthopiar.ui.theme.LauncherStyle.ControlShape
+        return remember(isPrimaryGlass) {
+            if (isPrimaryGlass) {
+                Modifier
+                    .clip(desktopShape)
+                    .background(com.euthopiar.ui.theme.LauncherStyle.PrimaryFill, desktopShape)
+            } else {
+                Modifier
+                    .clip(desktopShape)
+                    .background(com.euthopiar.ui.theme.LauncherStyle.SurfaceButtonSecondary, desktopShape)
+                    .border(1.dp, com.euthopiar.ui.theme.LauncherStyle.BorderControl, desktopShape)
+            }
+        }
+    }
     val isAmoled = LocalAmoledMode.current
     return remember(heroHazeState, shape, heroMoodColor, isPrimaryGlass, isAmoled) {
         Modifier.heroMoodGlassSurface(
@@ -1556,6 +1574,53 @@ internal fun TvHeroGlassPillButton(
     solid: Boolean = false,
     content: @Composable BoxScope.(contentTint: Color, focusProgress: Float) -> Unit
 ) {
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        val interaction = remember { MutableInteractionSource() }
+        val hovered by interaction.collectIsHoveredAsState()
+        var isFocused by remember { mutableStateOf(false) }
+        val active = (hovered || isFocused) && enabled
+        val desktopShape = com.euthopiar.ui.theme.LauncherStyle.ControlShape
+        val bgColor = when {
+            solid -> if (active) com.euthopiar.ui.theme.LauncherStyle.PrimaryFillHover else com.euthopiar.ui.theme.LauncherStyle.PrimaryFill
+            active -> com.euthopiar.ui.theme.LauncherStyle.SurfaceHover
+            else -> com.euthopiar.ui.theme.LauncherStyle.SurfaceButtonSecondary
+        }
+        val borderColor = when {
+            solid -> Color.Transparent
+            active -> com.euthopiar.ui.theme.LauncherStyle.BorderActive
+            else -> com.euthopiar.ui.theme.LauncherStyle.BorderControl
+        }
+        val contentTint = if (solid) com.euthopiar.ui.theme.LauncherStyle.PrimaryInk else Color.White
+        Box(
+            modifier = modifier
+                .clip(desktopShape)
+                .background(bgColor, desktopShape)
+                .border(1.dp, borderColor, desktopShape)
+                .hoverable(interaction, enabled = enabled)
+                .tvClickable(
+                    shape = desktopShape,
+                    enabled = enabled,
+                    focusedScale = 1f,
+                    pressScale = 0.985f,
+                    focusedBorderWidth = 0.dp,
+                    focusedElevation = 0.dp,
+                    focusKey = focusKey,
+                    focusFallbackKey = focusFallbackKey,
+                    onFocusChange = { focused ->
+                        isFocused = focused
+                        onFocusChange?.invoke(focused)
+                    },
+                    onClickLabel = onClickLabel,
+                    onLongClick = onLongClick,
+                    onClick = onClick
+                )
+                .padding(contentPadding),
+            contentAlignment = Alignment.Center
+        ) {
+            content(contentTint, if (active || solid) 1f else 0f)
+        }
+        return
+    }
     var isFocused by remember { mutableStateOf(false) }
     val focusProgress by animateFloatAsState(
         targetValue = if (isFocused) 1f else 0f,

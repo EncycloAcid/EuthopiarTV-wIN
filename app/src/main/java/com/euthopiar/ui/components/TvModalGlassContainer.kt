@@ -10,6 +10,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -164,7 +167,11 @@ fun TvModalGlassContainer(
     horizontalMargin: Dp = 24.dp,
     verticalMargin: Dp = 16.dp,
     contentPadding: PaddingValues = PaddingValues(24.dp),
-    shape: Shape = RoundedCornerShape(EuthopiarGlassTokens.RadiusDialog),
+    shape: Shape = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        com.euthopiar.ui.theme.LauncherStyle.DialogShape
+    } else {
+        RoundedCornerShape(EuthopiarGlassTokens.RadiusDialog)
+    },
     hazeState: HazeState? = null,
     disableWindowBlur: Boolean = false,
     dismissOnBackPress: Boolean = true,
@@ -430,6 +437,87 @@ fun TvModalPillButton(
 ) {
     val isTv = rememberWindowDimensions().isTV
     val reduceMotion = LocalReduceMotion.current
+
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        val interaction = remember { MutableInteractionSource() }
+        val hovered by interaction.collectIsHoveredAsState()
+        var isFocused by remember { mutableStateOf(false) }
+        val active = (hovered || isFocused) && enabled
+        val shape = com.euthopiar.ui.theme.LauncherStyle.ControlShape
+        val containerColor = when {
+            !enabled -> Color.White.copy(alpha = 0.06f)
+            isPrimary && isDestructive -> if (active) Color(0xFFEF4444) else Color(0xFFDC2626)
+            isPrimary -> if (active) com.euthopiar.ui.theme.LauncherStyle.PrimaryFillHover else com.euthopiar.ui.theme.LauncherStyle.PrimaryFill
+            isDestructive -> if (active) Color(0xFF3A1616) else Color(0xFF231212)
+            active -> com.euthopiar.ui.theme.LauncherStyle.SurfaceHover
+            else -> com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated
+        }
+        val contentColor = when {
+            !enabled -> Color.White.copy(alpha = 0.42f)
+            isPrimary && isDestructive -> Color.White
+            isPrimary -> com.euthopiar.ui.theme.LauncherStyle.PrimaryInk
+            isDestructive -> Color(0xFFFCA5A5)
+            else -> Color.White
+        }
+        val borderColor = when {
+            !enabled -> Color.White.copy(alpha = 0.06f)
+            isPrimary -> Color.Transparent
+            isDestructive -> if (active) Color(0xFFEF4444).copy(alpha = 0.6f) else Color(0xFFEF4444).copy(alpha = 0.28f)
+            active -> com.euthopiar.ui.theme.LauncherStyle.BorderActive
+            else -> com.euthopiar.ui.theme.LauncherStyle.BorderControl
+        }
+        Row(
+            modifier = modifier
+                .defaultMinSize(minHeight = 44.dp)
+                .clip(shape)
+                .background(containerColor, shape)
+                .border(1.dp, borderColor, shape)
+                .hoverable(interaction, enabled = enabled)
+                .tvClickable(
+                    shape = shape,
+                    enabled = enabled,
+                    focusedScale = 1f,
+                    pressScale = 0.985f,
+                    focusedBorderWidth = 0.dp,
+                    focusedElevation = 0.dp,
+                    onFocusChange = { focused ->
+                        isFocused = focused
+                        onFocusChange?.invoke(focused)
+                    },
+                    onClickLabel = text,
+                    onClick = onClick
+                )
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            if (leadingContent != null) {
+                leadingContent(contentColor)
+                Spacer(modifier = Modifier.width(8.dp))
+            } else if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(
+                text = text,
+                style = AppTypography.labelLarge.copy(
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = if (isPrimary) FontWeight.SemiBold else FontWeight.Medium,
+                    color = contentColor
+                ),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        return
+    }
 
     if (isTv) {
         var isFocused by remember { mutableStateOf(false) }

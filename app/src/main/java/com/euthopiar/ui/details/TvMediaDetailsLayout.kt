@@ -843,7 +843,7 @@ internal fun TvMediaDetailsView(
                                         letterSpacing = (-0.8).sp,
                                         lineHeight = 44.sp,
                                         color = Color.White,
-                                        shadow = Shadow(
+                                        shadow = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) null else Shadow(
                                             color = Color.Black.copy(alpha = 0.72f),
                                             offset = Offset(0f, 3f),
                                             blurRadius = 14f
@@ -878,7 +878,7 @@ internal fun TvMediaDetailsView(
                                         lineHeight = 23.sp,
                                         fontWeight = FontWeight.Normal,
                                         color = Color.White.copy(alpha = 0.88f),
-                                        shadow = Shadow(
+                                        shadow = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) null else Shadow(
                                             color = Color.Black.copy(alpha = 0.65f),
                                             offset = Offset(0f, 2f),
                                             blurRadius = 14f
@@ -912,7 +912,7 @@ internal fun TvMediaDetailsView(
                                     )
                                     LinearProgressIndicator(
                                         progress = { heroActionState.progress.coerceIn(0f, 1f) },
-                                        color = Accent,
+                                        color = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) Color.White else Accent,
                                         trackColor = Color.White.copy(alpha = 0.22f),
                                         strokeCap = StrokeCap.Round,
                                         modifier = Modifier
@@ -940,6 +940,7 @@ internal fun TvMediaDetailsView(
                                         reduceMotion = reduceMotion,
                                         onClickLabel = primaryPlayLabel,
                                         onClick = onPlayPrimary,
+                                        solid = com.euthopiar.ui.navigation.NavChrome.desktopChrome,
                                         onFocusChange = { focused ->
                                             if (focused) recordFocusedDetailsKey(TV_DETAILS_HERO_PLAY_KEY)
                                         },
