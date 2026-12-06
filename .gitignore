@@ -30,3 +30,6 @@ __pycache__/
 *.py[cod]
 Refrence Nuviou/
 Refrence Nuviou/**
+
+# libVLC bundled into the Windows installer by CI
+desktop/appResources/windows/vlc/
