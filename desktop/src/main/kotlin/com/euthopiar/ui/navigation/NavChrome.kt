@@ -1,6 +1,8 @@
 package com.euthopiar.ui.navigation
 
-/** Desktop: a top navigation bar (logo, section links, search, profile) instead of the TV side rail. */
+/** Desktop: the launcher layout (slim rail with recents, right-aligned hero, featured grid). */
 object NavChrome {
-    const val useTopBar: Boolean = true
+    const val desktopChrome: Boolean = true
+    const val useTopBar: Boolean = false
+    const val useLauncherRail: Boolean = true
 }

@@ -38,8 +38,8 @@ object Dimens {
     val tvRailOuterMarginVertical = 32.dp
     val tvRailCollapsedWidth = 80.dp
     val tvRailExpandedWidth = 228.dp
-    val tvRailClearanceStart = if (com.euthopiar.ui.navigation.NavChrome.useTopBar) 56.dp else 142.dp
-    val tvRailShowcaseStartInset = if (com.euthopiar.ui.navigation.NavChrome.useTopBar) 56.dp else 142.dp
+    val tvRailClearanceStart = when { com.euthopiar.ui.navigation.NavChrome.useTopBar -> 56.dp; com.euthopiar.ui.navigation.NavChrome.useLauncherRail -> 40.dp; else -> 142.dp }
+    val tvRailShowcaseStartInset = when { com.euthopiar.ui.navigation.NavChrome.useTopBar -> 56.dp; com.euthopiar.ui.navigation.NavChrome.useLauncherRail -> 40.dp; else -> 142.dp }
     val TvOverscanPadding = 48.dp
     val tvRailLeftFeatherStart = 96.dp
     val tvRailLeftFeatherEnd = 126.dp

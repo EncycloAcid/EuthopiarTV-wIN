@@ -619,8 +619,9 @@ fun AppNavHost(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(
+                                start = if (NavChrome.useLauncherRail && showNavRail) DesktopChromeState.railWidth else 0.dp,
                                 top = if (NavChrome.useTopBar && showNavRail && normalizedRoute != NavTab.HOME.route) {
-                                    TopNavState.height
+                                    DesktopChromeState.height
                                 } else {
                                     0.dp
                                 }
@@ -1712,7 +1713,13 @@ fun AppNavHost(
                         }
                     }
                 }
-            if (showNavRail && NavChrome.useTopBar) {
+            if (showNavRail && NavChrome.useLauncherRail) {
+                LauncherRail(
+                    currentRoute = currentRoute,
+                    onTabSelected = onNavTabSelected,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                )
+            } else if (showNavRail && NavChrome.useTopBar) {
                 TopNavBar(
                     currentRoute = currentRoute,
                     onTabSelected = onNavTabSelected,

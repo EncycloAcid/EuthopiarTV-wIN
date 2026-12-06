@@ -24,8 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,18 +40,6 @@ import com.euthopiar.data.profile.ProfileManager
 import com.euthopiar.ui.profile.ProfileAvatarImage
 import com.euthopiar.ui.theme.Accent
 
-/** State the home screen shares with the [TopNavBar]: its category links and the scroll position. */
-object TopNavState {
-    val homeCategories = mutableStateOf<List<String>>(emptyList())
-    val selectedHomeCategory = mutableIntStateOf(0)
-    @Volatile var onHomeCategorySelected: (Int) -> Unit = {}
-    /** True once the home feed has scrolled past the top: the bar turns solid. */
-    val contentScrolled = mutableStateOf(false)
-
-    val height = 68.dp
-    val sideMargin = 56.dp
-}
-
 /**
  * Streaming-style top navigation for desktop: brand on the left, then text links (Home, the home
  * categories, My List), search and the profile avatar on the right. Transparent over the hero,
@@ -67,9 +53,9 @@ fun TopNavBar(
 ) {
     val route = normalizeNavTabRoute(currentRoute)
     val onHome = route == NavTab.HOME.route
-    val categories by TopNavState.homeCategories
-    val selectedCategory by TopNavState.selectedHomeCategory
-    val scrolled by TopNavState.contentScrolled
+    val categories by DesktopChromeState.homeCategories
+    val selectedCategory by DesktopChromeState.selectedHomeCategory
+    val scrolled by DesktopChromeState.contentScrolled
     val solid = scrolled || !onHome
     val bg by animateColorAsState(
         if (solid) Color(0xFF141414) else Color.Transparent,
@@ -82,16 +68,16 @@ fun TopNavBar(
     Box(
         modifier
             .fillMaxWidth()
-            .height(TopNavState.height)
+            .height(DesktopChromeState.height)
             .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)))
             .background(bg)
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = TopNavState.sideMargin).align(Alignment.Center),
+            Modifier.fillMaxWidth().padding(horizontal = DesktopChromeState.sideMargin).align(Alignment.Center),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                Modifier.clip(RoundedCornerShape(4.dp)).clickable { onTabSelected(NavTab.HOME); TopNavState.onHomeCategorySelected(0) },
+                Modifier.clip(RoundedCornerShape(4.dp)).clickable { onTabSelected(NavTab.HOME); DesktopChromeState.onHomeCategorySelected(0) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Image(painterResource(R.drawable.euthopiar_logo_e), contentDescription = null, modifier = Modifier.size(30.dp))
@@ -105,11 +91,11 @@ fun TopNavBar(
             Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
                 // "Home" is the first home category ("All"); the rest are the remaining categories.
                 NavLink("Home", selected = onHome && selectedCategory == 0) {
-                    onTabSelected(NavTab.HOME); TopNavState.onHomeCategorySelected(0)
+                    onTabSelected(NavTab.HOME); DesktopChromeState.onHomeCategorySelected(0)
                 }
                 categories.drop(1).forEachIndexed { i, label ->
                     NavLink(label, selected = onHome && selectedCategory == i + 1) {
-                        onTabSelected(NavTab.HOME); TopNavState.onHomeCategorySelected(i + 1)
+                        onTabSelected(NavTab.HOME); DesktopChromeState.onHomeCategorySelected(i + 1)
                     }
                 }
                 NavLink("My List", selected = route == NavTab.LIBRARY.route) { onTabSelected(NavTab.LIBRARY) }

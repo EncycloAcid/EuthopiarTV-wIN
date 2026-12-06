@@ -14,7 +14,7 @@ object CardDimensions {
      * Desktop (top navigation bar): denser streaming-style rows, about six cards across a
      * typical window, with tight gaps and small corners.
      */
-    private const val desktopDense: Boolean = com.euthopiar.ui.navigation.NavChrome.useTopBar
+    private const val desktopDense: Boolean = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val BaseVerticalCardWidth: Dp = 135.dp
     val BaseHorizontalCardWidth: Dp = 230.dp
     val BaseHorizontalCardHeight: Dp = 130.dp

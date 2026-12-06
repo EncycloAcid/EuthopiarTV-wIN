@@ -1260,7 +1260,7 @@ private fun BoxScope.TvHeroBottomControlBar(
 
     // Desktop (top navigation bar): streaming-style squared buttons, a solid white Play and a
     // translucent grey "More Info", instead of the TV's frosted glass pills.
-    val desktopHeroButtons = com.euthopiar.ui.navigation.NavChrome.useTopBar
+    val desktopHeroButtons = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val heroButtonShape = if (desktopHeroButtons) RoundedCornerShape(6.dp) else ShapeFull
     val heroMoodColor = rememberHeroMoodGlassColor(label = "tvHeroActionPillMood")
     val frostedPrimary = rememberHeroFrostedGlassModifier(
