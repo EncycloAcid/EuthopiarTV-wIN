@@ -11,4 +11,6 @@ object NavChrome {
     const val useTopBar: Boolean = false
     /** A slim launcher-style rail ([LauncherRail]) with recents, and the launcher home layout. */
     const val useLauncherRail: Boolean = false
+    /** Live GPU backdrop blur via Haze. Disabled on desktop where Skia offscreen blur layers hurt frame pacing. */
+    const val useLiveBlur: Boolean = true
 }

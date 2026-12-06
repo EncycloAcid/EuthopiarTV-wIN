@@ -27,9 +27,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import coil3.size.Size
 import com.euthopiar.data.profile.ProfileManager
 import com.euthopiar.ui.components.AppAsyncImage
 import com.euthopiar.ui.profile.ProfileAvatarImage
@@ -37,6 +39,16 @@ import com.euthopiar.ui.profile.ProfileAvatarImage
 private val RailBackground = Color(0xFF0A0A0A)
 private val RailGroup = Color(0xFF161616)
 private val RailDivider = Color.White.copy(alpha = 0.06f)
+private val LauncherNavTabs = listOf(NavTab.HOME, NavTab.SEARCH, NavTab.LIBRARY)
+
+private fun downscaleRailThumb(url: String?): String? {
+    if (url.isNullOrBlank() || !url.contains("image.tmdb.org/t/p/")) return url
+    return url
+        .replace("/t/p/original/", "/t/p/w185/")
+        .replace("/t/p/w1280/", "/t/p/w185/")
+        .replace("/t/p/w780/", "/t/p/w185/")
+        .replace("/t/p/w500/", "/t/p/w185/")
+}
 
 /**
  * Launcher-style desktop rail: the profile avatar at the top, recently watched titles as
@@ -92,10 +104,14 @@ fun LauncherRail(
                             onClick = { DesktopChromeState.onRecentSelected(item) },
                             modifier = Modifier.size(54.dp),
                         ) {
+                            val thumbUrl = remember(item.posterUrl, item.backdropUrl) {
+                                downscaleRailThumb(item.posterUrl ?: item.backdropUrl)
+                            }
                             AppAsyncImage(
-                                model = item.posterUrl ?: item.backdropUrl,
+                                model = thumbUrl,
                                 contentDescription = "Resume ${item.title}",
                                 titleForFallback = item.title,
+                                targetSize = Size(128, 128),
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -106,7 +122,7 @@ fun LauncherRail(
                 Modifier.clip(RoundedCornerShape(10.dp)).background(RailGroup).padding(5.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                listOf(NavTab.HOME, NavTab.SEARCH, NavTab.LIBRARY).forEach { tab ->
+                LauncherNavTabs.forEach { tab ->
                     val selected = route == tab.route
                     RailButton(
                         selected = selected,
@@ -138,7 +154,7 @@ private fun RailButton(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
-    val bg by animateColorAsState(
+    val bgState = animateColorAsState(
         when {
             selected -> Color.White
             hovered || focused -> Color.White.copy(alpha = 0.10f)
@@ -150,7 +166,7 @@ private fun RailButton(
     Box(
         modifier
             .clip(shape)
-            .background(bg)
+            .drawBehind { drawRect(bgState.value) }
             .border(1.dp, border, shape)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),

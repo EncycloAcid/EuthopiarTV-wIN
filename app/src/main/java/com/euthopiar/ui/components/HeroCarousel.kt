@@ -230,7 +230,8 @@ fun HeroCarousel(
 
     val heroHazeState = remember { HazeState() }
     val isLowEndDevice = LocalLowEndDevice.current
-    val isHeroHazeEnabled = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val isHeroHazeEnabled = com.euthopiar.ui.navigation.NavChrome.useLiveBlur &&
+        !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val effectiveHeroHazeState = if (isHeroHazeEnabled) heroHazeState else null
     var hasFocus by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current

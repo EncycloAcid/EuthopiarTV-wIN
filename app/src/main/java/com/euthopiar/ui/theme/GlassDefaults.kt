@@ -274,7 +274,8 @@ fun Modifier.heroMoodGlassSurface(
     }
     val nonHazeBottomFill = lerp(nonHazeFill, if (isAmoled) Color.Black else Color(0xFF05070C), 0.34f)
         .copy(alpha = (nonHazeFill.alpha + 0.06f).coerceAtMost(0.96f))
-    val usesHaze = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
+    val usesHaze = com.euthopiar.ui.navigation.NavChrome.useLiveBlur &&
+        !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
 
     this
         .clip(shape)
@@ -555,7 +556,28 @@ fun Modifier.tvUnevenHeroFeather(
     heroMoodColor: Color,
     baseBg: Color,
     isAmoled: Boolean
-): Modifier = this
+): Modifier = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+    this.drawWithCache {
+        val verticalFade = Brush.verticalGradient(
+            0.00f to Color.Transparent,
+            0.40f to Color.Transparent,
+            0.68f to baseBg.copy(alpha = 0.55f),
+            0.88f to baseBg.copy(alpha = 0.92f),
+            1.00f to baseBg
+        )
+        val leftFade = Brush.horizontalGradient(
+            0.00f to baseBg.copy(alpha = 0.65f),
+            0.35f to baseBg.copy(alpha = 0.25f),
+            0.62f to Color.Transparent
+        )
+        onDrawWithContent {
+            drawContent()
+            drawRect(brush = leftFade)
+            drawRect(brush = verticalFade)
+        }
+    }
+} else {
+    this
     .graphicsLayer {
         compositingStrategy = CompositingStrategy.Offscreen
     }
@@ -622,3 +644,4 @@ fun Modifier.tvUnevenHeroFeather(
             }
         }
     }
+}

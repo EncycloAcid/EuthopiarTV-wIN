@@ -71,21 +71,22 @@ fun <T : View> AndroidView(
     ) {
         val player = sink?.attachedPlayer as? VlcExoPlayer
         if (sink != null && player != null && (sink as View).visibility == View.VISIBLE) {
-            val image = player.frame.value
-            val videoSize = player.videoSize
+            val isTextureOrSurface = sink is android.view.TextureView || sink is android.view.SurfaceView
             val resizeMode = sink.resizeMode
             val sx = sink.videoScaleX
             val sy = sink.videoScaleY
             Canvas(Modifier.fillMaxSize()) {
-                val img = image ?: return@Canvas
+                // Read frame inside draw scope so 30-60fps video updates never trigger recomposition.
+                val img = player.frame.value ?: return@Canvas
+                val videoSize = player.videoSize
                 val cw = size.width
                 val ch = size.height
                 if (cw <= 0f || ch <= 0f) return@Canvas
                 val srcSize = IntSize(img.width, img.height)
-                if (sink is android.view.TextureView || sink is android.view.SurfaceView) {
+                if (isTextureOrSurface) {
                     // TextureView stretches to the view; the app's transform restores the aspect ratio.
                     scale(sx, sy, pivot = Offset(cw / 2f, ch / 2f)) {
-                        drawImage(img, IntOffset.Zero, srcSize, IntOffset.Zero, IntSize(cw.toInt(), ch.toInt()), filterQuality = FilterQuality.Medium)
+                        drawImage(img, IntOffset.Zero, srcSize, IntOffset.Zero, IntSize(cw.toInt(), ch.toInt()), filterQuality = FilterQuality.Low)
                     }
                     return@Canvas
                 }
@@ -106,7 +107,7 @@ fun <T : View> AndroidView(
                 drawImage(
                     img, IntOffset.Zero, srcSize,
                     IntOffset(left.toInt(), top.toInt()), IntSize(dw.toInt(), dh.toInt()),
-                    filterQuality = FilterQuality.Medium,
+                    filterQuality = FilterQuality.Low,
                 )
             }
         }

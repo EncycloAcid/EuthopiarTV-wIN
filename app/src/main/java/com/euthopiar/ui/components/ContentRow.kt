@@ -167,7 +167,10 @@ fun ContentRow(
                 .fillMaxWidth()
                 .focusRestorer()
                 .focusGroup()
-                .tvHorizontalLeftFeatherFade(enabled = isTv && showLeftFeather, fadeColor = if (isTv) null else edgeFadeColor)
+                .tvHorizontalLeftFeatherFade(
+                    enabled = isTv && !com.euthopiar.ui.navigation.NavChrome.desktopChrome && showLeftFeather,
+                    fadeColor = if (isTv) null else edgeFadeColor
+                )
         ) {
             itemsIndexed(
                 items = row.items,

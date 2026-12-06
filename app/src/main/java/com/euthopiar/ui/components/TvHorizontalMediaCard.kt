@@ -260,11 +260,15 @@ private fun readCachedTvCardEnrichment(
     )
 }
 
-private fun TvCardMediaEnrichment.needsNetworkResolution(): Boolean =
-    logoUrl.isNullOrBlank() ||
-        backdropUrl.isNullOrBlank() ||
-        synopsis.isNullOrBlank() ||
-        rating.isNullOrBlank()
+private fun TvCardMediaEnrichment.needsNetworkResolution(isFocused: Boolean = true): Boolean =
+    if (isFocused) {
+        logoUrl.isNullOrBlank() ||
+            backdropUrl.isNullOrBlank() ||
+            synopsis.isNullOrBlank() ||
+            rating.isNullOrBlank()
+    } else {
+        logoUrl.isNullOrBlank() || backdropUrl.isNullOrBlank()
+    }
 
 private suspend fun resolveAndCacheTvCardEnrichment(
     item: MediaItem,
@@ -412,7 +416,7 @@ fun rememberTvCardMediaEnrichment(
     var enrichment by remember(cacheKey) { mutableStateOf(initialEnrichment) }
     val isScrollingState = LocalTvRailScrolling.current
 
-    val needsNetwork = enabled && enrichment.needsNetworkResolution()
+    val needsNetwork = enabled && enrichment.needsNetworkResolution(isFocused = isFocused)
     if (needsNetwork) {
         LaunchedEffect(cacheKey, isFocused) {
             if (isFocused) {
@@ -609,6 +613,7 @@ fun TvCardOverlayLayout(
     metadataRisePx: Float,
     focusProgressProvider: () -> Float,
     modifier: Modifier = Modifier,
+    isFocusedOrAnimating: Boolean = true,
     metadataContent: @Composable () -> Unit,
     logoContent: @Composable () -> Unit,
 ) {
@@ -620,8 +625,11 @@ fun TvCardOverlayLayout(
         }
     ) { measurables, constraints ->
         val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
-        val metadataConstraints = looseConstraints.copy(minWidth = constraints.maxWidth)
-        val metadataPlaceable = if (measurables.isNotEmpty()) measurables[0].measure(metadataConstraints) else null
+        val metadataPlaceable = if (isFocusedOrAnimating && measurables.isNotEmpty()) {
+            measurables[0].measure(looseConstraints.copy(minWidth = constraints.maxWidth))
+        } else {
+            null
+        }
         val logoPlaceable = if (measurables.size > 1) measurables[1].measure(looseConstraints) else null
 
         val metaH = metadataPlaceable?.height ?: 0
@@ -631,21 +639,28 @@ fun TvCardOverlayLayout(
         val liftPx = minOf(effectiveMetaPx, maxAllowedLiftPx)
 
         layout(constraints.maxWidth, constraints.maxHeight) {
-            metadataPlaceable?.placeWithLayer(
-                x = 0,
-                y = constraints.maxHeight - metaH
-            ) {
-                val progress = focusProgressProvider()
-                val logoLiftProgress = (progress / 0.45f).coerceIn(0f, 1f)
-                alpha = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f)
-                translationY = (1f - logoLiftProgress) * metadataRisePx
-            }
-            logoPlaceable?.placeWithLayer(
-                x = 0,
-                y = constraints.maxHeight - logoH
-            ) {
-                val logoLiftProgress = (focusProgressProvider() / 0.45f).coerceIn(0f, 1f)
-                translationY = -liftPx * logoLiftProgress
+            if (!isFocusedOrAnimating) {
+                logoPlaceable?.placeRelative(
+                    x = 0,
+                    y = constraints.maxHeight - logoH
+                )
+            } else {
+                metadataPlaceable?.placeWithLayer(
+                    x = 0,
+                    y = constraints.maxHeight - metaH
+                ) {
+                    val progress = focusProgressProvider()
+                    val logoLiftProgress = (progress / 0.45f).coerceIn(0f, 1f)
+                    alpha = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                    translationY = (1f - logoLiftProgress) * metadataRisePx
+                }
+                logoPlaceable?.placeWithLayer(
+                    x = 0,
+                    y = constraints.maxHeight - logoH
+                ) {
+                    val logoLiftProgress = (focusProgressProvider() / 0.45f).coerceIn(0f, 1f)
+                    translationY = -liftPx * logoLiftProgress
+                }
             }
         }
     }
@@ -1143,16 +1158,22 @@ fun TvHorizontalMediaCard(
                 .background(restingScrimBrush)
         )
 
-        // 3. Focused deepened obsidian atmospheric scrim (pure GPU alpha)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = focusProgressProvider() }
-                .background(focusedVerticalScrimBrush)
-                .background(focusedLeftScrimBrush)
-        )
+        val hasFocusVisuals by remember(focusProgressProvider) {
+            derivedStateOf { focusProgressProvider() > 0.001f }
+        }
 
-            // 5 & 6. Focused Metadata + Custom ClearLogo Overlay Layout (pure GPU placeWithLayer)
+        // 3. Focused deepened obsidian atmospheric scrim (mounted only when focused/animating)
+        if (hasFocusVisuals) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = focusProgressProvider() }
+                    .background(focusedVerticalScrimBrush)
+                    .background(focusedLeftScrimBrush)
+            )
+        }
+
+            // 5 & 6. Focused Metadata + Custom ClearLogo Overlay Layout (pure GPU placeWithLayer when active)
             TvCardOverlayLayout(
                 cardHeightPx = cardHeightPx,
                 notchSafeTopPx = notchSafeTopPx,
@@ -1161,8 +1182,11 @@ fun TvHorizontalMediaCard(
                 fallbackLiftPx = fallbackLiftPx,
                 metadataRisePx = metadataRisePx,
                 focusProgressProvider = focusProgressProvider,
+                isFocusedOrAnimating = hasFocusVisuals,
                 modifier = Modifier.fillMaxSize(),
                 metadataContent = {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        if (hasFocusVisuals) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1309,6 +1333,8 @@ fun TvHorizontalMediaCard(
                                 overflow = TextOverflow.Ellipsis,
                                 style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                             )
+                        }
+                    }
                         }
                     }
                 },
@@ -1540,7 +1566,7 @@ internal fun TvShowcaseCardFrame(
                     onClick = onClick
                 )
         ) {
-            if (!isAmoled) {
+            if (!isAmoled && !com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1669,14 +1695,19 @@ internal fun TvShowcaseCardFrame(
             }
         }
 
-        TvCardFocusLightBar(
-            alphaProvider = underlineAlphaProvider,
-            expandProvider = underlineExpandProvider,
-            barWidth = lightBarWidth,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 1.dp)
-        )
+        val showLightBar by remember(motionState) {
+            derivedStateOf { motionState.underlineAlpha > 0.001f }
+        }
+        if (isFocused || showLightBar) {
+            TvCardFocusLightBar(
+                alphaProvider = underlineAlphaProvider,
+                expandProvider = underlineExpandProvider,
+                barWidth = lightBarWidth,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 1.dp)
+            )
+        }
     }
 }
 

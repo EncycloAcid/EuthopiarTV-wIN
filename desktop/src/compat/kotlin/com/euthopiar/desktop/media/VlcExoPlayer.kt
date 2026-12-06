@@ -123,6 +123,28 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
     private var frameBytes: ByteArray = ByteArray(0)
     private var sourceWidth = 0
     private var sourceHeight = 0
+    private val pendingBitmap = java.util.concurrent.atomic.AtomicReference<Bitmap?>(null)
+    private val framePublishScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var activeBitmap: Bitmap? = null
+    private var previousBitmap: Bitmap? = null
+
+    private fun closeQuietly(bmp: Bitmap?) {
+        if (bmp != null && !bmp.isClosed) runCatching { bmp.close() }
+    }
+
+    private fun publishPendingFrame() {
+        framePublishScheduled.set(false)
+        val next = pendingBitmap.getAndSet(null) ?: return
+        if (released) {
+            closeQuietly(next)
+            return
+        }
+        val retired = previousBitmap
+        previousBitmap = activeBitmap
+        activeBitmap = next
+        frame.value = next.asComposeImageBitmap()
+        closeQuietly(retired)
+    }
 
     private val formatCallback = object : BufferFormatCallback {
         override fun getBufferFormat(w: Int, h: Int): BufferFormat {
@@ -151,6 +173,7 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
     }
 
     private val renderCallback = RenderCallback { _, nativeBuffers, bufferFormat ->
+        if (released) return@RenderCallback
         val info = frameInfo ?: return@RenderCallback
         val buf = nativeBuffers[0]
         buf.rewind()
@@ -161,7 +184,11 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
         bmp.allocPixels(info)
         bmp.installPixels(info, frameBytes, bufferFormat.pitches[0])
         bmp.setImmutable()
-        frame.value = bmp.asComposeImageBitmap()
+        val dropped = pendingBitmap.getAndSet(bmp)
+        closeQuietly(dropped)
+        if (framePublishScheduled.compareAndSet(false, true)) {
+            SwingUtilities.invokeLater { publishPendingFrame() }
+        }
         if (!firstFrameRendered) {
             firstFrameRendered = true
             main { listeners.forEach { it.onRenderedFirstFrame() } }
@@ -610,7 +637,15 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
         surfaceView?.setAttachedPlayer(null)
         listeners.clear()
         analyticsListeners.clear()
-        frame.value = null
+        closeQuietly(pendingBitmap.getAndSet(null))
+        val cleanupBitmaps = {
+            frame.value = null
+            val prev = previousBitmap; previousBitmap = null
+            val cur = activeBitmap; activeBitmap = null
+            closeQuietly(prev)
+            closeQuietly(cur)
+        }
+        if (SwingUtilities.isEventDispatchThread()) cleanupBitmaps() else SwingUtilities.invokeLater(cleanupBitmaps)
         if (p != null) {
             Thread({ runCatching { p.controls().stop(); p.release() } }, "vlc-release").apply { isDaemon = true }.start()
         }

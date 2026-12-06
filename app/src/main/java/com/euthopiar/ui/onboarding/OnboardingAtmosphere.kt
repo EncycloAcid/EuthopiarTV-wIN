@@ -185,7 +185,8 @@ fun Modifier.onboardingGlassSurface(
     borderAlpha: Float = 0.16f,
 ): Modifier = composed {
     val isLowEndDevice = LocalLowEndDevice.current
-    val canBlur = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null && !isAmoled
+    val canBlur = com.euthopiar.ui.navigation.NavChrome.useLiveBlur &&
+        !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null && !isAmoled
     val resolvedCustomFill = customFill ?: OnboardingTokens.GlassFill
     val resolvedFallback = if (isAmoled) {
         Color.Black.copy(alpha = 0.92f)

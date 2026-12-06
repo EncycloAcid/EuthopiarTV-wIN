@@ -65,6 +65,8 @@ fun main(args: Array<String>) {
     DesktopPlatform.install(app)
     if (deepLink != null) DesktopPlatform.launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink))
     app.onCreate()
+    // On JVM, Coil does not auto-discover Application.SingletonImageLoader.Factory; register it explicitly.
+    coil3.SingletonImageLoader.setSafe(app)
 
     val activity = MainActivity()
     DesktopPlatform.activity = activity

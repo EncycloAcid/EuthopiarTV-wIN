@@ -327,7 +327,8 @@ compose.desktop {
     application {
         mainClass = "com.euthopiar.desktop.MainKt"
         jvmArgs += listOf(
-            "-Xmx2g", "-Dfile.encoding=UTF-8", "-Dsun.java2d.d3d=true",
+            "-Xmx2g", "-XX:+UseG1GC", "-XX:MaxGCPauseMillis=12",
+            "-Dfile.encoding=UTF-8", "-Dsun.java2d.d3d=true",
             // WebKit request observation (android.webkit.WebViewClient.shouldInterceptRequest)
             "--add-exports=java.base/sun.net.www.protocol.http=ALL-UNNAMED",
             "--add-exports=java.base/sun.net.www.protocol.https=ALL-UNNAMED",

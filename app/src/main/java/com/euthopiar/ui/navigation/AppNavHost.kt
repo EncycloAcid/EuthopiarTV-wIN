@@ -648,7 +648,13 @@ fun AppNavHost(
                     registry = registry,
                     modifier = Modifier
                         .fillMaxSize()
-                        .hazeSource(state = navbarHazeState),
+                        .then(
+                            if (!NavChrome.desktopChrome && NavChrome.useLiveBlur) {
+                                Modifier.hazeSource(state = navbarHazeState)
+                            } else {
+                                Modifier
+                            }
+                        ),
                     onMediaClick = { item: MediaItem ->
                         navController.navigateSafely(
                             buildDetailsRoute(
@@ -723,7 +729,13 @@ fun AppNavHost(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
-                        .hazeSource(state = navbarHazeState)
+                        .then(
+                            if (!NavChrome.desktopChrome && NavChrome.useLiveBlur) {
+                                Modifier.hazeSource(state = navbarHazeState)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     SearchScreen(
                         modifier = if (windowDimensions.isTV) {
@@ -1009,7 +1021,13 @@ fun AppNavHost(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
-                        .hazeSource(state = navbarHazeState)
+                        .then(
+                            if (!NavChrome.desktopChrome && NavChrome.useLiveBlur) {
+                                Modifier.hazeSource(state = navbarHazeState)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     com.euthopiar.ui.library.LibraryScreen(
                         modifier = Modifier
@@ -1100,7 +1118,13 @@ fun AppNavHost(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
-                        .hazeSource(state = navbarHazeState)
+                        .then(
+                            if (!NavChrome.desktopChrome && NavChrome.useLiveBlur) {
+                                Modifier.hazeSource(state = navbarHazeState)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     com.euthopiar.ui.library.LibraryScreen(
                         modifier = Modifier
@@ -1188,7 +1212,13 @@ fun AppNavHost(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
-                        .hazeSource(state = navbarHazeState)
+                        .then(
+                            if (!NavChrome.desktopChrome && NavChrome.useLiveBlur) {
+                                Modifier.hazeSource(state = navbarHazeState)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     com.euthopiar.ui.profile.ProfileScreen(
                         modifier = Modifier
@@ -1209,7 +1239,13 @@ fun AppNavHost(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
-                        .hazeSource(state = navbarHazeState)
+                        .then(
+                            if (!NavChrome.desktopChrome && NavChrome.useLiveBlur) {
+                                Modifier.hazeSource(state = navbarHazeState)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     com.euthopiar.ui.profile.ProfileScreen(
                         modifier = Modifier

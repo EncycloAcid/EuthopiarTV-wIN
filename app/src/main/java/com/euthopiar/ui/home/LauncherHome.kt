@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,22 +44,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.size.Precision
+import coil3.size.Size
 import com.euthopiar.core.model.MediaItem
 import com.euthopiar.core.model.MediaType
 import com.euthopiar.data.local.PlaybackHistoryEntity
 import com.euthopiar.ui.components.AppAsyncImage
 import com.euthopiar.ui.icons.LucideIcons
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
@@ -70,6 +78,35 @@ private val TileBackground = Color(0xFF121212)
 private val TileInner = Color(0xFF191919)
 private val TileBorder = Color.White.copy(alpha = 0.08f)
 private val LabelGrey = Color.White.copy(alpha = 0.45f)
+
+private val HeroHorizontalScrim = Brush.horizontalGradient(
+    0f to Color.Black.copy(alpha = 0.15f),
+    0.55f to Color.Black.copy(alpha = 0.05f),
+    1f to Color.Black.copy(alpha = 0.78f),
+)
+
+private val HeroVerticalScrim = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = 0.25f),
+    0.18f to Color.Transparent,
+    0.62f to Color.Transparent,
+    1f to Color.Black, // the home feed's page colour
+)
+
+private val FeaturedCardScrimBrush = Brush.verticalGradient(
+    0.35f to Color.Transparent,
+    1f to Color.Black,
+)
+
+private fun downscaleTmdbImage(url: String?, targetSegment: String): String? {
+    if (url.isNullOrBlank() || !url.contains("image.tmdb.org/t/p/")) return url
+    return when {
+        url.contains("/t/p/original/") -> url.replace("/t/p/original/", "/t/p/$targetSegment/")
+        url.contains("/t/p/w1280/") && targetSegment != "w1280" -> url.replace("/t/p/w1280/", "/t/p/$targetSegment/")
+        url.contains("/t/p/w780/") && (targetSegment == "w500" || targetSegment == "w342" || targetSegment == "w185") ->
+            url.replace("/t/p/w780/", "/t/p/$targetSegment/")
+        else -> url
+    }
+}
 
 private fun MediaItem.typeLabel(): String = when (type) {
     MediaType.MOVIE -> "Movie"
@@ -95,14 +132,17 @@ fun LauncherHero(
     onBookmark: (MediaItem) -> Unit,
     height: Dp,
     modifier: Modifier = Modifier,
+    isOffScreen: Boolean = false,
 ) {
     if (items.isEmpty()) return
+    val context = LocalContext.current
+    val isWindowFocused = LocalWindowInfo.current.isWindowFocused
     var index by remember(items) { mutableIntStateOf(0) }
     val heroInteraction = remember { MutableInteractionSource() }
     val heroHovered by heroInteraction.collectIsHoveredAsState()
-    // Auto-advance, paused while the pointer is over the hero.
-    LaunchedEffect(items, index, heroHovered) {
-        if (heroHovered || items.size < 2) return@LaunchedEffect
+    // Auto-advance, paused while hovered, scrolled off-screen, or window unfocused.
+    LaunchedEffect(items, index, heroHovered, isOffScreen, isWindowFocused) {
+        if (heroHovered || isOffScreen || !isWindowFocused || items.size < 2) return@LaunchedEffect
         delay(9_000)
         index = (index + 1) % items.size
     }
@@ -115,36 +155,23 @@ fun LauncherHero(
             .height(height)
             .hoverable(heroInteraction)
     ) {
-        Crossfade(targetState = item, animationSpec = tween(600), label = "launcherHeroArt") { shown ->
+        Crossfade(targetState = item, animationSpec = tween(500), label = "launcherHeroArt") { shown ->
+            val heroArtUrl = remember(shown.backdropUrl, shown.posterUrl) {
+                downscaleTmdbImage(shown.backdropUrl ?: shown.posterUrl, "w1280")
+            }
             AppAsyncImage(
-                model = shown.backdropUrl ?: shown.posterUrl,
+                model = heroArtUrl,
                 contentDescription = null,
                 titleForFallback = shown.title,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
+                targetSize = Size(1280, 720),
             )
         }
         // Darken towards the right (text side) and fade into the page at the bottom.
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(
-                    0f to Color.Black.copy(alpha = 0.15f),
-                    0.55f to Color.Black.copy(alpha = 0.05f),
-                    1f to Color.Black.copy(alpha = 0.78f),
-                )
-            )
-        )
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.25f),
-                    0.18f to Color.Transparent,
-                    0.62f to Color.Transparent,
-                    1f to Color.Black, // the home feed's page colour
-                )
-            )
-        )
+        Box(Modifier.fillMaxSize().background(HeroHorizontalScrim))
+        Box(Modifier.fillMaxSize().background(HeroVerticalScrim))
 
         // Right column: badge, logo / title, overview, actions.
         Column(
@@ -170,12 +197,19 @@ fun LauncherHero(
                 )
             }
             Spacer(Modifier.height(20.dp))
-            Crossfade(targetState = item, animationSpec = tween(400), label = "launcherHeroTitle") { shown ->
+            Crossfade(targetState = item, animationSpec = tween(350), label = "launcherHeroTitle") { shown ->
                 Box(Modifier.heightIn(min = 120.dp).widthIn(max = 520.dp), contentAlignment = Alignment.BottomEnd) {
                     if (shown.logoUrl != null) {
+                        val logoRequest = remember(context, shown.logoUrl) {
+                            ImageRequest.Builder(context)
+                                .data(downscaleTmdbImage(shown.logoUrl, "w500"))
+                                .size(500, 150)
+                                .precision(Precision.INEXACT)
+                                .build()
+                        }
                         // Plain AsyncImage: logos are transparent PNGs, AppAsyncImage paints a placeholder behind them.
                         AsyncImage(
-                            model = shown.logoUrl,
+                            model = logoRequest,
                             contentDescription = shown.title,
                             modifier = Modifier.height(150.dp).widthIn(max = 500.dp),
                             contentScale = ContentScale.Fit,
@@ -192,11 +226,8 @@ fun LauncherHero(
             item.description?.takeIf { it.isNotBlank() }?.let { overview ->
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    overview, color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, lineHeight = 20.sp,
+                    overview, color = Color.White.copy(alpha = 0.90f), fontSize = 14.sp, lineHeight = 20.sp,
                     textAlign = TextAlign.End, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                    style = androidx.compose.ui.text.TextStyle(
-                        shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.8f), blurRadius = 8f)
-                    ),
                 )
             }
             Spacer(Modifier.height(26.dp))
@@ -237,11 +268,13 @@ fun LauncherHero(
         }
 
         // Left: stat tiles for the featured title.
-        val tiles = buildList {
-            item.ratingValue()?.let { add(Triple(it, LucideIcons.Star, "IMDB RATING")) }
-            item.year?.let { add(Triple(it.toString(), LucideIcons.Schedule, "RELEASED")) }
-            if (size < 2) add(Triple(item.typeLabel(), LucideIcons.Movie, "TYPE"))
-        }.take(2)
+        val tiles = remember(item.id, item.rating, item.year, item.type) {
+            buildList {
+                item.ratingValue()?.let { add(Triple(it, LucideIcons.Star, "IMDB RATING")) }
+                item.year?.let { add(Triple(it.toString(), LucideIcons.Schedule, "RELEASED")) }
+                if (size < 2) add(Triple(item.typeLabel(), LucideIcons.Movie, "TYPE"))
+            }.take(2)
+        }
         if (tiles.isNotEmpty()) {
             StatPanel(
                 Modifier
@@ -269,7 +302,7 @@ private fun LauncherButton(label: String, icon: ImageVector, primary: Boolean, o
     val focused by interaction.collectIsFocusedAsState()
     val active = hovered || focused
     val shape = RoundedCornerShape(6.dp)
-    val bg by animateColorAsState(
+    val bgState = animateColorAsState(
         when {
             primary -> if (active) Color.White else Color(0xFFF2F4F8)
             active -> Color(0xFF262626)
@@ -281,7 +314,7 @@ private fun LauncherButton(label: String, icon: ImageVector, primary: Boolean, o
         Modifier
             .height(46.dp)
             .clip(shape)
-            .background(bg)
+            .drawBehind { drawRect(bgState.value) }
             .border(1.dp, if (primary) Color.Transparent else Color.White.copy(alpha = if (active) 0.35f else 0.16f), shape)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -450,12 +483,28 @@ private fun FeaturedCard(
     onBookmark: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
     val active = hovered || focused
     val shape = RoundedCornerShape(6.dp)
-    val dim by animateFloatAsState(if (active) 0.72f else 0f, tween(180), label = "featuredDim")
+    val dimState = animateFloatAsState(if (active) 0.72f else 0f, tween(180), label = "featuredDim")
+    val artUrl = remember(item.backdropUrl, item.posterUrl, wide) {
+        if (wide) downscaleTmdbImage(item.backdropUrl ?: item.posterUrl, "w780")
+        else downscaleTmdbImage(item.posterUrl ?: item.backdropUrl, "w500")
+    }
+    val logoRequest = remember(context, item.logoUrl, wide) {
+        if (wide && !item.logoUrl.isNullOrBlank()) {
+            ImageRequest.Builder(context)
+                .data(downscaleTmdbImage(item.logoUrl, "w500"))
+                .size(360, 100)
+                .precision(Precision.INEXACT)
+                .build()
+        } else {
+            null
+        }
+    }
     Box(
         modifier
             .clip(shape)
@@ -465,24 +514,26 @@ private fun FeaturedCard(
             .clickable(interactionSource = interaction, indication = null) { onClick(item) }
     ) {
         AppAsyncImage(
-            model = if (wide) item.backdropUrl ?: item.posterUrl else item.posterUrl ?: item.backdropUrl,
+            model = artUrl,
             contentDescription = item.title,
             titleForFallback = item.title,
+            targetSize = if (wide) Size(780, 440) else Size(400, 600),
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
         )
-        if (wide && item.logoUrl != null && !active) {
+        if (logoRequest != null && !active) {
             AsyncImage(
-                model = item.logoUrl,
+                model = logoRequest,
                 contentDescription = null,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp).fillMaxWidth(0.62f).height(90.dp),
                 contentScale = ContentScale.Fit,
             )
         }
         Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = dim))
-            )
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = dimState.value }
+                .background(FeaturedCardScrimBrush)
         )
         AnimatedVisibility(active, enter = fadeIn(tween(160)), exit = fadeOut(tween(120)), modifier = Modifier.align(Alignment.BottomStart)) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.Bottom) {
@@ -534,6 +585,7 @@ private fun CardIconButton(icon: ImageVector, description: String, onClick: () -
 // ---------------------------------------------------------------------------------------------
 
 /** This week's viewing, from playback history (progress reached in titles watched in the last 7 days). */
+@Immutable
 data class WeeklyWatchStats(
     val watchedMs: Long,
     val perDayMs: List<Long>, // last 7 days, oldest first
@@ -617,10 +669,14 @@ fun LauncherWeeklyStats(
                             .background(Color.Black)
                             .clickable { onFavouriteClick(fav) }
                     ) {
+                        val favArtUrl = remember(fav.posterUrl, fav.backdropUrl) {
+                            downscaleTmdbImage(fav.posterUrl ?: fav.backdropUrl, "w342")
+                        }
                         AppAsyncImage(
-                            model = fav.posterUrl ?: fav.backdropUrl,
+                            model = favArtUrl,
                             contentDescription = fav.title,
                             titleForFallback = fav.title,
+                            targetSize = Size(220, 330),
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

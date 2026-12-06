@@ -417,7 +417,8 @@ fun HomeScreen(
         showUpdateDialog ||
         showDonationDialog
     val isLowEndDevice = com.euthopiar.ui.theme.LocalLowEndDevice.current
-    val isHomeHazeEnabled = !isLowEndDevice && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    val isHomeHazeEnabled = com.euthopiar.ui.navigation.NavChrome.useLiveBlur &&
+        !isLowEndDevice && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
     val isHomeHazeActive = isHomeHazeEnabled && if (windowDimensions.isTV) {
         isHomeModalActive
     } else {
@@ -428,7 +429,9 @@ fun HomeScreen(
 
     val isAmoled = LocalAmoledMode.current
     val heroMoodColorState = rememberHeroMoodGlassColorState(label = "homeAmbientCanvasMood")
-    val screenBg = if (windowDimensions.isTV) {
+    val screenBg = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        if (isAmoled) Color.Black else Background
+    } else if (windowDimensions.isTV) {
         if (isAmoled) Color.Black else Color(0xFF10131C)
     } else if (isAmoled) {
         Color.Black
@@ -446,7 +449,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (windowDimensions.isTV) {
+                        if (windowDimensions.isTV && !com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
                             Modifier.euthopiarAmbientTvCanvas(
                                 isAmoled = isAmoled,
                                 accentTintProvider = { heroMoodColorState.value }
@@ -597,6 +600,20 @@ fun HomeScreen(
                             rows = distinctRows,
                             maxRowsToFilter = 3
                         )
+                    }
+
+                    val launcherCategories = remember(state.availableTabs) {
+                        state.availableTabs.map { it.label }
+                    }
+                    val launcherFeatured = remember(topTenForTab, contentRowsForTab) {
+                        topTenForTab.ifEmpty { contentRowsForTab.firstOrNull()?.items.orEmpty() }
+                    }
+                    val launcherWeeklyStats = remember(playbackHistoryMap) {
+                        if (com.euthopiar.ui.navigation.NavChrome.useLauncherRail) {
+                            weeklyWatchStats(playbackHistoryMap.values)
+                        } else {
+                            null
+                        }
                     }
 
                     val pendingRestoreVersion = tvContentFocusMemory?.pendingRestoreVersion(tvContentFocusRoute) ?: 0
@@ -806,6 +823,7 @@ fun HomeScreen(
                                         onDetails = { onMediaClick(it) },
                                         onBookmark = { watchlistSheetMedia = it },
                                         height = (windowDimensions.heightDp * 0.84f).coerceAtLeast(480.dp),
+                                        isOffScreen = isHeroOffScreen,
                                         modifier = Modifier.onSizeChanged { heroSize = it }
                                     )
                                 } else HeroCarousel(
@@ -930,13 +948,12 @@ fun HomeScreen(
                             } else {
                                 // Launcher layout: featured "Popular" grid with category tabs, then weekly stats.
                                 if (com.euthopiar.ui.navigation.NavChrome.useLauncherRail) {
-                                    val featured = topTenForTab.ifEmpty { contentRowsForTab.firstOrNull()?.items.orEmpty() }
-                                    if (featured.isNotEmpty()) {
+                                    if (launcherFeatured.isNotEmpty()) {
                                         item(key = "launcher_featured", contentType = "launcher_featured") {
                                             LauncherFeaturedGrid(
                                                 title = if (topTenForTab.isNotEmpty()) "Popular today" else contentRowsForTab.first().title,
-                                                items = featured,
-                                                categories = state.availableTabs.map { it.label },
+                                                items = launcherFeatured,
+                                                categories = launcherCategories,
                                                 selectedCategory = currentTabIndex,
                                                 onCategorySelected = { index ->
                                                     if (index in state.availableTabs.indices) viewModel.selectTab(state.availableTabs[index])
@@ -949,8 +966,8 @@ fun HomeScreen(
                                             )
                                         }
                                     }
-                                    val weekly = weeklyWatchStats(playbackHistoryMap.values)
-                                    if (!weekly.isEmpty) {
+                                    val weekly = launcherWeeklyStats
+                                    if (weekly != null && !weekly.isEmpty) {
                                         item(key = "launcher_weekly_stats", contentType = "launcher_stats") {
                                             LauncherWeeklyStats(
                                                 stats = weekly,

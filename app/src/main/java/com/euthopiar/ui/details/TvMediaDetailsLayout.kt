@@ -437,7 +437,8 @@ internal fun TvMediaDetailsView(
     }
     val ambientHazeState = hazeState
     val isLowEndDevice = LocalLowEndDevice.current
-    val isDetailsHazeEnabled = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val isDetailsHazeEnabled = com.euthopiar.ui.navigation.NavChrome.useLiveBlur &&
+        !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     val visibleCastMembers = remember(castMembers) { castMembers.take(10) }
     val availableSeasons = remember(detail.episodes) {

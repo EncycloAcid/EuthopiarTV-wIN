@@ -488,7 +488,8 @@ fun TvSearchScreen(
     val isAmoled = LocalAmoledMode.current
     val reduceMotion = LocalReduceMotion.current
     val isLowEndDevice = LocalLowEndDevice.current
-    val useLiveHaze = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val useLiveHaze = com.euthopiar.ui.navigation.NavChrome.useLiveBlur &&
+        !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     val startInset = Dimens.tvRailClearanceStart
     val endInset = maxOf(windowDimensions.horizontalMargin, Dimens.TvOverscanPadding)

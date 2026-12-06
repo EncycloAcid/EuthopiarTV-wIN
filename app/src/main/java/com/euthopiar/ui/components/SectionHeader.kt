@@ -69,16 +69,18 @@ fun SectionHeader(
     val titleFontSize = CardDimensions.sectionTitleFontSize(scaleMode)
     val subtitleFontSize = CardDimensions.sectionSubtitleFontSize(scaleMode)
     val hasSubtitle = !subtitle.isNullOrBlank()
-    val titleStyle = AppTypography.titleLarge.copy(
-        fontSize = titleFontSize,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.015).em,
-        shadow = Shadow(
-            color = Color.Black.copy(alpha = 0.45f),
-            offset = Offset(0f, 2f),
-            blurRadius = 10f
+    val titleStyle = remember(titleFontSize) {
+        AppTypography.titleLarge.copy(
+            fontSize = titleFontSize,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.015).em,
+            shadow = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) null else Shadow(
+                color = Color.Black.copy(alpha = 0.45f),
+                offset = Offset(0f, 2f),
+                blurRadius = 10f
+            )
         )
-    )
+    }
 
     Row(
         modifier = modifier

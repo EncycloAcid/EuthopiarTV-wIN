@@ -5,4 +5,5 @@ object NavChrome {
     const val desktopChrome: Boolean = true
     const val useTopBar: Boolean = false
     const val useLauncherRail: Boolean = true
+    const val useLiveBlur: Boolean = false
 }

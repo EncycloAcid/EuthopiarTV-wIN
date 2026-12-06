@@ -263,7 +263,13 @@ fun OnboardingScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .onboardingTvBackground(isAmoled = isAmoledActive)
-                .hazeSource(state = hazeState),
+                .then(
+                    if (com.euthopiar.ui.navigation.NavChrome.useLiveBlur) {
+                        Modifier.hazeSource(state = hazeState)
+                    } else {
+                        Modifier
+                    }
+                ),
         )
         Column(
             modifier = Modifier

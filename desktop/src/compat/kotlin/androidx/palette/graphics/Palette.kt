@@ -78,12 +78,20 @@ class Palette private constructor(val swatches: List<Swatch>) {
                 .map { a -> Swatch((0xFF shl 24) or ((a[1] / a[0]) shl 16) or ((a[2] / a[0]) shl 8) or (a[3] / a[0]), a[0]) }
             return Palette(swatches)
         }
-        fun generate(listener: PaletteAsyncListener): Unit = listener.onGenerated(generate())
+        fun generate(listener: PaletteAsyncListener) {
+            paletteExecutor.execute {
+                val result = runCatching { generate() }.getOrNull()
+                javax.swing.SwingUtilities.invokeLater { listener.onGenerated(result) }
+            }
+        }
     }
 
     fun interface PaletteAsyncListener { fun onGenerated(palette: Palette?) }
 
     companion object {
+        private val paletteExecutor = java.util.concurrent.Executors.newFixedThreadPool(2) { r ->
+            Thread(r, "euthopiar-palette").apply { isDaemon = true }
+        }
         @JvmStatic fun from(bitmap: Bitmap) = Builder(bitmap)
     }
 }

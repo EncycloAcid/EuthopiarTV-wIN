@@ -530,7 +530,8 @@ internal fun TvLibraryScreenContent(
     val snackbarController = LocalSnackbarController.current
     val isAmoled = LocalAmoledMode.current
     val isLowEndDevice = LocalLowEndDevice.current
-    val useLiveHaze = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val useLiveHaze = com.euthopiar.ui.navigation.NavChrome.useLiveBlur &&
+        !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val reduceMotion = LocalReduceMotion.current
     val railFocusRequester = LocalTvRailFocusRequester.current
 
