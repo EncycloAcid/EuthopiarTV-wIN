@@ -53,11 +53,15 @@ jobs:
           Get-ChildItem $dst | Format-Table Name, Length
 
       - name: Desktop tests
+        # bash: PowerShell splits -Pa.b=c at the dot
+        shell: bash
         run: ./gradlew :desktop:test --no-daemon -Peuthopiar.desktopOnly=true
         env:
-          EUTHOPIAR_VLC_DIR: ${{ github.workspace }}\desktop\appResources\windows\vlc
+          EUTHOPIAR_VLC_DIR: ${{ github.workspace }}/desktop/appResources/windows/vlc
 
       - name: Build MSI and EXE
+        # bash: PowerShell splits -Pa.b=c at the dot
+        shell: bash
         run: ./gradlew :desktop:packageMsi :desktop:packageExe --no-daemon -Peuthopiar.desktopOnly=true
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
