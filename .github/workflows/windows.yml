@@ -53,12 +53,12 @@ jobs:
           Get-ChildItem $dst | Format-Table Name, Length
 
       - name: Desktop tests
-        run: ./gradlew :desktop:test --no-daemon
+        run: ./gradlew :desktop:test --no-daemon -Peuthopiar.desktopOnly=true
         env:
           EUTHOPIAR_VLC_DIR: ${{ github.workspace }}\desktop\appResources\windows\vlc
 
       - name: Build MSI and EXE
-        run: ./gradlew :desktop:packageMsi :desktop:packageExe --no-daemon
+        run: ./gradlew :desktop:packageMsi :desktop:packageExe --no-daemon -Peuthopiar.desktopOnly=true
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
