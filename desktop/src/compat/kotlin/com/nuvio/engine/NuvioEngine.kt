@@ -65,6 +65,9 @@ class NuvioEngine private constructor(private val config: NuvioEngineConfig, pri
 
     init {
         val pack = SettingsPack()
+        // The loopback server reads verified pieces straight from the payload files, so blocks
+        // must reach disk before a piece is reported complete: no write-back cache.
+        pack.cacheSize(0)
         when (config.uploadMode) {
             NuvioUploadMode.Disabled -> pack.uploadRateLimit(1024)
             NuvioUploadMode.Limited -> pack.uploadRateLimit(config.uploadLimitBytesPerSecond.toInt().coerceAtLeast(1024))

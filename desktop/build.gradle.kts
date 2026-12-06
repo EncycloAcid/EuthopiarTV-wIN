@@ -192,6 +192,8 @@ dependencies {
     // P2P streaming engine (libtorrent)
     implementation("com.frostwire:jlibtorrent:1.2.0.18")
     implementation("com.frostwire:jlibtorrent-windows:1.2.0.18")
+    // Linux natives only for running the engine test off Windows; not packaged.
+    testRuntimeOnly("com.frostwire:jlibtorrent-linux:1.2.0.18")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation(kotlin("test"))
