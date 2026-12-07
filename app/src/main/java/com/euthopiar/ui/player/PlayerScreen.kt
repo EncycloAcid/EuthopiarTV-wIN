@@ -574,6 +574,17 @@ fun PlayerScreen(
                                 }
                                 return@onPreviewKeyEvent true
                             }
+                            com.euthopiar.ui.navigation.NavChrome.desktopChrome && event.key == Key.X &&
+                                (noOpenSheet || uiState.activeSidePanel == PlayerSidePanelType.XRAY) -> {
+                                if (event.nativeKeyEvent.repeatCount == 0) {
+                                    if (uiState.activeSidePanel == PlayerSidePanelType.XRAY) {
+                                        viewModel.closeSidePanel()
+                                    } else {
+                                        viewModel.openSidePanel(PlayerSidePanelType.XRAY)
+                                    }
+                                }
+                                return@onPreviewKeyEvent true
+                            }
                             com.euthopiar.ui.navigation.NavChrome.desktopChrome && noOpenSheet && event.key == Key.F -> {
                                 if (event.nativeKeyEvent.repeatCount == 0) {
                                     com.euthopiar.ui.navigation.NavChrome.onToggleWindowFullscreen()
@@ -1354,6 +1365,7 @@ private fun TvTvHudOverlayWithTimeline(
         onOpenEpisodes = { viewModel.openSidePanel(PlayerSidePanelType.EPISODES) },
         onOpenSettings = { viewModel.openSidePanel(PlayerSidePanelType.SETTINGS) },
         onOpenVideo = { viewModel.openSidePanel(PlayerSidePanelType.VIDEO) },
+        onOpenXRay = { viewModel.openSidePanel(PlayerSidePanelType.XRAY) },
         videoPictureSettings = videoPictureSettings,
         desktopVolume = desktopVolume,
         onVolumeChange = onVolumeChange,

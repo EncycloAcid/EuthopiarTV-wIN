@@ -316,12 +316,17 @@ private fun TvFloatingDrawerPanel(
         PlayerSidePanelType.AUDIO, PlayerSidePanelType.AUDIO_SUBTITLES -> "Audio"
         PlayerSidePanelType.SUBTITLES -> "Subtitles"
         PlayerSidePanelType.VIDEO -> "Video"
+        PlayerSidePanelType.XRAY -> "X-Ray"
         PlayerSidePanelType.SOURCES, PlayerSidePanelType.VIDEO_QUALITY -> "Sources"
         PlayerSidePanelType.SETTINGS, PlayerSidePanelType.SPEED, PlayerSidePanelType.SLEEP_TIMER -> "Settings"
         else -> ""
     }
-    // Keep the video clearly visible while adjusting brightness or color filters live.
-    val scrimAlpha = if (activePanel == PlayerSidePanelType.VIDEO) 0.08f else 0.52f
+    // Keep the video clearly visible while adjusting Video filters or browsing X-Ray cast/info.
+    val scrimAlpha = when (activePanel) {
+        PlayerSidePanelType.VIDEO -> 0.08f
+        PlayerSidePanelType.XRAY -> 0.14f
+        else -> 0.52f
+    }
     var drawerBackArmed by remember(activePanel) { mutableStateOf(false) }
 
     Box(
@@ -366,13 +371,23 @@ private fun TvFloatingDrawerPanel(
                     bottom = Dimens.TvOverscanPadding,
                     end = Dimens.TvOverscanPadding
                 )
-                .width(if (activePanel == PlayerSidePanelType.VIDEO) 390.dp else 420.dp)
+                .width(
+                    when (activePanel) {
+                        PlayerSidePanelType.VIDEO -> 390.dp
+                        PlayerSidePanelType.XRAY -> 430.dp
+                        else -> 420.dp
+                    }
+                )
                 .fillMaxHeight()
                 .heroMoodGlassSurface(
                     shape = drawerShape,
                     moodColor = moodColor,
                     isAmoled = isAmoled,
-                    solidAlpha = if (activePanel == PlayerSidePanelType.VIDEO) 0.88f else 0.92f
+                    solidAlpha = when (activePanel) {
+                        PlayerSidePanelType.VIDEO -> 0.88f
+                        PlayerSidePanelType.XRAY -> 0.90f
+                        else -> 0.92f
+                    }
                 )
                 .border(HairlineWidth, Color.White.copy(alpha = 0.22f), drawerShape)
                 .then(
@@ -521,6 +536,12 @@ private fun TvFloatingDrawerBody(
             closeFocusRequester = closeFocusRequester,
             onUpdate = { onInteraction(); onUpdateVideoPicture(it) },
             onReset = { onInteraction(); onResetVideoPicture() }
+        )
+        PlayerSidePanelType.XRAY -> TvDrawerXRayContent(
+            uiState = uiState,
+            videoPictureSettings = videoPictureSettings,
+            closeFocusRequester = closeFocusRequester,
+            onInteraction = onInteraction
         )
         PlayerSidePanelType.SOURCES, PlayerSidePanelType.VIDEO_QUALITY -> TvDrawerSourcesContent(
             uiState = uiState, closeFocusRequester = closeFocusRequester, onDismiss = onDismiss,

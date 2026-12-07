@@ -189,6 +189,7 @@ data class TvHudPanelFocusHandles(
     val audio: FocusRequester = FocusRequester(),
     val subtitles: FocusRequester = FocusRequester(),
     val video: FocusRequester = FocusRequester(),
+    val xray: FocusRequester = FocusRequester(),
     val sources: FocusRequester = FocusRequester(),
     val episodes: FocusRequester = FocusRequester(),
     val settings: FocusRequester = FocusRequester()
@@ -197,6 +198,7 @@ data class TvHudPanelFocusHandles(
         PlayerSidePanelType.AUDIO, PlayerSidePanelType.AUDIO_SUBTITLES -> audio
         PlayerSidePanelType.SUBTITLES -> subtitles
         PlayerSidePanelType.VIDEO -> video
+        PlayerSidePanelType.XRAY -> xray
         PlayerSidePanelType.SOURCES, PlayerSidePanelType.VIDEO_QUALITY -> sources
         PlayerSidePanelType.EPISODES -> episodes
         PlayerSidePanelType.SETTINGS, PlayerSidePanelType.SPEED, PlayerSidePanelType.SLEEP_TIMER -> settings
@@ -925,6 +927,7 @@ fun TvPlayerHudOverlay(
     },
     onScrubSettle: (Long) -> Unit = onScrubEnd,
     onOpenVideo: () -> Unit = {},
+    onOpenXRay: () -> Unit = {},
     videoPictureSettings: VideoPictureSettings = VideoPictureSettings.DEFAULT,
     desktopVolume: Float = 1f,
     onVolumeChange: (Float) -> Unit = {},
@@ -977,6 +980,7 @@ fun TvPlayerHudOverlay(
                 onOpenAudio = onOpenAudio,
                 onOpenSubtitles = onOpenSubtitles,
                 onOpenVideo = onOpenVideo,
+                onOpenXRay = onOpenXRay,
                 videoPictureSettings = videoPictureSettings,
                 desktopVolume = desktopVolume,
                 onVolumeChange = onVolumeChange,
@@ -1093,6 +1097,7 @@ private fun TvPlayerBottomCinemaBar(
     onOpenAudio: () -> Unit,
     onOpenSubtitles: () -> Unit,
     onOpenVideo: () -> Unit,
+    onOpenXRay: () -> Unit,
     videoPictureSettings: VideoPictureSettings,
     desktopVolume: Float,
     onVolumeChange: (Float) -> Unit,
@@ -1171,6 +1176,7 @@ private fun TvPlayerBottomCinemaBar(
             onOpenAudio = { onInteraction(); onOpenAudio() },
             onOpenSubtitles = { onInteraction(); onOpenSubtitles() },
             onOpenVideo = { onInteraction(); onOpenVideo() },
+            onOpenXRay = { onInteraction(); onOpenXRay() },
             videoPictureSettings = videoPictureSettings,
             desktopVolume = desktopVolume,
             onVolumeChange = { onInteraction(); onVolumeChange(it) },
@@ -1571,6 +1577,7 @@ private fun TvPlayerBottomActionRow(
     onOpenAudio: () -> Unit,
     onOpenSubtitles: () -> Unit,
     onOpenVideo: () -> Unit,
+    onOpenXRay: () -> Unit,
     videoPictureSettings: VideoPictureSettings,
     desktopVolume: Float,
     onVolumeChange: (Float) -> Unit,
@@ -1635,6 +1642,7 @@ private fun TvPlayerBottomActionRow(
             onOpenAudio = onOpenAudio,
             onOpenSubtitles = onOpenSubtitles,
             onOpenVideo = onOpenVideo,
+            onOpenXRay = onOpenXRay,
             videoPictureSettings = videoPictureSettings,
             onOpenSources = onOpenSources,
             onOpenEpisodes = onOpenEpisodes,
@@ -1749,12 +1757,27 @@ private fun TvHudRightPanelButtons(
     onOpenAudio: () -> Unit,
     onOpenSubtitles: () -> Unit,
     onOpenVideo: () -> Unit,
+    onOpenXRay: () -> Unit,
     videoPictureSettings: VideoPictureSettings,
     onOpenSources: () -> Unit,
     onOpenEpisodes: () -> Unit,
     onOpenSettings: () -> Unit,
     onInteraction: () -> Unit
 ) {
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        TvHudMinimalActionButton(
+            icon = LucideIcons.Info,
+            label = "X-Ray",
+            isPrimary = false,
+            isSelected = activeSidePanel == PlayerSidePanelType.XRAY,
+            onFocusChange = { if (it) onInteraction() },
+            onClick = onOpenXRay,
+            modifier = Modifier
+                .focusRequester(panelFocusHandles.xray)
+                .focusProperties { down = FocusRequester.Cancel; up = resolvedUp }
+                .testTag("tv_hud_xray_pill")
+        )
+    }
     TvHudMinimalActionButton(
         icon = Icons.Rounded.GraphicEq, label = "Audio", isPrimary = false,
         isSelected = activeSidePanel == PlayerSidePanelType.AUDIO,
