@@ -65,6 +65,8 @@ fun main(args: Array<String>) {
     DesktopPlatform.install(app)
     if (deepLink != null) DesktopPlatform.launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink))
     app.onCreate()
+    // Pre-warm libVLC off the Swing EDT so the first trailer/movie playback never stalls the UI thread.
+    Thread({ runCatching { com.euthopiar.desktop.media.VlcRuntime.factory } }, "vlc-prewarm").apply { isDaemon = true }.start()
     // On JVM, Coil does not auto-discover Application.SingletonImageLoader.Factory; register it explicitly.
     coil3.SingletonImageLoader.setSafe(app)
 

@@ -56,7 +56,7 @@ class ConnectivityManager {
     }
     private val callbacks = CopyOnWriteArrayList<NetworkCallback>()
     private val net = Network(1)
-    @Volatile private var online: Boolean = probe()
+    @Volatile private var online: Boolean = interfacesUp()
     private val ethernet: Boolean = runCatching {
         NetworkInterface.getNetworkInterfaces().toList().any { it.isUp && !it.isLoopback && !it.isVirtual &&
             (it.displayName.contains("Ethernet", true) || it.name.startsWith("eth") || it.name.startsWith("en")) }
@@ -70,7 +70,7 @@ class ConnectivityManager {
                     online = now
                     callbacks.forEach { cb -> if (now) { cb.onAvailable(net); cb.onCapabilitiesChanged(net, caps()) } else cb.onLost(net) }
                 }
-            }, 5, 5, TimeUnit.SECONDS)
+            }, 0, 15, TimeUnit.SECONDS)
     }
 
     private fun interfacesUp(): Boolean = runCatching {

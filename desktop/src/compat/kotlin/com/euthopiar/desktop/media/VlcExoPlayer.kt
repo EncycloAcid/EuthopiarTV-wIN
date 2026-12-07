@@ -73,7 +73,7 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
     private val trackSelector = builder.trackSelector ?: DefaultTrackSelector(builder.context)
     private val loadControl = builder.loadControl as? DefaultLoadControl
 
-    private var mp: EmbeddedMediaPlayer? = null
+    @Volatile private var mp: EmbeddedMediaPlayer? = null
     @Volatile private var released = false
 
     // ---- source/state ----------------------------------------------------------------------
@@ -102,13 +102,28 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
     private var textureView: TextureView? = null
     private var surfaceView: SurfaceView? = null
 
+    private val vlcExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "vlc-cmd-$audioSessionIdValue").apply { isDaemon = true }
+    }
+    private val playGeneration = AtomicInteger(0)
+
     private fun main(block: () -> Unit) {
         if (SwingUtilities.isEventDispatchThread()) block() else SwingUtilities.invokeLater { if (!released) block() }
     }
 
+    /** Serializes all native libVLC JNI calls off the Swing EDT so playback/stop/seek never freeze the UI. */
+    private fun onVlc(block: () -> Unit) {
+        if (released) return
+        runCatching {
+            vlcExecutor.execute {
+                if (!released) runCatching { block() }.onFailure { Log.w(TAG, "vlc command error: ${it.message}") }
+            }
+        }
+    }
+
     private fun eventTime() = AnalyticsListener.EventTime(System.currentTimeMillis(), currentTimeline, currentPosition)
 
-    // ---- libVLC wiring ---------------------------------------------------------------------
+    // ---- libVLC wiring (always called on vlcExecutor) --------------------------------------
     private fun player(): EmbeddedMediaPlayer? {
         mp?.let { return it }
         val factory = VlcRuntime.factory ?: return null
@@ -125,9 +140,27 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
     private var sourceHeight = 0
     private val pendingBitmap = java.util.concurrent.atomic.AtomicReference<Bitmap?>(null)
     private val framePublishScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+    // Accessed only on Swing EDT: keeps 4 recent frames alive so Skiko Direct3D never reads a
+    // closed bitmap mid-frame, while bounding native video RAM to ~33 MB at 1080p.
+    private val liveBitmaps = ArrayDeque<Bitmap>(6)
 
     private fun closeQuietly(bmp: Bitmap?) {
         if (bmp != null && !bmp.isClosed) runCatching { bmp.close() }
+    }
+
+    private fun drainLiveBitmapsLater() {
+        val scheduleDrain = {
+            frame.value = null
+            if (liveBitmaps.isNotEmpty()) {
+                val toClose = liveBitmaps.toList()
+                liveBitmaps.clear()
+                javax.swing.Timer(200) { toClose.forEach(::closeQuietly) }.apply {
+                    isRepeats = false
+                    start()
+                }
+            }
+        }
+        if (SwingUtilities.isEventDispatchThread()) scheduleDrain() else SwingUtilities.invokeLater(scheduleDrain)
     }
 
     private fun publishPendingFrame() {
@@ -137,9 +170,11 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
             closeQuietly(next)
             return
         }
-        // Once wrapped via asComposeImageBitmap(), Skiko's Managed cleaner owns the native
-        // bitmap lifecycle so Compose/Direct3D never reads a closed Skia bitmap mid-frame.
         frame.value = next.asComposeImageBitmap()
+        liveBitmaps.addLast(next)
+        while (liveBitmaps.size > 4) {
+            closeQuietly(liveBitmaps.removeFirst())
+        }
     }
 
     private val formatCallback = object : BufferFormatCallback {
@@ -332,7 +367,7 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
     private fun scheduleTrackRefresh() {
         if (trackRefreshPending) return
         trackRefreshPending = true
-        main {
+        onVlc {
             trackRefreshPending = false
             refreshTracks()
         }
@@ -390,6 +425,7 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
         val groups = mutableListOf<Tracks.Group>()
 
         val video = runCatching { info.videoTracks() }.getOrDefault(emptyList())
+        val audio = runCatching { info.audioTracks() }.getOrDefault(emptyList())
         if (video.isNotEmpty()) {
             val formats = video.map { v ->
                 Format.Builder().setId("vlc:${v.id()}")
@@ -406,7 +442,7 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
             groups += Tracks.Group(group, false, IntArray(formats.size) { C.FORMAT_HANDLED },
                 BooleanArray(formats.size) { video[it].id() == selVideo || (selVideo < 0 && formats.size == 1) })
         }
-        runCatching { info.audioTracks() }.getOrDefault(emptyList()).forEach { a ->
+        audio.forEach { a ->
             val f = Format.Builder().setId("vlc:${a.id()}")
                 .setSampleMimeType(mimeFor(C.TRACK_TYPE_AUDIO, a.codecName()))
                 .setCodecs(a.codecName()?.trim())
@@ -427,18 +463,27 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
             groups += Tracks.Group(TrackGroup("vlc-text-${t.id()}", f), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(t.id() == selText))
         }
         val newTracks = Tracks(groups)
-        if (awaitingInitialTrackApply && groups.isNotEmpty()) {
+        val notifyDecoders = awaitingInitialTrackApply && groups.isNotEmpty()
+        if (notifyDecoders) {
             awaitingInitialTrackApply = false
-            applyTrackParams(trackParams, initial = true)
-            analyticsListeners.forEach {
-                val et = eventTime()
-                video.firstOrNull()?.let { v -> it.onVideoDecoderInitialized(et, "libvlc.${v.codecName()?.trim()}", System.currentTimeMillis(), 0) }
-                info.audioTracks().firstOrNull()?.let { a -> it.onAudioDecoderInitialized(et, "libvlc.${a.codecName()?.trim()}", System.currentTimeMillis(), 0) }
-            }
-        }
-        if (newTracks != tracks) {
             tracks = newTracks
-            listeners.forEach { it.onTracksChanged(newTracks) }
+            applyTrackParams(trackParams, initial = true)
+        }
+        val videoCodec = video.firstOrNull()?.codecName()?.trim()
+        val audioCodec = audio.firstOrNull()?.codecName()?.trim()
+        val tracksChanged = newTracks != tracks || notifyDecoders
+        tracks = newTracks
+        main {
+            if (notifyDecoders) {
+                analyticsListeners.forEach {
+                    val et = eventTime()
+                    if (videoCodec != null) it.onVideoDecoderInitialized(et, "libvlc.$videoCodec", System.currentTimeMillis(), 0)
+                    if (audioCodec != null) it.onAudioDecoderInitialized(et, "libvlc.$audioCodec", System.currentTimeMillis(), 0)
+                }
+            }
+            if (tracksChanged) {
+                listeners.forEach { it.onTracksChanged(newTracks) }
+            }
         }
     }
 
@@ -512,41 +557,11 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
     }
 
     private fun startMedia(positionMs: Long) {
-        val p = player()
-        val item = mediaItem
-        if (p == null) {
-            val e = PlaybackException("Video engine (libVLC) not found. Reinstall Euthopiar or install VLC 3.", null, PlaybackException.ERROR_CODE_DECODING_FAILED)
-            error = e
-            listeners.forEach { it.onPlayerError(e) }
-            setState(Player.STATE_IDLE)
-            return
-        }
-        if (item == null) return
+        val item = mediaItem ?: return
         val source = mediaSource
-        LoopbackMediaProxy.unregister(registration)
-        registration = null
-        val mrl = mrlFor(item, source)
-        val opts = mutableListOf<String>()
-        val caching = (loadControl?.bufferForPlaybackMs ?: 2500).coerceIn(1500, 8000) * 2
-        opts += ":network-caching=$caching"
-        opts += ":file-caching=1000"
-        opts += ":live-caching=$caching"
-        if (positionMs > 0) opts += ":start-time=${positionMs / 1000.0}"
-        when (source?.kind) {
-            MediaSource.KIND_HLS, MediaSource.KIND_DASH -> opts += ":demux=adaptive,any"
-        }
         val tp = trackParams
-        if (tp.maxVideoHeight in 1 until Int.MAX_VALUE) opts += ":adaptive-maxheight=${tp.maxVideoHeight}"
-        if (tp.maxVideoWidth in 1 until Int.MAX_VALUE) opts += ":adaptive-maxwidth=${tp.maxVideoWidth}"
-        if (tp.forceHighestSupportedBitrate) opts += ":adaptive-logic=highest"
-        source?.mergedSources?.drop(1)?.forEach { extra ->
-            val extraItem = extra.mediaItem
-            val extraMrl = if (extra.dataSourceFactory != null && extraItem.localConfiguration?.uri?.scheme?.startsWith("http") == true) {
-                val reg = registration ?: LoopbackMediaProxy.register(extra.dataSourceFactory).also { registration = it }
-                LoopbackMediaProxy.proxiedUrl(reg, extraItem.localConfiguration!!.uri.toString())
-            } else mrlFor(extraItem, extra)
-            opts += ":input-slave=$extraMrl"
-        }
+        val gen = playGeneration.incrementAndGet()
+
         firstFrameRendered = false
         awaitingInitialTrackApply = true
         lastTimeMs = positionMs
@@ -555,10 +570,49 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
         seekable = false
         error = null
         tracks = Tracks.EMPTY
+        drainLiveBitmapsLater()
         setState(Player.STATE_BUFFERING)
-        Log.d(TAG, "play $mrl ${opts.joinToString(" ")}")
-        val started = p.media().play(mrl, *opts.toTypedArray())
-        if (!started) events.error(p)
+
+        onVlc {
+            if (released || playGeneration.get() != gen) return@onVlc
+            val p = player()
+            if (p == null) {
+                val e = PlaybackException("Video engine (libVLC) not found. Reinstall Euthopiar or install VLC 3.", null, PlaybackException.ERROR_CODE_DECODING_FAILED)
+                main {
+                    error = e
+                    listeners.forEach { it.onPlayerErrorChanged(e); it.onPlayerError(e) }
+                }
+                setState(Player.STATE_IDLE)
+                return@onVlc
+            }
+            LoopbackMediaProxy.unregister(registration)
+            registration = null
+            val mrl = mrlFor(item, source)
+            val opts = mutableListOf<String>()
+            val caching = (loadControl?.bufferForPlaybackMs ?: 2500).coerceIn(1500, 8000) * 2
+            opts += ":network-caching=$caching"
+            opts += ":file-caching=1000"
+            opts += ":live-caching=$caching"
+            if (positionMs > 0) opts += ":start-time=${positionMs / 1000.0}"
+            when (source?.kind) {
+                MediaSource.KIND_HLS, MediaSource.KIND_DASH -> opts += ":demux=adaptive,any"
+            }
+            if (tp.maxVideoHeight in 1 until Int.MAX_VALUE) opts += ":adaptive-maxheight=${tp.maxVideoHeight}"
+            if (tp.maxVideoWidth in 1 until Int.MAX_VALUE) opts += ":adaptive-maxwidth=${tp.maxVideoWidth}"
+            if (tp.forceHighestSupportedBitrate) opts += ":adaptive-logic=highest"
+            source?.mergedSources?.drop(1)?.forEach { extra ->
+                val extraItem = extra.mediaItem
+                val extraMrl = if (extra.dataSourceFactory != null && extraItem.localConfiguration?.uri?.scheme?.startsWith("http") == true) {
+                    val reg = registration ?: LoopbackMediaProxy.register(extra.dataSourceFactory).also { registration = it }
+                    LoopbackMediaProxy.proxiedUrl(reg, extraItem.localConfiguration!!.uri.toString())
+                } else mrlFor(extraItem, extra)
+                opts += ":input-slave=$extraMrl"
+            }
+            if (released || playGeneration.get() != gen) return@onVlc
+            Log.d(TAG, "play $mrl ${opts.joinToString(" ")}")
+            val started = p.media().play(mrl, *opts.toTypedArray())
+            if (!started) events.error(p)
+        }
     }
 
     // ---- ExoPlayer API ---------------------------------------------------------------------
@@ -603,28 +657,28 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
     override fun setPlayWhenReady(playWhenReady: Boolean) {
         if (playWhenReadyValue == playWhenReady) return
         playWhenReadyValue = playWhenReady
-        mp?.let { p ->
-            if (state == Player.STATE_ENDED && playWhenReady) {
-                startMedia(0)
-            } else if (state != Player.STATE_IDLE) {
-                p.controls().setPause(!playWhenReady)
-                vlcPlaying = playWhenReady
-            }
+        if (state == Player.STATE_ENDED && playWhenReady) {
+            startMedia(0)
+        } else if (state != Player.STATE_IDLE) {
+            vlcPlaying = playWhenReady
+            onVlc { mp?.controls()?.setPause(!playWhenReady) }
         }
         listeners.forEach { it.onPlayWhenReadyChanged(playWhenReady, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) }
         notifyIsPlaying()
     }
 
     override fun stop() {
-        mp?.controls()?.stop()
+        playGeneration.incrementAndGet()
         vlcPlaying = false
         setState(Player.STATE_IDLE)
         notifyIsPlaying()
+        onVlc { mp?.controls()?.stop() }
     }
 
     override fun release() {
         if (released) return
         released = true
+        playGeneration.incrementAndGet()
         val p = mp
         mp = null
         LoopbackMediaProxy.unregister(registration)
@@ -634,10 +688,18 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
         listeners.clear()
         analyticsListeners.clear()
         closeQuietly(pendingBitmap.getAndSet(null))
-        val cleanupBitmaps = { frame.value = null }
-        if (SwingUtilities.isEventDispatchThread()) cleanupBitmaps() else SwingUtilities.invokeLater(cleanupBitmaps)
-        if (p != null) {
-            Thread({ runCatching { p.controls().stop(); p.release() } }, "vlc-release").apply { isDaemon = true }.start()
+        drainLiveBitmapsLater()
+        // Release libVLC off the Swing EDT and shut down the command executor cleanly.
+        runCatching {
+            vlcExecutor.execute {
+                val target = p ?: mp
+                mp = null
+                if (target != null) {
+                    runCatching { target.controls().stop() }
+                    runCatching { target.release() }
+                }
+            }
+            vlcExecutor.shutdown()
         }
     }
 
@@ -647,19 +709,18 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
         mediaItem = null
         LoopbackMediaProxy.unregister(registration)
         registration = null
-        frame.value = null
+        drainLiveBitmapsLater()
     }
 
     override fun seekTo(positionMs: Long) {
         val old = Player.PositionInfo(currentPosition)
         val target = positionMs.coerceAtLeast(0)
-        val p = mp
-        if (p == null || state == Player.STATE_IDLE) {
+        if (state == Player.STATE_IDLE) {
             startPositionMs = target
         } else if (state == Player.STATE_ENDED) {
             startMedia(target)
         } else {
-            p.controls().setTime(target)
+            onVlc { mp?.controls()?.setTime(target) }
         }
         lastTimeMs = target
         lastTimeAt = System.nanoTime()
@@ -718,15 +779,17 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
     override fun setTrackSelectionParameters(parameters: TrackSelectionParameters) {
         trackParams = parameters
         trackSelector.setParameters(parameters)
-        runCatching { applyTrackParams(parameters) }.onFailure { Log.w(TAG, "track selection failed: ${it.message}") }
         listeners.forEach { it.onTrackSelectionParametersChanged(parameters) }
-        scheduleTrackRefresh()
+        onVlc {
+            runCatching { applyTrackParams(parameters) }.onFailure { Log.w(TAG, "track selection failed: ${it.message}") }
+            refreshTracks()
+        }
     }
 
     override fun getPlaybackParameters(): PlaybackParameters = params
     override fun setPlaybackParameters(parameters: PlaybackParameters) {
         params = parameters
-        mp?.controls()?.setRate(parameters.speed)
+        onVlc { mp?.controls()?.setRate(parameters.speed) }
         listeners.forEach { it.onPlaybackParametersChanged(parameters) }
     }
     override fun setPlaybackSpeed(speed: Float) = setPlaybackParameters(PlaybackParameters(speed))
@@ -734,15 +797,19 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
     override fun getVolume(): Float = volumeValue
     override fun setVolume(volume: Float) {
         volumeValue = volume.coerceIn(0f, 2f)
-        mp?.audio()?.setVolume((volumeValue * 100 * DesktopAudioDsp.gainFor(audioSessionIdValue)).toInt().coerceIn(0, 200))
+        val pct = (volumeValue * 100 * DesktopAudioDsp.gainFor(audioSessionIdValue)).toInt().coerceIn(0, 200)
+        onVlc { mp?.audio()?.setVolume(pct) }
         listeners.forEach { it.onVolumeChanged(volumeValue) }
     }
 
     /** Re-applies volume after DSP gain changes (dialogue boost / loudness). */
-    internal fun reapplyVolume() { mp?.audio()?.setVolume((volumeValue * 100 * DesktopAudioDsp.gainFor(audioSessionIdValue)).toInt().coerceIn(0, 200)) }
-    internal fun applyEqualizer(eq: uk.co.caprica.vlcj.player.base.Equalizer?) { mp?.audio()?.setEqualizer(eq) }
-    internal fun applyAudioDelayUs(us: Long) { mp?.audio()?.setDelay(us) }
-    fun setSubtitleDelayMs(ms: Long) { mp?.subpictures()?.setDelay(ms * 1000) }
+    internal fun reapplyVolume() {
+        val pct = (volumeValue * 100 * DesktopAudioDsp.gainFor(audioSessionIdValue)).toInt().coerceIn(0, 200)
+        onVlc { mp?.audio()?.setVolume(pct) }
+    }
+    internal fun applyEqualizer(eq: uk.co.caprica.vlcj.player.base.Equalizer?) { onVlc { mp?.audio()?.setEqualizer(eq) } }
+    internal fun applyAudioDelayUs(us: Long) { onVlc { mp?.audio()?.setDelay(us) } }
+    fun setSubtitleDelayMs(ms: Long) { onVlc { mp?.subpictures()?.setDelay(ms * 1000) } }
 
     override fun getVideoSize(): VideoSize = videoSizeValue
     override fun getPlayerError(): PlaybackException? = error
