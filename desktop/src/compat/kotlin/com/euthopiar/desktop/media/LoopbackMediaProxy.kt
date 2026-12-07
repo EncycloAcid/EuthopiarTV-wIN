@@ -102,6 +102,7 @@ object LoopbackMediaProxy {
     private val rangeRegex = Regex("""bytes=(\d*)-(\d*)""")
 
     private fun serve(ex: HttpExchange, reg: Registration, upstream: String) {
+        val isHead = ex.requestMethod.equals("HEAD", ignoreCase = true)
         val range = ex.requestHeaders.getFirst("Range")?.let { rangeRegex.find(it) }
         val start = range?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         val end = range?.groupValues?.get(2)?.toLongOrNull()
@@ -125,16 +126,27 @@ object LoopbackMediaProxy {
         try {
             val headers = ds.responseHeaders
             reg.lastResponseHeaders = headers
+            val finalUrl = ds.uri?.toString()?.takeIf { it.startsWith("http", ignoreCase = true) } ?: upstream
             val contentType = headers.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value?.firstOrNull()
             val totalLength = headers.entries.firstOrNull { it.key.equals("Content-Range", true) }?.value?.firstOrNull()
                 ?.substringAfterLast('/')?.toLongOrNull()
                 ?: if (opened >= 0) start + opened else null
 
-            if (start == 0L && isManifest(upstream, contentType)) {
+            if (isHead) {
+                ex.responseHeaders.add("Accept-Ranges", "bytes")
+                contentType?.let { ex.responseHeaders.add("Content-Type", it) }
+                if (totalLength != null && totalLength >= 0) {
+                    ex.responseHeaders.add("Content-Length", totalLength.toString())
+                }
+                ex.sendResponseHeaders(200, -1)
+                return
+            }
+
+            if (start == 0L && (isManifest(finalUrl, contentType) || isManifest(upstream, contentType))) {
                 val body = readAll(ds)
                 val text = body.toString(Charsets.UTF_8)
                 val rewritten = when {
-                    text.trimStart().startsWith("#EXTM3U") -> rewriteHls(reg, upstream, text)
+                    text.trimStart().startsWith("#EXTM3U") -> rewriteHls(reg, finalUrl, text)
                     text.contains("<MPD", ignoreCase = true) -> rewriteDash(reg, text)
                     else -> null
                 }
@@ -152,12 +164,13 @@ object LoopbackMediaProxy {
 
             ex.responseHeaders.add("Accept-Ranges", "bytes")
             contentType?.let { ex.responseHeaders.add("Content-Type", it) }
-            val partial = range != null
+            val hasExplicitRange = range != null && (start > 0L || end != null || opened >= 0L)
+            val partial = hasExplicitRange && (opened >= 0L || totalLength != null)
             if (partial) {
-                val last = if (opened >= 0) start + opened - 1 else (totalLength?.minus(1) ?: -1)
-                ex.responseHeaders.add("Content-Range", "bytes $start-${if (last >= 0) last else ""}/${totalLength ?: "*"}")
+                val last = if (opened >= 0L) start + opened - 1L else (totalLength?.minus(1L) ?: -1L)
+                ex.responseHeaders.add("Content-Range", "bytes $start-${if (last >= 0L) last else ""}/${totalLength ?: "*"}")
             }
-            ex.sendResponseHeaders(if (partial) 206 else 200, if (opened >= 0) opened else 0)
+            ex.sendResponseHeaders(if (partial) 206 else 200, if (opened >= 0L) opened else 0L)
             val buf = ByteArray(256 * 1024)
             ex.responseBody.use { out ->
                 while (true) {

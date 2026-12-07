@@ -970,7 +970,8 @@ class PlayerViewModel(
 
     fun togglePlayPause() {
         val player = exoPlayer ?: return
-        if (player.isPlaying) {
+        val shouldPause = player.isPlaying || (player.playWhenReady && player.playbackState != Player.STATE_ENDED)
+        if (shouldPause) {
             player.pause()
         } else {
             player.play()
@@ -1047,8 +1048,9 @@ class PlayerViewModel(
         resetAutoHideTimer()
 
         seekDebounceJob?.cancel()
+        val seekDebounceMs = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) 180L else 500L
         seekDebounceJob = viewModelScope.launch {
-            delay(500L)
+            delay(seekDebounceMs)
             val seekTarget = pendingSeekTargetMs ?: newPos
             val readyPlayer = exoPlayer ?: awaitReadyPlayer()
             if (readyPlayer != null && readyPlayer.mediaItemCount > 0) {

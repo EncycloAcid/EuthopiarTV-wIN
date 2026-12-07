@@ -24,12 +24,13 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -72,6 +73,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -103,6 +105,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -923,6 +926,9 @@ fun TvPlayerHudOverlay(
     onScrubSettle: (Long) -> Unit = onScrubEnd,
     onOpenVideo: () -> Unit = {},
     videoPictureSettings: VideoPictureSettings = VideoPictureSettings.DEFAULT,
+    desktopVolume: Float = 1f,
+    onVolumeChange: (Float) -> Unit = {},
+    onToggleMute: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -972,6 +978,9 @@ fun TvPlayerHudOverlay(
                 onOpenSubtitles = onOpenSubtitles,
                 onOpenVideo = onOpenVideo,
                 videoPictureSettings = videoPictureSettings,
+                desktopVolume = desktopVolume,
+                onVolumeChange = onVolumeChange,
+                onToggleMute = onToggleMute,
                 onOpenSources = onOpenSources,
                 onOpenEpisodes = onOpenEpisodes,
                 onOpenSettings = onOpenSettings,
@@ -1085,6 +1094,9 @@ private fun TvPlayerBottomCinemaBar(
     onOpenSubtitles: () -> Unit,
     onOpenVideo: () -> Unit,
     videoPictureSettings: VideoPictureSettings,
+    desktopVolume: Float,
+    onVolumeChange: (Float) -> Unit,
+    onToggleMute: () -> Unit,
     onOpenSources: () -> Unit,
     onOpenEpisodes: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -1095,11 +1107,24 @@ private fun TvPlayerBottomCinemaBar(
     onInteraction: () -> Unit
 ) {
     val timecodeFocusRequester = remember { FocusRequester() }
+    val bottomHoverInteraction = remember { MutableInteractionSource() }
+    val isBottomHovered by bottomHoverInteraction.collectIsHoveredAsState()
+
+    // Keep desktop HUD alive while cursor rests on the scrubber or bottom controls.
+    LaunchedEffect(isBottomHovered) {
+        if (com.euthopiar.ui.navigation.NavChrome.desktopChrome && isBottomHovered) {
+            while (true) {
+                onInteraction()
+                delay(1_500L)
+            }
+        }
+    }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) Modifier.hoverable(bottomHoverInteraction) else Modifier)
             .padding(horizontal = Dimens.TvOverscanPadding, vertical = Dimens.TvOverscanPadding)
             .testTag("tv_player_bottom_hud")
     ) {
@@ -1147,6 +1172,9 @@ private fun TvPlayerBottomCinemaBar(
             onOpenSubtitles = { onInteraction(); onOpenSubtitles() },
             onOpenVideo = { onInteraction(); onOpenVideo() },
             videoPictureSettings = videoPictureSettings,
+            desktopVolume = desktopVolume,
+            onVolumeChange = { onInteraction(); onVolumeChange(it) },
+            onToggleMute = { onInteraction(); onToggleMute() },
             onOpenSources = { onInteraction(); onOpenSources() },
             onOpenEpisodes = { onInteraction(); onOpenEpisodes() },
             onOpenSettings = { onInteraction(); onOpenSettings() },
@@ -1286,23 +1314,32 @@ private fun TvPlayerFocusableScrubber(
 ) {
     val timeline = timelineProvider()
     var isFocused by remember { mutableStateOf(false) }
+    var isPointerDragging by remember { mutableStateOf(false) }
     var trackWidthPx by remember { mutableIntStateOf(0) }
     val hoverInteraction = remember { MutableInteractionSource() }
     val isHovered by hoverInteraction.collectIsHoveredAsState()
     val safeDuration = timeline.durationMs.coerceAtLeast(1L)
+    val latestDuration by rememberUpdatedState(safeDuration)
+    val latestOnStart by rememberUpdatedState(onScrubStart)
+    val latestOnProgress by rememberUpdatedState(onScrubProgress)
+    val latestOnEnd by rememberUpdatedState(onScrubEnd)
+    val latestOnInteraction by rememberUpdatedState(onInteraction)
+
     val displayPos = if (timeline.isScrubbing) timeline.scrubPositionMs else timeline.currentPositionMs
     val progressFraction = (displayPos.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
     val bufferedFraction = (timeline.bufferedPositionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-    val activeTrack = isFocused || isHovered || timeline.isScrubbing
+    val activeTrack = isFocused || isHovered || isPointerDragging || timeline.isScrubbing
 
     fun xToMs(x: Float): Long {
-        if (trackWidthPx <= 0) return displayPos
-        val frac = (x / trackWidthPx.toFloat()).coerceIn(0f, 1f)
-        return (frac * safeDuration.toDouble()).toLong().coerceIn(0L, safeDuration)
+        val w = trackWidthPx
+        val dur = latestDuration
+        if (w <= 0) return displayPos
+        val frac = (x / w.toFloat()).coerceIn(0f, 1f)
+        return (frac * dur.toDouble()).toLong().coerceIn(0L, dur)
     }
 
-    LaunchedEffect(isFocused) {
-        if (!isFocused && !isHovered && timeline.isScrubbing) {
+    LaunchedEffect(isFocused, isPointerDragging) {
+        if (!isFocused && !isHovered && !isPointerDragging && timeline.isScrubbing) {
             onScrubEnd(timeline.scrubPositionMs)
         }
     }
@@ -1314,38 +1351,34 @@ private fun TvPlayerFocusableScrubber(
             .height(38.dp)
             .onSizeChanged { trackWidthPx = it.width }
             .hoverable(hoverInteraction)
-            .pointerInput(safeDuration) {
-                detectTapGestures { offset ->
-                    val targetMs = xToMs(offset.x)
-                    onInteraction()
-                    onScrubStart(targetMs)
-                    onScrubProgress(targetMs)
-                    onScrubEnd(targetMs)
-                }
-            }
-            .pointerInput(safeDuration) {
-                var lastDragMs = 0L
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        lastDragMs = xToMs(offset.x)
-                        onInteraction()
-                        onScrubStart(lastDragMs)
-                        onScrubProgress(lastDragMs)
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        lastDragMs = xToMs(change.position.x)
-                        onInteraction()
-                        onScrubProgress(lastDragMs)
-                    },
-                    onDragEnd = {
-                        onInteraction()
-                        onScrubEnd(lastDragMs)
-                    },
-                    onDragCancel = {
-                        onScrubEnd(lastDragMs)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    isPointerDragging = true
+                    var targetMs = xToMs(down.position.x)
+                    latestOnInteraction()
+                    latestOnStart(targetMs)
+                    latestOnProgress(targetMs)
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Main)
+                            val change = ev.changes.firstOrNull() ?: break
+                            targetMs = xToMs(change.position.x)
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            change.consume()
+                            latestOnInteraction()
+                            latestOnProgress(targetMs)
+                        }
+                    } finally {
+                        isPointerDragging = false
+                        latestOnInteraction()
+                        latestOnEnd(targetMs)
                     }
-                )
+                }
             }
             .focusRequester(focusRequester)
             .focusProperties { up = upFocusRequester; down = downFocusRequester }
@@ -1539,6 +1572,9 @@ private fun TvPlayerBottomActionRow(
     onOpenSubtitles: () -> Unit,
     onOpenVideo: () -> Unit,
     videoPictureSettings: VideoPictureSettings,
+    desktopVolume: Float,
+    onVolumeChange: (Float) -> Unit,
+    onToggleMute: () -> Unit,
     onOpenSources: () -> Unit,
     onOpenEpisodes: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -1581,6 +1617,13 @@ private fun TvPlayerBottomActionRow(
                 modifier = Modifier.focusProperties { down = FocusRequester.Cancel; up = resolvedUp }.testTag("tv_hud_next_ep_pill")
             )
         }
+        if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+            DesktopHudVolumeControl(
+                volume = desktopVolume,
+                onVolumeChange = onVolumeChange,
+                onToggleMute = onToggleMute
+            )
+        }
         Spacer(modifier = Modifier.weight(1f))
         TvHudRightPanelButtons(
             isTvSeries = isTvSeries,
@@ -1598,6 +1641,100 @@ private fun TvPlayerBottomActionRow(
             onOpenSettings = onOpenSettings,
             onInteraction = onInteraction
         )
+    }
+}
+
+@Composable
+private fun DesktopHudVolumeControl(
+    volume: Float,
+    onVolumeChange: (Float) -> Unit,
+    onToggleMute: () -> Unit
+) {
+    val clamped = volume.coerceIn(0f, 1f)
+    val latestOnVolumeChange by rememberUpdatedState(onVolumeChange)
+    var trackWidthPx by remember { mutableIntStateOf(1) }
+    val muteInteraction = remember { MutableInteractionSource() }
+    val muteHovered by muteInteraction.collectIsHoveredAsState()
+    val containerShape = remember { RoundedCornerShape(10.dp) }
+    val volumeIcon = when {
+        clamped <= 0.005f -> LucideIcons.VolumeMute
+        clamped < 0.50f -> LucideIcons.VolumeDown
+        else -> LucideIcons.VolumeUp
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .height(42.dp)
+            .clip(containerShape)
+            .background(Color.White.copy(alpha = 0.08f), containerShape)
+            .border(HairlineWidth, Color.White.copy(alpha = 0.14f), containerShape)
+            .padding(horizontal = 10.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(if (muteHovered) Color.White.copy(alpha = 0.16f) else Color.Transparent, CircleShape)
+                .hoverable(muteInteraction)
+                .clickable(onClick = onToggleMute)
+        ) {
+            Icon(
+                imageVector = volumeIcon,
+                contentDescription = if (clamped <= 0.005f) "Unmute" else "Mute",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .width(76.dp)
+                .height(28.dp)
+                .onSizeChanged { trackWidthPx = it.width.coerceAtLeast(1) }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        latestOnVolumeChange((down.position.x / trackWidthPx.toFloat()).coerceIn(0f, 1f))
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Main)
+                            val change = ev.changes.firstOrNull() ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            change.consume()
+                            latestOnVolumeChange((change.position.x / trackWidthPx.toFloat()).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+        ) {
+            Canvas(modifier = Modifier.fillMaxWidth().height(16.dp)) {
+                val trackH = 4.dp.toPx()
+                val cy = size.height / 2f
+                val corner = CornerRadius(trackH / 2f, trackH / 2f)
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.24f),
+                    topLeft = Offset(0f, cy - trackH / 2f),
+                    size = Size(size.width, trackH),
+                    cornerRadius = corner
+                )
+                val fillW = (size.width * clamped).coerceIn(0f, size.width)
+                if (fillW > 0f) {
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(0f, cy - trackH / 2f),
+                        size = Size(fillW, trackH),
+                        cornerRadius = corner
+                    )
+                }
+                val thumbX = (size.width * clamped).coerceIn(5.dp.toPx(), size.width - 5.dp.toPx())
+                drawCircle(color = Color.White, radius = 5.dp.toPx(), center = Offset(thumbX, cy))
+            }
+        }
     }
 }
 

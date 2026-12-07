@@ -65,6 +65,10 @@ object VlcRuntime {
                 "--no-stats",
                 "--avcodec-hw=" + if (hardwareDecoding) "any" else "none",
                 "--avcodec-threads=0",
+                "--avcodec-fast",
+                "--swscale-mode=1",
+                "--drop-late-frames",
+                "--skip-frames",
                 "--audio-time-stretch",
             )
             if (passthrough) args += "--spdif"

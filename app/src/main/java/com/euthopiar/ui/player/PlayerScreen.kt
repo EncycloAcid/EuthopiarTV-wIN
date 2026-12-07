@@ -269,6 +269,29 @@ fun PlayerScreen(
         }
     }
 
+    var desktopVolume by remember(exoPlayer) {
+        mutableFloatStateOf((exoPlayer?.volume ?: 1f).coerceIn(0f, 1f))
+    }
+    var lastNonZeroVolume by remember { mutableFloatStateOf(1f) }
+    val setDesktopVolume: (Float, Boolean) -> Unit = { target, showToast ->
+        val clamped = target.coerceIn(0f, 1f)
+        desktopVolume = clamped
+        if (clamped > 0.01f) lastNonZeroVolume = clamped
+        exoPlayer?.volume = clamped
+        if (showToast) {
+            val pct = (clamped * 100f).toInt()
+            viewModel.showToast(if (pct == 0) "Muted" else "Volume: $pct%")
+        }
+        viewModel.resetAutoHideTimer()
+    }
+    val toggleDesktopMute: () -> Unit = {
+        if (desktopVolume > 0.01f) {
+            setDesktopVolume(0f, true)
+        } else {
+            setDesktopVolume(lastNonZeroVolume.coerceAtLeast(0.25f), true)
+        }
+    }
+
     LaunchedEffect(
         windowDimensions.isTV,
         uiState.controlsVisible,
@@ -283,6 +306,7 @@ fun PlayerScreen(
         uiState.resumeNotice,
         uiState.qualityConflictNotice
     ) {
+        val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
         val anyPanelOpen = uiState.activeSidePanel != PlayerSidePanelType.NONE ||
             uiState.isEpisodeSelectorOpen ||
             uiState.qualityConflictNotice != null
@@ -290,6 +314,19 @@ fun PlayerScreen(
             hadOpenTvPanel = true
             if (uiState.activeSidePanel != PlayerSidePanelType.NONE) {
                 lastOpenedTvPanel = uiState.activeSidePanel
+            }
+            return@LaunchedEffect
+        }
+
+        if (isDesktop) {
+            // On desktop, keep keyboard focus on the player root when no drawer is open so
+            // Space/Arrows/F/V/M shortcuts work reliably and mouse hover never steals focus rings.
+            hadOpenTvPanel = false
+            lastOpenedTvPanel = PlayerSidePanelType.NONE
+            pendingTvFocusTarget = null
+            if (!uiState.isPrePlaySourceSelectionActive && !isTvStartupBuffering && !isTvErrorVisible) {
+                withFrameNanos { }
+                runCatching { playerFocusRequester.requestFocus() }
             }
             return@LaunchedEffect
         }
@@ -517,6 +554,17 @@ fun PlayerScreen(
                         val seekDeltaMs = baseStepMs * multiplier
 
                         when {
+                            com.euthopiar.ui.navigation.NavChrome.desktopChrome && event.key == Key.V &&
+                                (noOpenSheet || uiState.activeSidePanel == PlayerSidePanelType.VIDEO) -> {
+                                if (event.nativeKeyEvent.repeatCount == 0) {
+                                    if (uiState.activeSidePanel == PlayerSidePanelType.VIDEO) {
+                                        viewModel.closeSidePanel()
+                                    } else {
+                                        viewModel.openSidePanel(PlayerSidePanelType.VIDEO)
+                                    }
+                                }
+                                return@onPreviewKeyEvent true
+                            }
                             com.euthopiar.ui.navigation.NavChrome.desktopChrome && noOpenSheet && event.key == Key.F -> {
                                 if (event.nativeKeyEvent.repeatCount == 0) {
                                     com.euthopiar.ui.navigation.NavChrome.onToggleWindowFullscreen()
@@ -528,6 +576,40 @@ fun PlayerScreen(
                                     viewModel.togglePlayPause()
                                     viewModel.showControls()
                                 }
+                                return@onPreviewKeyEvent true
+                            }
+                            com.euthopiar.ui.navigation.NavChrome.desktopChrome && noOpenSheet && event.key == Key.M -> {
+                                if (event.nativeKeyEvent.repeatCount == 0) {
+                                    toggleDesktopMute()
+                                }
+                                return@onPreviewKeyEvent true
+                            }
+                            com.euthopiar.ui.navigation.NavChrome.desktopChrome && noOpenSheet && event.key == Key.C -> {
+                                if (event.nativeKeyEvent.repeatCount == 0) {
+                                    viewModel.openSidePanel(PlayerSidePanelType.SUBTITLES)
+                                }
+                                return@onPreviewKeyEvent true
+                            }
+                            com.euthopiar.ui.navigation.NavChrome.desktopChrome && noOpenSheet && (isSeekLeft || event.key == Key.J) -> {
+                                ignoreNextPreviewPlaybackKeyUp = true
+                                viewModel.seekRelative(-seekDeltaMs)
+                                viewModel.showControls()
+                                return@onPreviewKeyEvent true
+                            }
+                            com.euthopiar.ui.navigation.NavChrome.desktopChrome && noOpenSheet && (isSeekRight || event.key == Key.L) -> {
+                                ignoreNextPreviewPlaybackKeyUp = true
+                                viewModel.seekRelative(seekDeltaMs)
+                                viewModel.showControls()
+                                return@onPreviewKeyEvent true
+                            }
+                            com.euthopiar.ui.navigation.NavChrome.desktopChrome && noOpenSheet &&
+                                (event.key == Key.DirectionUp || keyCode == AndroidKeyEvent.KEYCODE_DPAD_UP) -> {
+                                setDesktopVolume(desktopVolume + 0.05f, true)
+                                return@onPreviewKeyEvent true
+                            }
+                            com.euthopiar.ui.navigation.NavChrome.desktopChrome && noOpenSheet && isDownKey -> {
+                                ignoreNextPreviewPlaybackKeyUp = true
+                                setDesktopVolume(desktopVolume - 0.05f, true)
                                 return@onPreviewKeyEvent true
                             }
                             isCaptionsKey -> {
@@ -938,9 +1020,16 @@ fun PlayerScreen(
                 )
             }
 
-            // Desktop mouse interaction layer: move mouse to reveal HUD, click to play/pause, double-click for fullscreen.
+            // Desktop mouse interaction layer:
+            // - Mouse move reveals HUD immediately
+            // - Mouse wheel adjusts volume (+/- 5%)
+            // - Single click toggles play/pause instantly (0ms lag); quick second click (<260ms) toggles fullscreen
             if (com.euthopiar.ui.navigation.NavChrome.desktopChrome && !isTvStartupBuffering && !isTvErrorVisible) {
                 var lastMoveNotifyMs by remember { mutableLongStateOf(0L) }
+                var lastClickTimeMs by remember { mutableLongStateOf(0L) }
+                var lastClickToggledPlay by remember { mutableStateOf(false) }
+                val latestDesktopVolume by rememberUpdatedState(desktopVolume)
+                val latestSetDesktopVolume by rememberUpdatedState(setDesktopVolume)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -948,11 +1037,22 @@ fun PlayerScreen(
                             awaitPointerEventScope {
                                 while (true) {
                                     val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                                    if (event.type == PointerEventType.Move) {
-                                        val now = System.currentTimeMillis()
-                                        if (now - lastMoveNotifyMs > 180L) {
-                                            lastMoveNotifyMs = now
-                                            viewModel.showControls()
+                                    when (event.type) {
+                                        PointerEventType.Move -> {
+                                            val now = System.currentTimeMillis()
+                                            if (now - lastMoveNotifyMs > 180L) {
+                                                lastMoveNotifyMs = now
+                                                viewModel.showControls()
+                                            }
+                                        }
+                                        PointerEventType.Scroll -> {
+                                            if (uiState.activeSidePanel == PlayerSidePanelType.NONE && !uiState.isEpisodeSelectorOpen) {
+                                                val dy = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                                                if (dy != 0f) {
+                                                    val delta = if (dy < 0f) 0.05f else -0.05f
+                                                    latestSetDesktopVolume(latestDesktopVolume + delta, true)
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -963,15 +1063,29 @@ fun PlayerScreen(
                                 onTap = {
                                     if (uiState.activeSidePanel != PlayerSidePanelType.NONE) {
                                         viewModel.closeSidePanel()
+                                        lastClickTimeMs = 0L
+                                        lastClickToggledPlay = false
                                     } else if (uiState.isEpisodeSelectorOpen) {
                                         viewModel.setEpisodeSelectorOpen(false)
+                                        lastClickTimeMs = 0L
+                                        lastClickToggledPlay = false
                                     } else {
-                                        viewModel.togglePlayPause()
-                                        viewModel.showControls()
+                                        val now = System.currentTimeMillis()
+                                        if (now - lastClickTimeMs in 1L..280L) {
+                                            // Double-click: revert the first click's pause toggle and toggle fullscreen.
+                                            if (lastClickToggledPlay) {
+                                                viewModel.togglePlayPause()
+                                            }
+                                            lastClickTimeMs = 0L
+                                            lastClickToggledPlay = false
+                                            com.euthopiar.ui.navigation.NavChrome.onToggleWindowFullscreen()
+                                        } else {
+                                            lastClickTimeMs = now
+                                            lastClickToggledPlay = true
+                                            viewModel.togglePlayPause()
+                                            viewModel.showControls()
+                                        }
                                     }
-                                },
-                                onDoubleTap = {
-                                    com.euthopiar.ui.navigation.NavChrome.onToggleWindowFullscreen()
                                 }
                             )
                         }
@@ -1035,6 +1149,9 @@ fun PlayerScreen(
                             onToggleRemainingTime = { showRemainingTime = !showRemainingTime },
                             onBack = onBack,
                             videoPictureSettings = videoPictureSettings,
+                            desktopVolume = desktopVolume,
+                            onVolumeChange = { setDesktopVolume(it, false) },
+                            onToggleMute = toggleDesktopMute,
                             playPauseFocusRequester = playPauseFocusRequester,
                             scrubberFocusRequester = scrubberFocusRequester,
                             bottomActionRowFocusRequester = bottomActionRowFocusRequester,
@@ -1187,6 +1304,9 @@ private fun TvTvHudOverlayWithTimeline(
     onToggleRemainingTime: () -> Unit,
     onBack: () -> Unit,
     videoPictureSettings: VideoPictureSettings,
+    desktopVolume: Float,
+    onVolumeChange: (Float) -> Unit,
+    onToggleMute: () -> Unit,
     playPauseFocusRequester: FocusRequester,
     scrubberFocusRequester: FocusRequester,
     bottomActionRowFocusRequester: FocusRequester,
@@ -1207,6 +1327,9 @@ private fun TvTvHudOverlayWithTimeline(
         onOpenSettings = { viewModel.openSidePanel(PlayerSidePanelType.SETTINGS) },
         onOpenVideo = { viewModel.openSidePanel(PlayerSidePanelType.VIDEO) },
         videoPictureSettings = videoPictureSettings,
+        desktopVolume = desktopVolume,
+        onVolumeChange = onVolumeChange,
+        onToggleMute = onToggleMute,
         onScrubStart = { pos -> viewModel.onScrubStart(pos) },
         onScrubProgress = { pos -> viewModel.onScrubProgress(pos) },
         onScrubSettle = { pos -> viewModel.scheduleScrubCommit(pos, 500L) },
