@@ -48,4 +48,11 @@ object SingleInstance {
         }.apply { isDaemon = true; name = "single-instance" }.start()
         return true
     }
+
+    /** Releases the single-instance lock immediately (used before self-update restart). */
+    fun release() {
+        runCatching { server?.close() }
+        server = null
+        runCatching { portFile.delete() }
+    }
 }

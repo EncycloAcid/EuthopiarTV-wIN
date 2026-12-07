@@ -91,7 +91,11 @@ fun TvUpdatesSettingsPane() {
             )
             TvSettingsToggleRow(
                 title = "Include pre-release builds",
-                subtitle = "Include beta and release-candidate builds",
+                subtitle = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+                    "Include rolling desktop builds and beta releases"
+                } else {
+                    "Include beta and release-candidate builds"
+                },
                 checked = includePrereleases,
                 onCheckedChange = { en -> scope.launch { prefs.setIncludePrereleases(en) } }
             )
@@ -103,12 +107,16 @@ fun TvUpdatesSettingsPane() {
                     onClick = { changelogRelease = activeRelease }
                 )
             }
+            val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
             TvSettingsActionRow(
                 title = "GitHub releases (${AppUpdateConfig.GITHUB_OWNER}/${AppUpdateConfig.GITHUB_REPO})",
                 subtitle = "Browse releases and changelogs on GitHub",
-                valueText = "QR Code",
+                valueText = if (isDesktop) "Open" else "QR Code",
                 showDivider = false,
-                onClick = { releasesQrUrl = activeRelease?.htmlUrl ?: AppUpdateConfig.GITHUB_RELEASES_URL }
+                onClick = {
+                    val url = activeRelease?.htmlUrl ?: AppUpdateConfig.GITHUB_RELEASES_URL
+                    if (isDesktop) updateManager.openInBrowser(url) else releasesQrUrl = url
+                }
             )
         }
     }
@@ -192,12 +200,22 @@ private fun TvUpdateStatusHeroCard(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             when {
                 downloadState is ApkDownloadState.ReadyToInstall && updateState is UpdateCheckState.UpdateAvailable -> {
-                    TvDialogPillButton(text = "Install APK Now", isPrimary = true, onClick = { onInstallReady(downloadState.apkFile, updateState.release.htmlUrl) })
+                    TvDialogPillButton(
+                        text = if (isDesktop) "Restart & Apply" else "Install APK Now",
+                        isPrimary = true,
+                        onClick = { onInstallReady(downloadState.apkFile, updateState.release.htmlUrl) }
+                    )
                 }
                 updateState is UpdateCheckState.UpdateAvailable -> {
                     val downloading = downloadState is ApkDownloadState.Downloading
                     TvDialogPillButton(
-                        text = if (downloading) "Downloading ${(downloadState.progressFraction * 100).toInt()}%" else "Download & Install",
+                        text = if (downloading) {
+                            "Downloading ${(downloadState.progressFraction * 100).toInt()}%"
+                        } else if (isDesktop) {
+                            "Update & Restart"
+                        } else {
+                            "Download & Install"
+                        },
                         isPrimary = true,
                         enabled = !downloading,
                         onClick = { onDownloadInstall(updateState.release) }

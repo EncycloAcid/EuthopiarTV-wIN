@@ -764,9 +764,14 @@ private fun TvUpdateInfoDialogContent(
                         }
                     }
 
+                    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
                     Text(
                         text = if (isNewerUpdate) {
-                            "A newer release is ready to install on your TV."
+                            if (isDesktop) {
+                                "A newer build is ready to patch and restart automatically."
+                            } else {
+                                "A newer release is ready to install on your TV."
+                            }
                         } else {
                             "Release details for your current build."
                         },
@@ -861,11 +866,12 @@ private fun TvUpdateInfoDialogContent(
 
             Spacer(modifier = Modifier.weight(1f))
 
+            val isDesktopAction = com.euthopiar.ui.navigation.NavChrome.desktopChrome
             val primaryText = when {
                 isDownloading -> "Downloading…"
-                isReadyToInstall -> "Install Update"
-                release.apkDownloadUrl != null && isNewerUpdate -> "Download Now"
-                release.apkDownloadUrl != null -> "Download APK"
+                isReadyToInstall -> if (isDesktopAction) "Restart & Apply" else "Install Update"
+                release.apkDownloadUrl != null && isNewerUpdate -> if (isDesktopAction) "Update & Restart" else "Download Now"
+                release.apkDownloadUrl != null -> if (isDesktopAction) "Reinstall Build" else "Download APK"
                 else -> "Open Release"
             }
 
