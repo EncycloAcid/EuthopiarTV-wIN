@@ -101,18 +101,22 @@ fun main(args: Array<String>) {
             isFullscreen = on
         }
 
+        fun requestClose() {
+            activity.onPause(); activity.onStop(); activity.onDestroy()
+            DesktopPlatform.lifecycleOwner.moveTo(Lifecycle.State.DESTROYED)
+            exitApplication()
+        }
+
         CompositionLocalProvider(
             androidx.compose.ui.window.LocalWindowExceptionHandlerFactory provides CrashHandler.factory,
         ) {
         Window(
-            onCloseRequest = {
-                activity.onPause(); activity.onStop(); activity.onDestroy()
-                DesktopPlatform.lifecycleOwner.moveTo(Lifecycle.State.DESTROYED)
-                exitApplication()
-            },
+            onCloseRequest = ::requestClose,
             state = windowState,
             title = "Euthopiar",
             icon = painterResource("euthopiar.png"),
+            undecorated = true,
+            resizable = true,
             onPreviewKeyEvent = { e ->
                 when {
                     e.type == KeyEventType.KeyDown && (e.key == Key.F11 ||
@@ -132,14 +136,13 @@ fun main(args: Array<String>) {
         ) {
             val awtWindow = window
             LaunchedEffect(Unit) {
-                awtWindow.minimumSize = java.awt.Dimension(960, 600)
+                awtWindow.minimumSize = java.awt.Dimension(DesktopWindowChrome.MIN_WINDOW_WIDTH, DesktopWindowChrome.MIN_WINDOW_HEIGHT)
+                DesktopWindowChrome.updateMaximizedBounds(awtWindow)
+                DesktopWindowChrome.applyWindowsCornerPreference(awtWindow, rounded = true)
                 DesktopShell.install(awtWindow, windowState, ::setFullscreen)
                 DesktopPlatform.onToast = { msg -> SwingUtilities.invokeLater { toast = msg; toastSerial++ } }
                 DesktopPlatform.onRequestExit = {
-                    SwingUtilities.invokeLater {
-                        activity.onPause(); activity.onStop(); activity.onDestroy()
-                        exitApplication()
-                    }
+                    SwingUtilities.invokeLater { requestClose() }
                 }
                 awtWindow.addWindowFocusListener(object : WindowFocusListener {
                     override fun windowGainedFocus(e: WindowEvent?) { DesktopPlatform.windowFocused = true }
@@ -162,6 +165,13 @@ fun main(args: Array<String>) {
                 }, AWTEvent.MOUSE_EVENT_MASK)
                 activity.onResume()
             }
+            LaunchedEffect(windowState.placement, isFullscreen) {
+                DesktopWindowChrome.updateMaximizedBounds(awtWindow)
+                DesktopWindowChrome.applyWindowsCornerPreference(
+                    awtWindow,
+                    rounded = windowState.placement == WindowPlacement.Floating && !isFullscreen
+                )
+            }
             LaunchedEffect(toastSerial) {
                 if (toast != null) { delay(2_800); toast = null }
             }
@@ -176,6 +186,21 @@ fun main(args: Array<String>) {
             ) {
                 Box(Modifier.fillMaxSize()) {
                     activity.Content()
+                    DesktopWindowChromeOverlay(
+                        awtWindow = awtWindow,
+                        windowState = windowState,
+                        isFullscreen = isFullscreen,
+                        onMinimize = { windowState.isMinimized = true },
+                        onToggleMaximize = {
+                            DesktopWindowChrome.updateMaximizedBounds(awtWindow)
+                            windowState.placement = if (windowState.placement == WindowPlacement.Maximized) {
+                                WindowPlacement.Floating
+                            } else {
+                                WindowPlacement.Maximized
+                            }
+                        },
+                        onClose = ::requestClose,
+                    )
                     AnimatedVisibility(
                         visible = toast != null,
                         enter = fadeIn(), exit = fadeOut(),
@@ -183,7 +208,7 @@ fun main(args: Array<String>) {
                     ) {
                         Box(
                             Modifier.widthIn(max = 640.dp)
-                                .background(Color(0xE6202024), RoundedCornerShape(24.dp))
+                                .background(Color(0xE6202024), RoundedCornerShape(8.dp))
                                 .padding(horizontal = 22.dp, vertical = 12.dp)
                         ) {
                             Text(toast.orEmpty(), color = Color.White, fontSize = 15.sp)

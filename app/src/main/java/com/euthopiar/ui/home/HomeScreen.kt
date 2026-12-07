@@ -1233,7 +1233,11 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .padding(
                         start = if (windowDimensions.isTV) Dimens.spacing16 else 0.dp,
-                        end = if (windowDimensions.isTV) maxOf(windowDimensions.horizontalMargin, Dimens.TvOverscanPadding) else 0.dp,
+                        end = when {
+                            com.euthopiar.ui.navigation.NavChrome.desktopChrome -> 132.dp
+                            windowDimensions.isTV -> maxOf(windowDimensions.horizontalMargin, Dimens.TvOverscanPadding)
+                            else -> 0.dp
+                        },
                         top = 0.dp
                     )
             ) {
