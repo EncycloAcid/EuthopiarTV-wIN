@@ -565,6 +565,15 @@ fun PlayerScreen(
                                 }
                                 return@onPreviewKeyEvent true
                             }
+                            com.euthopiar.ui.navigation.NavChrome.desktopChrome && noOpenSheet && event.key == Key.A -> {
+                                if (event.nativeKeyEvent.repeatCount == 0) {
+                                    val nextEnabled = !videoPictureSettings.ambientGlowEnabled
+                                    videoPictureSettings = videoPictureSettings.copy(ambientGlowEnabled = nextEnabled)
+                                    val pct = (videoPictureSettings.ambientGlowIntensity * 100f).toInt()
+                                    viewModel.showToast(if (nextEnabled) "Ambient Glow · On ($pct%)" else "Ambient Glow · Off")
+                                }
+                                return@onPreviewKeyEvent true
+                            }
                             com.euthopiar.ui.navigation.NavChrome.desktopChrome && noOpenSheet && event.key == Key.F -> {
                                 if (event.nativeKeyEvent.repeatCount == 0) {
                                     com.euthopiar.ui.navigation.NavChrome.onToggleWindowFullscreen()
@@ -1009,6 +1018,25 @@ fun PlayerScreen(
                             scaleY = videoSurfaceScale
                         }
                 )
+            }
+
+            // Subtle live Ambient Cinema Glow whisper illuminating the translucent HUD edges on desktop
+            if (com.euthopiar.ui.navigation.NavChrome.desktopChrome && uiState.controlsVisible && videoPictureSettings.ambientGlowEnabled) {
+                androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                    val glow = VideoPictureBridge.ambientColors.value
+                    val intensity = VideoPictureBridge.ambientIntensity.value
+                    if (!glow.isEmpty && intensity > 0.01f) {
+                        val hudAlpha = (0.18f * intensity).coerceIn(0f, 0.22f)
+                        drawRect(
+                            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0.0f to glow.topCenter.copy(alpha = hudAlpha * 0.75f),
+                                0.22f to Color.Transparent,
+                                0.74f to Color.Transparent,
+                                1.0f to glow.bottomCenter.copy(alpha = hudAlpha)
+                            )
+                        )
+                    }
+                }
             }
 
             // Slight 25% black dim when video is paused

@@ -145,6 +145,8 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
     private var sourceHeight = 0
     @Volatile private var lastRenderCopyNs = 0L
     private val pendingBitmap = java.util.concurrent.atomic.AtomicReference<Bitmap?>(null)
+    private val pendingAmbientColors = java.util.concurrent.atomic.AtomicReference<com.euthopiar.ui.player.AmbientGlowColors?>(null)
+    private val ambientSampler = AmbientEdgeSampler()
     private val framePublishScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
     // Accessed only on Swing EDT: keeps 3 recent frames alive so Skiko Direct3D never reads a
     // closed bitmap mid-frame, while bounding native video RAM to ~24 MB at 1080p.
@@ -155,8 +157,11 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
     }
 
     private fun drainLiveBitmapsLater() {
+        ambientSampler.reset()
+        pendingAmbientColors.set(null)
         val scheduleDrain = {
             frame.value = null
+            com.euthopiar.ui.player.VideoPictureBridge.resetAmbient()
             if (liveBitmaps.isNotEmpty()) {
                 val toClose = liveBitmaps.toList()
                 liveBitmaps.clear()
@@ -177,6 +182,11 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
             return
         }
         frame.value = next.asComposeImageBitmap()
+        pendingAmbientColors.getAndSet(null)?.let { colors ->
+            if (com.euthopiar.ui.player.VideoPictureBridge.ambientEnabled.value) {
+                com.euthopiar.ui.player.VideoPictureBridge.updateAmbientColors(colors)
+            }
+        }
         liveBitmaps.addLast(next)
         while (liveBitmaps.size > 3) {
             closeQuietly(liveBitmaps.removeFirst())
@@ -227,6 +237,12 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
         buf.rewind()
         buf.get(frameBytes, 0, needed)
         lastRenderCopyNs = nowNs
+
+        if (com.euthopiar.ui.player.VideoPictureBridge.ambientEnabled.value) {
+            ambientSampler.sampleIfDue(frameBytes, info.width, info.height, pitch, nowNs)?.let { colors ->
+                pendingAmbientColors.set(colors)
+            }
+        }
 
         val bmp = Bitmap()
         if (!bmp.installPixels(info, frameBytes, pitch)) {

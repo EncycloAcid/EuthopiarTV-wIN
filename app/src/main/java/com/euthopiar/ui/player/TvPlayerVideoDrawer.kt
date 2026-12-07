@@ -87,22 +87,22 @@ internal fun TvDrawerVideoContent(
             .fillMaxWidth()
             .tvVerticalScrollFeather(listState)
     ) {
-        item(key = "header_filters", contentType = "section_title") {
+        item(key = "header_ambient", contentType = "section_title") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 10.dp)
+                    .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 8.dp)
             ) {
                 Text(
-                    text = "FILTER PRESETS",
+                    text = "AMBIENT CINEMA GLOW",
                     style = AppTypography.labelSmall.copy(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.8.sp
                     ),
-                    color = Color.White.copy(alpha = 0.50f)
+                    color = Color.White.copy(alpha = 0.56f)
                 )
                 if (!settings.isDefault) {
                     val resetInteraction = remember { MutableInteractionSource() }
@@ -126,6 +126,64 @@ internal fun TvDrawerVideoContent(
             }
         }
 
+        item(key = "ambient_glow_card", contentType = "ambient_card") {
+            AmbientGlowControlCard(
+                enabled = settings.ambientGlowEnabled,
+                cinemaFrame = settings.ambientGlowCinemaFrame,
+                onToggleEnabled = {
+                    onUpdate(settings.copy(ambientGlowEnabled = !settings.ambientGlowEnabled).clamped())
+                },
+                onToggleCinemaFrame = {
+                    onUpdate(settings.copy(ambientGlowCinemaFrame = !settings.ambientGlowCinemaFrame).clamped())
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusProperties { up = closeFocusRequester }
+            )
+        }
+
+        if (settings.ambientGlowEnabled) {
+            item(key = "slider_ambient_intensity", contentType = "slider") {
+                VideoPictureSliderRow(
+                    title = "Glow Intensity",
+                    value = settings.ambientGlowIntensity,
+                    min = VideoPictureSettings.MIN_AMBIENT_INTENSITY,
+                    max = VideoPictureSettings.MAX_AMBIENT_INTENSITY,
+                    defaultValue = VideoPictureSettings.DEFAULT_AMBIENT_GLOW_INTENSITY,
+                    step = 0.05f,
+                    valueLabel = "${(settings.ambientGlowIntensity * 100f).roundToInt()}%",
+                    trackBrush = Brush.horizontalGradient(
+                        listOf(
+                            Color(0xFF38BDF8),
+                            Color(0xFFA855F7),
+                            Color(0xFFF59E0B)
+                        )
+                    ),
+                    onValueChange = { onUpdate(settings.copy(ambientGlowIntensity = it).clamped()) }
+                )
+            }
+        }
+
+        item(key = "header_filters", contentType = "section_title") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp)
+                    .height(HairlineWidth)
+                    .background(TvHairline)
+            )
+            Text(
+                text = "FILTER PRESETS",
+                style = AppTypography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.8.sp
+                ),
+                color = Color.White.copy(alpha = 0.50f),
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 10.dp)
+            )
+        }
+
         items(
             count = presetRows.size,
             key = { rowIdx -> "preset_row_$rowIdx" },
@@ -138,18 +196,12 @@ internal fun TvDrawerVideoContent(
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
             ) {
-                rowPresets.forEachIndexed { colIdx, preset ->
+                rowPresets.forEach { preset ->
                     VideoFilterPresetChip(
                         preset = preset,
                         isSelected = settings.preset == preset,
                         onClick = { onUpdate(settings.copy(preset = preset)) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .then(
-                                if (rowIdx == 0 && colIdx == 0) {
-                                    Modifier.focusProperties { up = closeFocusRequester }
-                                } else Modifier
-                            )
+                        modifier = Modifier.weight(1f)
                     )
                 }
                 if (rowPresets.size == 1) {
@@ -250,10 +302,153 @@ internal fun TvDrawerVideoContent(
 
         item(key = "video_shortcut_hint", contentType = "caption") {
             Text(
-                text = "Click any value to reset it · Press V anytime to toggle Video controls",
+                text = "Click any value to reset · V for Video controls · A to toggle Ambient Glow",
                 style = AppTypography.labelSmall.copy(fontSize = 11.5.sp),
                 color = Color.White.copy(alpha = 0.44f),
                 modifier = Modifier.padding(start = 4.dp, top = 12.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AmbientGlowControlCard(
+    enabled: Boolean,
+    cinemaFrame: Boolean,
+    onToggleEnabled: () -> Unit,
+    onToggleCinemaFrame: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cardShape = remember { RoundedCornerShape(12.dp) }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier
+            .padding(bottom = 8.dp)
+            .clip(cardShape)
+            .background(Color.White.copy(alpha = if (enabled) 0.08f else 0.04f), cardShape)
+            .border(
+                1.dp,
+                Color.White.copy(alpha = if (enabled) 0.16f else 0.08f),
+                cardShape
+            )
+            .padding(12.dp)
+    ) {
+        // Live real-time Ambilight color ribbon (reads sampled edge colors inside Canvas draw scope).
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CircleShape)
+        ) {
+            val glow = VideoPictureBridge.ambientColors.value
+            val ribbonBrush = if (enabled && !glow.isEmpty) {
+                Brush.horizontalGradient(
+                    listOf(
+                        glow.leftCenter,
+                        glow.topCenter,
+                        glow.rightCenter,
+                        glow.bottomCenter
+                    )
+                )
+            } else if (enabled) {
+                Brush.horizontalGradient(
+                    listOf(Color(0xFF38BDF8), Color(0xFFA855F7), Color(0xFFF59E0B))
+                )
+            } else {
+                Brush.horizontalGradient(
+                    listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.06f))
+                )
+            }
+            drawRoundRect(
+                brush = ribbonBrush,
+                cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+            )
+        }
+
+        AmbientToggleRow(
+            title = "Real-Time Ambilight",
+            subtitle = "Soft color glow sampled live from video edges (A)",
+            checked = enabled,
+            onToggle = onToggleEnabled
+        )
+
+        if (enabled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(HairlineWidth)
+                    .background(Color.White.copy(alpha = 0.08f))
+            )
+            AmbientToggleRow(
+                title = "Cinema Frame",
+                subtitle = "Floating rounded bezel so 16:9 movies glow on all 4 sides",
+                checked = cinemaFrame,
+                onToggle = onToggleCinemaFrame
+            )
+        }
+    }
+}
+
+@Composable
+private fun AmbientToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onToggle: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val pillShape = remember { CircleShape }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (hovered) Color.White.copy(alpha = 0.06f) else Color.Transparent)
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onToggle)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(
+                text = title,
+                style = AppTypography.labelLarge.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = AppTypography.labelSmall.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+                color = Color.White.copy(alpha = 0.56f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .clip(pillShape)
+                .background(if (checked) Color.White else Color.White.copy(alpha = 0.10f), pillShape)
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = if (checked) "ON" else "OFF",
+                style = AppTypography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.4.sp
+                ),
+                color = if (checked) Color(0xFF0A0A0E) else Color.White.copy(alpha = 0.72f)
             )
         }
     }

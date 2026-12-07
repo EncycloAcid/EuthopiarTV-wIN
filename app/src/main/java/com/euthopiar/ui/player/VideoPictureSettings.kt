@@ -120,7 +120,36 @@ enum class VideoFilterPreset(
 }
 
 /**
- * Live picture adjustment state for the video player.
+ * Live 8-zone perimeter colors sampled from active video frames for Ambient Cinema Glow (Ambilight).
+ */
+@Immutable
+data class AmbientGlowColors(
+    val topLeft: Color = Color.Transparent,
+    val topCenter: Color = Color.Transparent,
+    val topRight: Color = Color.Transparent,
+    val rightCenter: Color = Color.Transparent,
+    val bottomRight: Color = Color.Transparent,
+    val bottomCenter: Color = Color.Transparent,
+    val bottomLeft: Color = Color.Transparent,
+    val leftCenter: Color = Color.Transparent
+) {
+    val isEmpty: Boolean
+        get() = topLeft == Color.Transparent &&
+            topCenter == Color.Transparent &&
+            topRight == Color.Transparent &&
+            rightCenter == Color.Transparent &&
+            bottomRight == Color.Transparent &&
+            bottomCenter == Color.Transparent &&
+            bottomLeft == Color.Transparent &&
+            leftCenter == Color.Transparent
+
+    companion object {
+        val NONE = AmbientGlowColors()
+    }
+}
+
+/**
+ * Live picture adjustment & Ambient Cinema Glow state for the video player.
  * Fine-tuning sliders compose cleanly on top of the selected [VideoFilterPreset].
  */
 @Immutable
@@ -129,14 +158,23 @@ data class VideoPictureSettings(
     val brightness: Float = DEFAULT_BRIGHTNESS,
     val contrast: Float = DEFAULT_CONTRAST,
     val saturation: Float = DEFAULT_SATURATION,
-    val warmth: Float = DEFAULT_WARMTH
+    val warmth: Float = DEFAULT_WARMTH,
+    val ambientGlowEnabled: Boolean = DEFAULT_AMBIENT_GLOW_ENABLED,
+    val ambientGlowIntensity: Float = DEFAULT_AMBIENT_GLOW_INTENSITY,
+    val ambientGlowCinemaFrame: Boolean = DEFAULT_AMBIENT_CINEMA_FRAME
 ) {
+    val hasColorAdjustments: Boolean
+        get() = preset != VideoFilterPreset.NONE ||
+            abs(brightness - DEFAULT_BRIGHTNESS) >= EPSILON ||
+            abs(contrast - DEFAULT_CONTRAST) >= EPSILON ||
+            abs(saturation - DEFAULT_SATURATION) >= EPSILON ||
+            abs(warmth - DEFAULT_WARMTH) >= EPSILON
+
     val isDefault: Boolean
-        get() = preset == VideoFilterPreset.NONE &&
-            abs(brightness - DEFAULT_BRIGHTNESS) < EPSILON &&
-            abs(contrast - DEFAULT_CONTRAST) < EPSILON &&
-            abs(saturation - DEFAULT_SATURATION) < EPSILON &&
-            abs(warmth - DEFAULT_WARMTH) < EPSILON
+        get() = !hasColorAdjustments &&
+            ambientGlowEnabled == DEFAULT_AMBIENT_GLOW_ENABLED &&
+            abs(ambientGlowIntensity - DEFAULT_AMBIENT_GLOW_INTENSITY) < EPSILON &&
+            ambientGlowCinemaFrame == DEFAULT_AMBIENT_CINEMA_FRAME
 
     val hasCustomSliders: Boolean
         get() = abs(brightness - DEFAULT_BRIGHTNESS) >= EPSILON ||
@@ -148,7 +186,8 @@ data class VideoPictureSettings(
         brightness = brightness.coerceIn(MIN_BRIGHTNESS, MAX_BRIGHTNESS),
         contrast = contrast.coerceIn(MIN_CONTRAST, MAX_CONTRAST),
         saturation = saturation.coerceIn(MIN_SATURATION, MAX_SATURATION),
-        warmth = warmth.coerceIn(MIN_WARMTH, MAX_WARMTH)
+        warmth = warmth.coerceIn(MIN_WARMTH, MAX_WARMTH),
+        ambientGlowIntensity = ambientGlowIntensity.coerceIn(MIN_AMBIENT_INTENSITY, MAX_AMBIENT_INTENSITY)
     )
 
     /**
@@ -216,13 +255,15 @@ data class VideoPictureSettings(
     }
 
     fun toColorFilterOrNull(): ColorFilter? =
-        if (isDefault) null else ColorFilter.colorMatrix(buildColorMatrix())
+        if (!hasColorAdjustments) null else ColorFilter.colorMatrix(buildColorMatrix())
 
     fun summaryBadge(): String? = when {
         isDefault -> null
         preset != VideoFilterPreset.NONE -> preset.label
         abs(brightness - DEFAULT_BRIGHTNESS) >= EPSILON -> "${(brightness * 100f).roundToInt()}%"
-        else -> "Custom"
+        hasColorAdjustments -> "Custom"
+        ambientGlowEnabled -> "Glow"
+        else -> null
     }
 
     companion object {
@@ -242,6 +283,12 @@ data class VideoPictureSettings(
         const val MIN_WARMTH = -0.50f
         const val MAX_WARMTH = 0.50f
 
+        const val DEFAULT_AMBIENT_GLOW_ENABLED = true
+        const val DEFAULT_AMBIENT_GLOW_INTENSITY = 0.65f
+        const val MIN_AMBIENT_INTENSITY = 0.20f
+        const val MAX_AMBIENT_INTENSITY = 1.00f
+        const val DEFAULT_AMBIENT_CINEMA_FRAME = true
+
         private const val EPSILON = 0.005f
 
         val DEFAULT = VideoPictureSettings()
@@ -249,23 +296,44 @@ data class VideoPictureSettings(
 }
 
 /**
- * Lightweight live bridge read inside the desktop video Canvas draw scope so filter and
- * brightness changes render immediately on the GPU at 60fps without recomposing the video surface.
+ * Lightweight live bridge read inside the desktop video Canvas draw scope so filter,
+ * brightness, and real-time Ambient Cinema Glow changes render on the GPU at 60fps
+ * without recomposing the video surface.
  */
 object VideoPictureBridge {
     val activeColorFilter: MutableState<ColorFilter?> = mutableStateOf(null)
+    val ambientEnabled: MutableState<Boolean> = mutableStateOf(VideoPictureSettings.DEFAULT_AMBIENT_GLOW_ENABLED)
+    val ambientIntensity: MutableState<Float> = mutableStateOf(VideoPictureSettings.DEFAULT_AMBIENT_GLOW_INTENSITY)
+    val ambientCinemaFrame: MutableState<Boolean> = mutableStateOf(VideoPictureSettings.DEFAULT_AMBIENT_CINEMA_FRAME)
+    val ambientColors: MutableState<AmbientGlowColors> = mutableStateOf(AmbientGlowColors.NONE)
 
     fun set(settings: VideoPictureSettings) {
-        activeColorFilter.value = settings.toColorFilterOrNull()
+        val clean = settings.clamped()
+        activeColorFilter.value = clean.toColorFilterOrNull()
+        ambientEnabled.value = clean.ambientGlowEnabled
+        ambientIntensity.value = clean.ambientGlowIntensity
+        ambientCinemaFrame.value = clean.ambientGlowCinemaFrame
+        if (!clean.ambientGlowEnabled) {
+            ambientColors.value = AmbientGlowColors.NONE
+        }
+    }
+
+    fun updateAmbientColors(colors: AmbientGlowColors) {
+        ambientColors.value = colors
+    }
+
+    fun resetAmbient() {
+        ambientColors.value = AmbientGlowColors.NONE
     }
 
     fun clear() {
         activeColorFilter.value = null
+        ambientColors.value = AmbientGlowColors.NONE
     }
 }
 
 /**
- * Persists the user's video filter and picture adjustments locally across playback sessions.
+ * Persists the user's video filter, picture adjustments, and Ambient Cinema Glow preferences locally.
  */
 object VideoPictureStore {
     private const val PREFS_NAME = "lumi_video_picture"
@@ -274,6 +342,9 @@ object VideoPictureStore {
     private const val KEY_CONTRAST = "contrast"
     private const val KEY_SATURATION = "saturation"
     private const val KEY_WARMTH = "warmth"
+    private const val KEY_AMBIENT_ENABLED = "ambient_glow_enabled"
+    private const val KEY_AMBIENT_INTENSITY = "ambient_glow_intensity"
+    private const val KEY_AMBIENT_CINEMA_FRAME = "ambient_glow_cinema_frame"
 
     fun load(context: Context): VideoPictureSettings {
         return runCatching {
@@ -283,7 +354,10 @@ object VideoPictureStore {
                 brightness = prefs.getFloat(KEY_BRIGHTNESS, VideoPictureSettings.DEFAULT_BRIGHTNESS),
                 contrast = prefs.getFloat(KEY_CONTRAST, VideoPictureSettings.DEFAULT_CONTRAST),
                 saturation = prefs.getFloat(KEY_SATURATION, VideoPictureSettings.DEFAULT_SATURATION),
-                warmth = prefs.getFloat(KEY_WARMTH, VideoPictureSettings.DEFAULT_WARMTH)
+                warmth = prefs.getFloat(KEY_WARMTH, VideoPictureSettings.DEFAULT_WARMTH),
+                ambientGlowEnabled = prefs.getBoolean(KEY_AMBIENT_ENABLED, VideoPictureSettings.DEFAULT_AMBIENT_GLOW_ENABLED),
+                ambientGlowIntensity = prefs.getFloat(KEY_AMBIENT_INTENSITY, VideoPictureSettings.DEFAULT_AMBIENT_GLOW_INTENSITY),
+                ambientGlowCinemaFrame = prefs.getBoolean(KEY_AMBIENT_CINEMA_FRAME, VideoPictureSettings.DEFAULT_AMBIENT_CINEMA_FRAME)
             ).clamped()
         }.getOrDefault(VideoPictureSettings.DEFAULT)
     }
@@ -298,6 +372,9 @@ object VideoPictureStore {
                 .putFloat(KEY_CONTRAST, clean.contrast)
                 .putFloat(KEY_SATURATION, clean.saturation)
                 .putFloat(KEY_WARMTH, clean.warmth)
+                .putBoolean(KEY_AMBIENT_ENABLED, clean.ambientGlowEnabled)
+                .putFloat(KEY_AMBIENT_INTENSITY, clean.ambientGlowIntensity)
+                .putBoolean(KEY_AMBIENT_CINEMA_FRAME, clean.ambientGlowCinemaFrame)
                 .apply()
         }
     }
