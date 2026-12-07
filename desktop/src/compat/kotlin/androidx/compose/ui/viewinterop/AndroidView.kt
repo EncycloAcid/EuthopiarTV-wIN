@@ -76,8 +76,10 @@ fun <T : View> AndroidView(
             val sx = sink.videoScaleX
             val sy = sink.videoScaleY
             Canvas(Modifier.fillMaxSize()) {
-                // Read frame inside draw scope so 30-60fps video updates never trigger recomposition.
+                // Read frame and active video ColorFilter inside draw scope so 30-60fps video
+                // and live brightness/filter adjustments never trigger recomposition.
                 val img = player.frame.value ?: return@Canvas
+                val activeColorFilter = com.euthopiar.ui.player.VideoPictureBridge.activeColorFilter.value
                 val videoSize = player.videoSize
                 val cw = size.width
                 val ch = size.height
@@ -86,7 +88,11 @@ fun <T : View> AndroidView(
                 if (isTextureOrSurface) {
                     // TextureView stretches to the view; the app's transform restores the aspect ratio.
                     scale(sx, sy, pivot = Offset(cw / 2f, ch / 2f)) {
-                        drawImage(img, IntOffset.Zero, srcSize, IntOffset.Zero, IntSize(cw.toInt(), ch.toInt()), filterQuality = FilterQuality.Low)
+                        drawImage(
+                            img, IntOffset.Zero, srcSize, IntOffset.Zero, IntSize(cw.toInt(), ch.toInt()),
+                            filterQuality = FilterQuality.Low,
+                            colorFilter = activeColorFilter,
+                        )
                     }
                     return@Canvas
                 }
@@ -108,6 +114,7 @@ fun <T : View> AndroidView(
                     img, IntOffset.Zero, srcSize,
                     IntOffset(left.toInt(), top.toInt()), IntSize(dw.toInt(), dh.toInt()),
                     filterQuality = FilterQuality.Low,
+                    colorFilter = activeColorFilter,
                 )
             }
         }

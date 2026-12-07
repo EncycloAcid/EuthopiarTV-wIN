@@ -185,6 +185,7 @@ internal fun rememberTvCleanListBringIntoViewSpec(topClearancePx: Float): BringI
 data class TvHudPanelFocusHandles(
     val audio: FocusRequester = FocusRequester(),
     val subtitles: FocusRequester = FocusRequester(),
+    val video: FocusRequester = FocusRequester(),
     val sources: FocusRequester = FocusRequester(),
     val episodes: FocusRequester = FocusRequester(),
     val settings: FocusRequester = FocusRequester()
@@ -192,6 +193,7 @@ data class TvHudPanelFocusHandles(
     fun requesterFor(panel: PlayerSidePanelType): FocusRequester? = when (panel) {
         PlayerSidePanelType.AUDIO, PlayerSidePanelType.AUDIO_SUBTITLES -> audio
         PlayerSidePanelType.SUBTITLES -> subtitles
+        PlayerSidePanelType.VIDEO -> video
         PlayerSidePanelType.SOURCES, PlayerSidePanelType.VIDEO_QUALITY -> sources
         PlayerSidePanelType.EPISODES -> episodes
         PlayerSidePanelType.SETTINGS, PlayerSidePanelType.SPEED, PlayerSidePanelType.SLEEP_TIMER -> settings
@@ -919,6 +921,8 @@ fun TvPlayerHudOverlay(
         )
     },
     onScrubSettle: (Long) -> Unit = onScrubEnd,
+    onOpenVideo: () -> Unit = {},
+    videoPictureSettings: VideoPictureSettings = VideoPictureSettings.DEFAULT,
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -966,6 +970,8 @@ fun TvPlayerHudOverlay(
                 onNextEpisode = onNextEpisode,
                 onOpenAudio = onOpenAudio,
                 onOpenSubtitles = onOpenSubtitles,
+                onOpenVideo = onOpenVideo,
+                videoPictureSettings = videoPictureSettings,
                 onOpenSources = onOpenSources,
                 onOpenEpisodes = onOpenEpisodes,
                 onOpenSettings = onOpenSettings,
@@ -1077,6 +1083,8 @@ private fun TvPlayerBottomCinemaBar(
     onNextEpisode: () -> Unit,
     onOpenAudio: () -> Unit,
     onOpenSubtitles: () -> Unit,
+    onOpenVideo: () -> Unit,
+    videoPictureSettings: VideoPictureSettings,
     onOpenSources: () -> Unit,
     onOpenEpisodes: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -1137,6 +1145,8 @@ private fun TvPlayerBottomCinemaBar(
             onNextEpisode = { onInteraction(); onNextEpisode() },
             onOpenAudio = { onInteraction(); onOpenAudio() },
             onOpenSubtitles = { onInteraction(); onOpenSubtitles() },
+            onOpenVideo = { onInteraction(); onOpenVideo() },
+            videoPictureSettings = videoPictureSettings,
             onOpenSources = { onInteraction(); onOpenSources() },
             onOpenEpisodes = { onInteraction(); onOpenEpisodes() },
             onOpenSettings = { onInteraction(); onOpenSettings() },
@@ -1527,6 +1537,8 @@ private fun TvPlayerBottomActionRow(
     onNextEpisode: () -> Unit,
     onOpenAudio: () -> Unit,
     onOpenSubtitles: () -> Unit,
+    onOpenVideo: () -> Unit,
+    videoPictureSettings: VideoPictureSettings,
     onOpenSources: () -> Unit,
     onOpenEpisodes: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -1579,6 +1591,8 @@ private fun TvPlayerBottomActionRow(
             panelFocusHandles = panelFocusHandles,
             onOpenAudio = onOpenAudio,
             onOpenSubtitles = onOpenSubtitles,
+            onOpenVideo = onOpenVideo,
+            videoPictureSettings = videoPictureSettings,
             onOpenSources = onOpenSources,
             onOpenEpisodes = onOpenEpisodes,
             onOpenSettings = onOpenSettings,
@@ -1597,6 +1611,8 @@ private fun TvHudRightPanelButtons(
     panelFocusHandles: TvHudPanelFocusHandles,
     onOpenAudio: () -> Unit,
     onOpenSubtitles: () -> Unit,
+    onOpenVideo: () -> Unit,
+    videoPictureSettings: VideoPictureSettings,
     onOpenSources: () -> Unit,
     onOpenEpisodes: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -1614,6 +1630,22 @@ private fun TvHudRightPanelButtons(
         onFocusChange = { if (it) onInteraction() }, onClick = onOpenSubtitles,
         modifier = Modifier.focusRequester(panelFocusHandles.subtitles).focusProperties { down = FocusRequester.Cancel; up = resolvedUp }.testTag("tv_hud_subtitles_pill")
     )
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        val videoBadge = videoPictureSettings.summaryBadge()
+        val videoLabel = if (videoBadge != null) "Video · $videoBadge" else "Video"
+        TvHudMinimalActionButton(
+            icon = LucideIcons.Tune,
+            label = videoLabel,
+            isPrimary = false,
+            isSelected = activeSidePanel == PlayerSidePanelType.VIDEO || !videoPictureSettings.isDefault,
+            onFocusChange = { if (it) onInteraction() },
+            onClick = onOpenVideo,
+            modifier = Modifier
+                .focusRequester(panelFocusHandles.video)
+                .focusProperties { down = FocusRequester.Cancel; up = resolvedUp }
+                .testTag("tv_hud_video_pill")
+        )
+    }
     TvHudMinimalActionButton(
         icon = Icons.Rounded.HighQuality, label = sourceLabel, isPrimary = false,
         isSelected = activeSidePanel == PlayerSidePanelType.SOURCES,

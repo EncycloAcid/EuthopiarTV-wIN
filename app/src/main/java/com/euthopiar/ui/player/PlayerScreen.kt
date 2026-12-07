@@ -188,6 +188,25 @@ fun PlayerScreen(
     var ignoreNextCenterRevealKeyUp by remember { mutableStateOf(false) }
     val windowDimensions = com.euthopiar.ui.theme.rememberWindowDimensions()
     val streamsUiState by com.euthopiar.core.streams.StreamsRepository.uiState.collectAsState()
+    var videoPictureSettings by remember(context) {
+        mutableStateOf(
+            if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) VideoPictureStore.load(context)
+            else VideoPictureSettings.DEFAULT
+        )
+    }
+
+    LaunchedEffect(videoPictureSettings) {
+        if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+            VideoPictureBridge.set(videoPictureSettings)
+            VideoPictureStore.save(context, videoPictureSettings)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            VideoPictureBridge.clear()
+        }
+    }
 
     LaunchedEffect(windowDimensions.isTV) {
         viewModel.setTvTimelineSplitEnabled(windowDimensions.isTV)
@@ -700,6 +719,20 @@ fun PlayerScreen(
                     return@onKeyEvent true
                 }
 
+                if (com.euthopiar.ui.navigation.NavChrome.desktopChrome &&
+                    event.key == Key.V &&
+                    !uiState.isPrePlaySourceSelectionActive &&
+                    !isTvStartupBuffering &&
+                    !isTvErrorVisible
+                ) {
+                    if (uiState.activeSidePanel == PlayerSidePanelType.VIDEO) {
+                        viewModel.closeSidePanel()
+                    } else {
+                        viewModel.openSidePanel(PlayerSidePanelType.VIDEO)
+                    }
+                    return@onKeyEvent true
+                }
+
                 if (windowDimensions.isTV &&
                     (uiState.isPrePlaySourceSelectionActive ||
                         uiState.activeSidePanel != PlayerSidePanelType.NONE ||
@@ -1001,6 +1034,7 @@ fun PlayerScreen(
                             hasTvModalOverlay = hasTvModalOverlay,
                             onToggleRemainingTime = { showRemainingTime = !showRemainingTime },
                             onBack = onBack,
+                            videoPictureSettings = videoPictureSettings,
                             playPauseFocusRequester = playPauseFocusRequester,
                             scrubberFocusRequester = scrubberFocusRequester,
                             bottomActionRowFocusRequester = bottomActionRowFocusRequester,
@@ -1041,6 +1075,9 @@ fun PlayerScreen(
                         onSelectSeekInterval = { viewModel.setSeekInterval(it) },
                         onToggleSmartFailover = { viewModel.setSmartFailoverEnabled(it) },
                         onSelectSleepTimer = { viewModel.setSleepTimer(it) },
+                        videoPictureSettings = videoPictureSettings,
+                        onUpdateVideoPicture = { videoPictureSettings = it.clamped() },
+                        onResetVideoPicture = { videoPictureSettings = VideoPictureSettings.DEFAULT },
                         modifier = Modifier.zIndex(20f)
                     )
 
@@ -1149,6 +1186,7 @@ private fun TvTvHudOverlayWithTimeline(
     hasTvModalOverlay: Boolean,
     onToggleRemainingTime: () -> Unit,
     onBack: () -> Unit,
+    videoPictureSettings: VideoPictureSettings,
     playPauseFocusRequester: FocusRequester,
     scrubberFocusRequester: FocusRequester,
     bottomActionRowFocusRequester: FocusRequester,
@@ -1167,6 +1205,8 @@ private fun TvTvHudOverlayWithTimeline(
         onOpenSources = { viewModel.openSidePanel(PlayerSidePanelType.SOURCES) },
         onOpenEpisodes = { viewModel.openSidePanel(PlayerSidePanelType.EPISODES) },
         onOpenSettings = { viewModel.openSidePanel(PlayerSidePanelType.SETTINGS) },
+        onOpenVideo = { viewModel.openSidePanel(PlayerSidePanelType.VIDEO) },
+        videoPictureSettings = videoPictureSettings,
         onScrubStart = { pos -> viewModel.onScrubStart(pos) },
         onScrubProgress = { pos -> viewModel.onScrubProgress(pos) },
         onScrubSettle = { pos -> viewModel.scheduleScrubCommit(pos, 500L) },

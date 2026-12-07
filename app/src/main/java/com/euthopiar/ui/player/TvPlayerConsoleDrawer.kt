@@ -24,6 +24,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -195,6 +196,9 @@ fun TvPlayerFloatingConsole(
     onSelectSeekInterval: (Int) -> Unit,
     onToggleSmartFailover: (Boolean) -> Unit,
     onSelectSleepTimer: (SleepTimerOption) -> Unit,
+    videoPictureSettings: VideoPictureSettings = VideoPictureSettings.DEFAULT,
+    onUpdateVideoPicture: (VideoPictureSettings) -> Unit = {},
+    onResetVideoPicture: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val activePanel = uiState.activeSidePanel
@@ -263,7 +267,10 @@ fun TvPlayerFloatingConsole(
             onSelectAspectRatio = onSelectAspectRatio,
             onSelectSeekInterval = onSelectSeekInterval,
             onToggleSmartFailover = onToggleSmartFailover,
-            onSelectSleepTimer = onSelectSleepTimer
+            onSelectSleepTimer = onSelectSleepTimer,
+            videoPictureSettings = videoPictureSettings,
+            onUpdateVideoPicture = onUpdateVideoPicture,
+            onResetVideoPicture = onResetVideoPicture
         )
     }
 }
@@ -296,24 +303,40 @@ private fun TvFloatingDrawerPanel(
     onSelectAspectRatio: (AspectRatioMode) -> Unit,
     onSelectSeekInterval: (Int) -> Unit,
     onToggleSmartFailover: (Boolean) -> Unit,
-    onSelectSleepTimer: (SleepTimerOption) -> Unit
+    onSelectSleepTimer: (SleepTimerOption) -> Unit,
+    videoPictureSettings: VideoPictureSettings = VideoPictureSettings.DEFAULT,
+    onUpdateVideoPicture: (VideoPictureSettings) -> Unit = {},
+    onResetVideoPicture: () -> Unit = {}
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val isAmoled = LocalAmoledMode.current
     val moodColor = rememberHeroMoodGlassColor(label = "tvPlayerDrawerMood")
     val drawerShape = remember { RoundedCornerShape(22.dp) }
     val title = when (activePanel) {
         PlayerSidePanelType.AUDIO, PlayerSidePanelType.AUDIO_SUBTITLES -> "Audio"
         PlayerSidePanelType.SUBTITLES -> "Subtitles"
+        PlayerSidePanelType.VIDEO -> "Video"
         PlayerSidePanelType.SOURCES, PlayerSidePanelType.VIDEO_QUALITY -> "Sources"
         PlayerSidePanelType.SETTINGS, PlayerSidePanelType.SPEED, PlayerSidePanelType.SLEEP_TIMER -> "Settings"
         else -> ""
     }
+    // Keep the video clearly visible while adjusting brightness or color filters live.
+    val scrimAlpha = if (activePanel == PlayerSidePanelType.VIDEO) 0.08f else 0.52f
     var drawerBackArmed by remember(activePanel) { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.52f))
+            .background(Color.Black.copy(alpha = scrimAlpha))
+            .then(
+                if (isDesktop) {
+                    Modifier.clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    )
+                } else Modifier
+            )
             .onPreviewKeyEvent { event ->
                 val isBack = event.key == Key.Back || event.key == Key.Escape ||
                     event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_BACK ||
@@ -343,10 +366,24 @@ private fun TvFloatingDrawerPanel(
                     bottom = Dimens.TvOverscanPadding,
                     end = Dimens.TvOverscanPadding
                 )
-                .width(420.dp)
+                .width(if (activePanel == PlayerSidePanelType.VIDEO) 390.dp else 420.dp)
                 .fillMaxHeight()
-                .heroMoodGlassSurface(shape = drawerShape, moodColor = moodColor, isAmoled = isAmoled, solidAlpha = 0.92f)
+                .heroMoodGlassSurface(
+                    shape = drawerShape,
+                    moodColor = moodColor,
+                    isAmoled = isAmoled,
+                    solidAlpha = if (activePanel == PlayerSidePanelType.VIDEO) 0.88f else 0.92f
+                )
                 .border(HairlineWidth, Color.White.copy(alpha = 0.22f), drawerShape)
+                .then(
+                    if (isDesktop) {
+                        Modifier.clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
+                    } else Modifier
+                )
                 .padding(horizontal = 24.dp, vertical = 22.dp)
                 .focusGroup()
                 .testTag("tv_player_floating_console")
@@ -382,7 +419,10 @@ private fun TvFloatingDrawerPanel(
                         onSelectQuality = onSelectQuality, onOpenFullSourceBrowser = onOpenFullSourceBrowser,
                         onSelectPlaybackSpeed = onSelectPlaybackSpeed, onSelectAspectRatio = onSelectAspectRatio,
                         onSelectSeekInterval = onSelectSeekInterval, onToggleSmartFailover = onToggleSmartFailover,
-                        onSelectSleepTimer = onSelectSleepTimer
+                        onSelectSleepTimer = onSelectSleepTimer,
+                        videoPictureSettings = videoPictureSettings,
+                        onUpdateVideoPicture = onUpdateVideoPicture,
+                        onResetVideoPicture = onResetVideoPicture
                     )
                 }
             }
@@ -452,7 +492,10 @@ private fun TvFloatingDrawerBody(
     onSelectAspectRatio: (AspectRatioMode) -> Unit,
     onSelectSeekInterval: (Int) -> Unit,
     onToggleSmartFailover: (Boolean) -> Unit,
-    onSelectSleepTimer: (SleepTimerOption) -> Unit
+    onSelectSleepTimer: (SleepTimerOption) -> Unit,
+    videoPictureSettings: VideoPictureSettings = VideoPictureSettings.DEFAULT,
+    onUpdateVideoPicture: (VideoPictureSettings) -> Unit = {},
+    onResetVideoPicture: () -> Unit = {}
 ) {
     when (activePanel) {
         PlayerSidePanelType.AUDIO, PlayerSidePanelType.AUDIO_SUBTITLES -> TvDrawerAudioContent(
@@ -472,6 +515,12 @@ private fun TvFloatingDrawerBody(
             onSelectColor = { onInteraction(); onSelectSubtitleColor(it) },
             onToggleBackground = { onInteraction(); onToggleSubtitleBackground(it) },
             onToggleOutline = { onInteraction(); onToggleSubtitleOutline(it) }
+        )
+        PlayerSidePanelType.VIDEO -> TvDrawerVideoContent(
+            settings = videoPictureSettings,
+            closeFocusRequester = closeFocusRequester,
+            onUpdate = { onInteraction(); onUpdateVideoPicture(it) },
+            onReset = { onInteraction(); onResetVideoPicture() }
         )
         PlayerSidePanelType.SOURCES, PlayerSidePanelType.VIDEO_QUALITY -> TvDrawerSourcesContent(
             uiState = uiState, closeFocusRequester = closeFocusRequester, onDismiss = onDismiss,
@@ -1326,7 +1375,7 @@ private fun TvDrawerSettingsContent(
     }
 }
 
-private fun Modifier.tvVerticalScrollFeather(
+internal fun Modifier.tvVerticalScrollFeather(
     listState: androidx.compose.foundation.lazy.LazyListState,
     fadeHeight: Dp = 14.dp
 ): Modifier = this

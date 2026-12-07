@@ -81,6 +81,7 @@ enum class PlayerSidePanelType {
     AUDIO_SUBTITLES,
     AUDIO,
     SUBTITLES,
+    VIDEO,
     SETTINGS,
     SLEEP_TIMER,
     EPISODES,
@@ -179,6 +180,7 @@ fun PlayerSidePanel(
     val activeTitle = when (activePanel) {
         PlayerSidePanelType.AUDIO -> "Audio Tracks"
         PlayerSidePanelType.SUBTITLES -> "Subtitles"
+        PlayerSidePanelType.VIDEO -> "Video"
         PlayerSidePanelType.AUDIO_SUBTITLES -> "Audio & Subtitles"
         PlayerSidePanelType.SOURCES -> "Sources"
         PlayerSidePanelType.SPEED -> "Playback Speed"
@@ -192,6 +194,7 @@ fun PlayerSidePanel(
     val activeIconRes = when (activePanel) {
         PlayerSidePanelType.AUDIO -> R.drawable.ic_player_audio
         PlayerSidePanelType.SUBTITLES -> R.drawable.ic_player_subtitles
+        PlayerSidePanelType.VIDEO -> R.drawable.ic_player_tuning
         PlayerSidePanelType.AUDIO_SUBTITLES -> R.drawable.ic_player_audio
         PlayerSidePanelType.SOURCES -> R.drawable.ic_player_sources
         PlayerSidePanelType.SPEED -> R.drawable.ic_player_speed
