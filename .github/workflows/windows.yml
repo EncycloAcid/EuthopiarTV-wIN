@@ -277,9 +277,14 @@ jobs:
               dist/manifest.json `
               --clobber
             if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with exit code $LASTEXITCODE" }
-            # Clean up legacy pre-rebrand assets if still attached to the rolling release
-            gh release delete-asset $tag euthopiar-windows-portable.zip --yes 2>&1 | Out-Null
-            gh release delete-asset $tag euthopiar-core-patch.zip --yes 2>&1 | Out-Null
+            # Clean up legacy pre-rebrand assets if still attached to the rolling release.
+            # Only delete what is there: a failed delete of a missing asset would otherwise be
+            # the script's last exit code and fail the step after a successful upload.
+            $assets = gh release view $tag --json assets --jq '.assets[].name'
+            foreach ($legacy in @('euthopiar-windows-portable.zip', 'euthopiar-core-patch.zip')) {
+              if ($assets -contains $legacy) { gh release delete-asset $tag $legacy --yes 2>&1 | Out-Null }
+            }
+            $global:LASTEXITCODE = 0
           } else {
             gh release create $tag `
               dist/lumi-windows-portable.zip `
