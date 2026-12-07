@@ -618,6 +618,14 @@ fun AppNavHost(
                         startDestination = NavTab.HOME.route,
                         modifier = Modifier
                             .fillMaxSize()
+                            .padding(
+                                start = if (NavChrome.useLauncherRail && showNavRail) DesktopChromeState.railWidth else 0.dp,
+                                top = if (NavChrome.useTopBar && showNavRail && normalizedRoute != NavTab.HOME.route) {
+                                    DesktopChromeState.height
+                                } else {
+                                    0.dp
+                                }
+                            )
                             .focusRequester(mainContentFocusRequester)
                             .focusRestorer()
                             .focusGroup(),
@@ -640,7 +648,13 @@ fun AppNavHost(
                     registry = registry,
                     modifier = Modifier
                         .fillMaxSize()
-                        .hazeSource(state = navbarHazeState),
+                        .then(
+                            if (!NavChrome.desktopChrome && NavChrome.useLiveBlur) {
+                                Modifier.hazeSource(state = navbarHazeState)
+                            } else {
+                                Modifier
+                            }
+                        ),
                     onMediaClick = { item: MediaItem ->
                         navController.navigateSafely(
                             buildDetailsRoute(
@@ -715,7 +729,13 @@ fun AppNavHost(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
-                        .hazeSource(state = navbarHazeState)
+                        .then(
+                            if (!NavChrome.desktopChrome && NavChrome.useLiveBlur) {
+                                Modifier.hazeSource(state = navbarHazeState)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     SearchScreen(
                         modifier = if (windowDimensions.isTV) {
@@ -1001,7 +1021,13 @@ fun AppNavHost(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
-                        .hazeSource(state = navbarHazeState)
+                        .then(
+                            if (!NavChrome.desktopChrome && NavChrome.useLiveBlur) {
+                                Modifier.hazeSource(state = navbarHazeState)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     com.euthopiar.ui.library.LibraryScreen(
                         modifier = Modifier
@@ -1092,7 +1118,13 @@ fun AppNavHost(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
-                        .hazeSource(state = navbarHazeState)
+                        .then(
+                            if (!NavChrome.desktopChrome && NavChrome.useLiveBlur) {
+                                Modifier.hazeSource(state = navbarHazeState)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     com.euthopiar.ui.library.LibraryScreen(
                         modifier = Modifier
@@ -1180,7 +1212,13 @@ fun AppNavHost(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
-                        .hazeSource(state = navbarHazeState)
+                        .then(
+                            if (!NavChrome.desktopChrome && NavChrome.useLiveBlur) {
+                                Modifier.hazeSource(state = navbarHazeState)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     com.euthopiar.ui.profile.ProfileScreen(
                         modifier = Modifier
@@ -1201,7 +1239,13 @@ fun AppNavHost(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
-                        .hazeSource(state = navbarHazeState)
+                        .then(
+                            if (!NavChrome.desktopChrome && NavChrome.useLiveBlur) {
+                                Modifier.hazeSource(state = navbarHazeState)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     com.euthopiar.ui.profile.ProfileScreen(
                         modifier = Modifier
@@ -1680,34 +1724,47 @@ fun AppNavHost(
         }
                 }
 
-            if (showNavRail) {
-                AdaptiveNavigationRail(
-                    currentRoute = currentRoute,
-                    onTabSelected = { tab ->
-                        if (tab == NavTab.HOME) {
-                            tvContentFocusMemory?.let { mem ->
-                                if (mem.hasSavedFocusTarget(NavTab.HOME.route)) {
-                                    mem.markPendingRestore(NavTab.HOME.route)
-                                }
-                            }
-                            navController.popBackStack(NavTab.HOME.route, inclusive = false)
-                        } else {
-                            if (tab == NavTab.SEARCH || tab == NavTab.LIBRARY) {
-                                tvContentFocusMemory?.let { mem ->
-                                    if (mem.hasSavedFocusTarget(tab.route)) {
-                                        mem.markPendingRestore(tab.route)
-                                    }
-                                }
-                            }
-                            navController.navigate(tab.route) {
-                                popUpTo(navController.graph.startDestinationId) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
+            val onNavTabSelected: (NavTab) -> Unit = { tab ->
+                    if (tab == NavTab.HOME) {
+                        tvContentFocusMemory?.let { mem ->
+                            if (mem.hasSavedFocusTarget(NavTab.HOME.route)) {
+                                mem.markPendingRestore(NavTab.HOME.route)
                             }
                         }
-                    },
+                        navController.popBackStack(NavTab.HOME.route, inclusive = false)
+                    } else {
+                        if (tab == NavTab.SEARCH || tab == NavTab.LIBRARY) {
+                            tvContentFocusMemory?.let { mem ->
+                                if (mem.hasSavedFocusTarget(tab.route)) {
+                                    mem.markPendingRestore(tab.route)
+                                }
+                            }
+                        }
+                        navController.navigate(tab.route) {
+                            popUpTo(navController.graph.startDestinationId) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                }
+            if (showNavRail && NavChrome.useLauncherRail) {
+                LauncherRail(
+                    currentRoute = currentRoute,
+                    onTabSelected = onNavTabSelected,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                )
+            } else if (showNavRail && NavChrome.useTopBar) {
+                TopNavBar(
+                    currentRoute = currentRoute,
+                    onTabSelected = onNavTabSelected,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            } else if (showNavRail) {
+                AdaptiveNavigationRail(
+                    currentRoute = currentRoute,
+                    onTabSelected = onNavTabSelected,
                     onTabReselected = { tab ->
                         val currentDest = navController.currentDestination?.route
                         if (currentDest != null && normalizeNavTabRoute(currentDest) != tab.route) {

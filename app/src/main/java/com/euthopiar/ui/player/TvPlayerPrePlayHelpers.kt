@@ -543,6 +543,9 @@ internal fun matchesTvPrePlayQuality(
     }
 }
 
+private val TV_PREPLAY_ENGLISH_AUDIO_REGEX = Regex("\\b(eng|english)\\b")
+private val TV_PREPLAY_HINDI_AUDIO_REGEX = Regex("\\b(hin|hindi)\\b")
+
 internal fun matchesTvPrePlayAudio(
     server: ServerSourceOption,
     audioFilter: TvPrePlayAudioFilter
@@ -559,8 +562,8 @@ internal fun matchesTvPrePlayAudio(
     return when (audioFilter) {
         TvPrePlayAudioFilter.ALL -> true
         TvPrePlayAudioFilter.ORIGINAL -> server.streamSource.releaseType == AudioReleaseType.ORIGINAL || blob.contains("orig")
-        TvPrePlayAudioFilter.ENGLISH -> Regex("\\b(eng|english)\\b").containsMatchIn(blob)
-        TvPrePlayAudioFilter.HINDI -> Regex("\\b(hin|hindi)\\b").containsMatchIn(blob)
+        TvPrePlayAudioFilter.ENGLISH -> TV_PREPLAY_ENGLISH_AUDIO_REGEX.containsMatchIn(blob)
+        TvPrePlayAudioFilter.HINDI -> TV_PREPLAY_HINDI_AUDIO_REGEX.containsMatchIn(blob)
         TvPrePlayAudioFilter.DUAL_AUDIO -> blob.contains("dual") || blob.contains("multi")
         TvPrePlayAudioFilter.SURROUND -> blob.contains("atmos") || blob.contains("5.1") || blob.contains("7.1") ||
             blob.contains("ddp") || blob.contains("eac3") || blob.contains("truehd") || blob.contains("dts")

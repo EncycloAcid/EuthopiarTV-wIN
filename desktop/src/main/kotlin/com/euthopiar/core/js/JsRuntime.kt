@@ -11,7 +11,8 @@ import kotlin.concurrent.Volatile
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.coroutineContext
 
-const val MAX_CONCURRENT_PLUGINS = 10
+val MAX_CONCURRENT_PLUGINS: Int =
+    Runtime.getRuntime().availableProcessors().coerceIn(3, 5)
 const val PLUGIN_TIMEOUT_MS = 25_000L
 
 val pluginDispatcher: CoroutineDispatcher =
@@ -21,6 +22,7 @@ val pluginDispatcher: CoroutineDispatcher =
             runnable.run()
         }, "plugin-worker").apply {
             isDaemon = true
+            priority = (Thread.MIN_PRIORITY + 1).coerceAtMost(Thread.NORM_PRIORITY)
         }
     }.asCoroutineDispatcher()
 

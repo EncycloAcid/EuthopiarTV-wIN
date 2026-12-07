@@ -33,8 +33,9 @@ class FxWebEngineHost(private val view: WebView) {
         e.locationProperty().addListener { _, old, new ->
             if (new == null || new == old || destroyed) return@addListener
             val req = request(new, mainFrame = true)
-            val override = onUi { view.webViewClient.shouldOverrideUrlLoading(view, req) }
-            if (override == true && old != null) { Platform.runLater { e.loadWorker.cancel() }; return@addListener }
+            // Invoke directly on FX thread (never SwingUtilities.invokeAndWait) to prevent EDT<->FX deadlocks.
+            val override = runCatching { view.webViewClient.shouldOverrideUrlLoading(view, req) }.getOrDefault(false)
+            if (override && old != null) { Platform.runLater { e.loadWorker.cancel() }; return@addListener }
             currentUrl = new
         }
         e.titleProperty().addListener { _, _, t -> title = t; ui { view.webChromeClient?.onReceivedTitle(view, t) } }
@@ -116,36 +117,64 @@ class FxWebEngineHost(private val view: WebView) {
     }
 
     private fun ui(block: () -> Unit) { if (SwingUtilities.isEventDispatchThread()) block() else SwingUtilities.invokeLater(block) }
-    private fun <T> onUi(block: () -> T): T? {
-        if (SwingUtilities.isEventDispatchThread()) return block()
-        var r: T? = null
-        runCatching { SwingUtilities.invokeAndWait { r = block() } }
-        return r
-    }
 
     companion object {
         internal val active = CopyOnWriteArraySet<FxWebEngineHost>()
+        private val startupLock = Any()
         @Volatile private var started = false
+        @Volatile private var starting = false
+        private val pendingBeforeStart = ArrayDeque<() -> Unit>()
 
-        @Synchronized fun ensureToolkit() {
+        /** Starts the JavaFX toolkit asynchronously without ever blocking the Swing EDT. */
+        fun ensureToolkit() {
             if (started) return
+            synchronized(startupLock) {
+                if (started || starting) return
+                starting = true
+            }
             DesktopCookieStore.install()
             WebKitNetworkHook.install()
-            val latch = CountDownLatch(1)
+            val onReady = {
+                Platform.setImplicitExit(false)
+                val toRun: List<() -> Unit> = synchronized(startupLock) {
+                    started = true
+                    starting = false
+                    pendingBeforeStart.toList().also { pendingBeforeStart.clear() }
+                }
+                toRun.forEach { task -> runCatching { task() } }
+            }
             try {
-                Platform.startup { latch.countDown() }
-            } catch (_: IllegalStateException) { latch.countDown() }
-            Platform.setImplicitExit(false)
-            latch.await()
-            started = true
+                Platform.startup { onReady() }
+            } catch (_: IllegalStateException) {
+                // Toolkit already initialized elsewhere
+                Platform.runLater { onReady() }
+            }
         }
-        fun fx(block: () -> Unit) { if (Platform.isFxApplicationThread()) block() else Platform.runLater(block) }
+
+        fun fx(block: () -> Unit) {
+            if (started) {
+                if (Platform.isFxApplicationThread()) block() else Platform.runLater(block)
+                return
+            }
+            val queued = synchronized(startupLock) {
+                if (!started) {
+                    pendingBeforeStart.addLast(block)
+                    true
+                } else false
+            }
+            if (queued) {
+                ensureToolkit()
+            } else {
+                if (Platform.isFxApplicationThread()) block() else Platform.runLater(block)
+            }
+        }
+
         private fun jsString(s: String): String = buildString {
             append('"')
             s.forEach { c ->
                 when (c) {
                     '\\' -> append("\\\\"); '"' -> append("\\\""); '\n' -> append("\\n"); '\r' -> append("\\r")
-                    ' ' -> append("\\u2028"); ' ' -> append("\\u2029")
+                    '\u2028' -> append("\\u2028"); '\u2029' -> append("\\u2029")
                     else -> if (c < ' ') append(String.format("\\u%04x", c.code)) else append(c)
                 }
             }

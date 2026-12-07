@@ -131,6 +131,46 @@ private fun Modifier.applyTvFocusVisuals(
     focusedBorderWidth: Dp,
     focusedElevation: Dp,
 ): Modifier {
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        val targetScale = if (enabled && isPressed) 0.985f else 1f
+        return this
+            .then(
+                if (targetScale != 1f) {
+                    Modifier.graphicsLayer {
+                        scaleX = targetScale
+                        scaleY = targetScale
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .drawWithCache {
+                val hasUnfocusedBorder = unfocusedBorderWidth > 0.dp && unfocusedBorderColor.alpha > 0f
+                val unfocusedOutline = if (hasUnfocusedBorder) shape.createOutline(size, layoutDirection, this) else null
+                val unfocusedStroke = if (hasUnfocusedBorder) Stroke(width = unfocusedBorderWidth.toPx()) else null
+                val hasFocusBorder = focusedBorderWidth > 0.dp && focusedBorderColor.alpha > 0f
+                val focusOutline = if (hasFocusBorder) shape.createOutline(size, layoutDirection, this) else null
+                val focusStroke = if (hasFocusBorder) Stroke(width = 1.dp.toPx()) else null
+
+                onDrawWithContent {
+                    drawContent()
+                    if (isFocused && enabled && focusOutline != null && focusStroke != null) {
+                        drawOutline(
+                            outline = focusOutline,
+                            color = com.euthopiar.ui.theme.LauncherStyle.BorderActive,
+                            style = focusStroke
+                        )
+                    } else if (unfocusedOutline != null && unfocusedStroke != null) {
+                        drawOutline(
+                            outline = unfocusedOutline,
+                            color = unfocusedBorderColor,
+                            style = unfocusedStroke
+                        )
+                    }
+                }
+            }
+    }
+
     val reduceMotion = LocalReduceMotion.current
     var hasEverFocused by remember { mutableStateOf(false) }
     if (isFocused) {

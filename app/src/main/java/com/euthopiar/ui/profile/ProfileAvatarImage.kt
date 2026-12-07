@@ -133,11 +133,15 @@ fun ProfileAvatarImage(
                     )
                 }
             } else {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
+                val avatarRequest = remember(context, imageModel, sizePx) {
+                    ImageRequest.Builder(context)
                         .data(imageModel)
                         .size(sizePx, sizePx)
-                        .build(),
+                        .precision(coil3.size.Precision.INEXACT)
+                        .build()
+                }
+                AsyncImage(
+                    model = avatarRequest,
                     contentDescription = contentDescription,
                     contentScale = ContentScale.Crop,
                     onError = { isLoadError = true },

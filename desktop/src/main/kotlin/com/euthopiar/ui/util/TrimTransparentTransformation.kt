@@ -23,33 +23,77 @@ class TrimTransparentTransformation : Transformation() {
         val width = input.width
         val height = input.height
         if (width <= 0 || height <= 0) return input
+        val rowStride = width * 4
         val info = ImageInfo.makeN32(width, height, ColorAlphaType.UNPREMUL)
-        val bytes = input.readPixels(info, width * 4, 0, 0) ?: return input
-        fun alpha(x: Int, y: Int) = bytes[(y * width + x) * 4 + 3].toInt() and 0xFF
+        val bytes = input.readPixels(info, rowStride, 0, 0) ?: return input
 
-        var minX = width; var maxX = -1; var minY = -1; var maxY = -1
-        for (y in 0 until height) {
-            var any = false
-            for (x in 0 until width) if (alpha(x, y) > 15) {
-                any = true
-                if (x < minX) minX = x
-                if (x > maxX) maxX = x
+        // Find top edge (minY)
+        var minY = -1
+        topScan@ for (y in 0 until height) {
+            var idx = y * rowStride + 3
+            val end = idx + rowStride
+            while (idx < end) {
+                if ((bytes[idx].toInt() and 0xFF) > 15) {
+                    minY = y
+                    break@topScan
+                }
+                idx += 4
             }
-            if (any) { if (minY == -1) minY = y; maxY = y }
         }
         if (minY == -1) return input
+
+        // Find bottom edge (maxY)
+        var maxY = minY
+        bottomScan@ for (y in height - 1 downTo minY) {
+            var idx = y * rowStride + 3
+            val end = idx + rowStride
+            while (idx < end) {
+                if ((bytes[idx].toInt() and 0xFF) > 15) {
+                    maxY = y
+                    break@bottomScan
+                }
+                idx += 4
+            }
+        }
+
+        // Find left (minX) and right (maxX) edges only within [minY..maxY], narrowing bounds each row
+        var minX = width - 1
+        var maxX = 0
+        for (y in minY..maxY) {
+            val rowBase = y * rowStride
+            var x = 0
+            while (x < minX) {
+                if ((bytes[rowBase + x * 4 + 3].toInt() and 0xFF) > 15) {
+                    minX = x
+                    break
+                }
+                x++
+            }
+            x = width - 1
+            while (x > maxX) {
+                if ((bytes[rowBase + x * 4 + 3].toInt() and 0xFF) > 15) {
+                    maxX = x
+                    break
+                }
+                x--
+            }
+            if (minX == 0 && maxX == width - 1) break
+        }
+        if (minX > maxX) return input
         if (minX == 0 && minY == 0 && maxX == width - 1 && maxY == height - 1) return input
 
         val w = maxX - minX + 1
         val h = maxY - minY + 1
         val out = Bitmap()
         out.allocPixels(ImageInfo.makeN32Premul(w, h))
-        Canvas(out).use { c ->
-            c.drawImageRect(
-                org.jetbrains.skia.Image.makeFromBitmap(input),
-                Rect.makeXYWH(minX.toFloat(), minY.toFloat(), w.toFloat(), h.toFloat()),
-                Rect.makeWH(w.toFloat(), h.toFloat()),
-            )
+        org.jetbrains.skia.Image.makeFromBitmap(input).use { srcImage ->
+            Canvas(out).use { c ->
+                c.drawImageRect(
+                    srcImage,
+                    Rect.makeXYWH(minX.toFloat(), minY.toFloat(), w.toFloat(), h.toFloat()),
+                    Rect.makeWH(w.toFloat(), h.toFloat()),
+                )
+            }
         }
         out.setImmutable()
         return out

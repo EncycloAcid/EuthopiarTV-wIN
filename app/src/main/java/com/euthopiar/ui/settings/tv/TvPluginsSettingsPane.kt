@@ -245,14 +245,22 @@ private fun TvPluginsTabBar(
     scrapersCount: Int,
     onSelectTab: (PluginsTab) -> Unit
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val masterFocus = LocalTvSettingsMasterFocusRequester.current
-    val trackShape = RoundedCornerShape(12.dp)
+    val trackShape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else RoundedCornerShape(12.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(trackShape)
-            .background(Color.White.copy(alpha = 0.055f), trackShape)
-            .border(HairlineWidth, Color.White.copy(alpha = 0.09f), trackShape)
+            .background(
+                if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.RailBackground else Color.White.copy(alpha = 0.055f),
+                trackShape
+            )
+            .border(
+                if (isDesktop) 1.dp else HairlineWidth,
+                if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.BorderSubtle else Color.White.copy(alpha = 0.09f),
+                trackShape
+            )
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {

@@ -2,6 +2,9 @@ package com.euthopiar.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,16 +72,18 @@ fun SectionHeader(
     val titleFontSize = CardDimensions.sectionTitleFontSize(scaleMode)
     val subtitleFontSize = CardDimensions.sectionSubtitleFontSize(scaleMode)
     val hasSubtitle = !subtitle.isNullOrBlank()
-    val titleStyle = AppTypography.titleLarge.copy(
-        fontSize = titleFontSize,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.015).em,
-        shadow = Shadow(
-            color = Color.Black.copy(alpha = 0.45f),
-            offset = Offset(0f, 2f),
-            blurRadius = 10f
+    val titleStyle = remember(titleFontSize) {
+        AppTypography.titleLarge.copy(
+            fontSize = titleFontSize,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.015).em,
+            shadow = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) null else Shadow(
+                color = Color.Black.copy(alpha = 0.45f),
+                offset = Offset(0f, 2f),
+                blurRadius = 10f
+            )
         )
-    )
+    }
 
     Row(
         modifier = modifier
@@ -150,6 +155,52 @@ private fun SectionHeaderSeeAllButton(
 ) {
     val windowDimensions = rememberWindowDimensions()
     val seeAllFocusKey = LocalTvFocusRowScope.current?.let { "${it.rowKey}:see_all" }
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        val interaction = remember { MutableInteractionSource() }
+        val hovered by interaction.collectIsHoveredAsState()
+        var isFocused by remember { mutableStateOf(false) }
+        val active = hovered || isFocused
+        val shape = com.euthopiar.ui.theme.LauncherStyle.ControlShape
+        Box(
+            modifier = Modifier
+                .clip(shape)
+                .background(
+                    if (active) com.euthopiar.ui.theme.LauncherStyle.SurfaceHover
+                    else com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground,
+                    shape
+                )
+                .border(
+                    1.dp,
+                    if (active) com.euthopiar.ui.theme.LauncherStyle.BorderActive
+                    else com.euthopiar.ui.theme.LauncherStyle.BorderSubtle,
+                    shape
+                )
+                .hoverable(interaction)
+                .tvClickable(
+                    shape = shape,
+                    focusedScale = 1f,
+                    pressScale = 0.985f,
+                    focusedBorderWidth = 0.dp,
+                    focusedElevation = 0.dp,
+                    focusKey = seeAllFocusKey,
+                    onFocusChange = { isFocused = it },
+                    onClickLabel = "$actionLabel $title",
+                    onClick = onSeeAll
+                )
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = actionLabel,
+                style = AppTypography.labelLarge.copy(fontSize = 13.sp),
+                fontWeight = FontWeight.Medium,
+                color = if (active) Color.White else com.euthopiar.ui.theme.LauncherStyle.TextMuted,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        return
+    }
     if (windowDimensions.isTV) {
         var isFocused by remember { mutableStateOf(false) }
         val glassColors = rememberTvGlassFocusColors(

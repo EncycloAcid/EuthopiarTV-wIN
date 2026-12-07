@@ -178,7 +178,7 @@ fun TopHeaderBar(
                 // App Wordmark: 16 sp, medium, wide letter spacing (0.2 em), white
                 // Coordinated with AppIgnitionSequence to eliminate dual-text ghosting during landing
                 Text(
-                    text = "EUTHOPIAR",
+                    text = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) "LUMI" else "EUTHOPIAR",
                     style = AppTypography.titleMedium.copy(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Medium,

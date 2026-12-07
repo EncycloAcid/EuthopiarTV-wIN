@@ -229,9 +229,13 @@ fun ContinueWatchingRow(
             horizontalArrangement = Arrangement.spacedBy(horizontalGap),
             modifier = Modifier
                 .fillMaxWidth()
+                .desktopHorizontalDragScroll(continueWatchingState)
                 .focusRestorer()
                 .focusGroup()
-                .tvHorizontalLeftFeatherFade(enabled = isTv && showLeftFeather, fadeColor = if (isTv) null else edgeFadeColor)
+                .tvHorizontalLeftFeatherFade(
+                    enabled = isTv && !com.euthopiar.ui.navigation.NavChrome.desktopChrome && showLeftFeather,
+                    fadeColor = if (isTv) null else edgeFadeColor
+                )
         ) {
             itemsIndexed(
                 items = items,

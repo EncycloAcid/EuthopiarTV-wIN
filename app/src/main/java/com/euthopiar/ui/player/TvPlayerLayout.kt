@@ -241,6 +241,21 @@ fun TvPrePlaySourceSelectionScreen(
     installedScrapersOverride: List<PluginScraper>? = null,
     onNavigateToPluginManager: (() -> Unit)? = null
 ) {
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        DesktopPrePlaySourceScreen(
+            uiState = uiState,
+            streamsUiState = streamsUiState,
+            onSelectServer = onSelectServer,
+            onPauseAutoPlay = onPauseAutoPlay,
+            onRetrySearch = onRetrySearch,
+            onBack = onBack,
+            modifier = modifier,
+            installedScrapersOverride = installedScrapersOverride,
+            onNavigateToPluginManager = onNavigateToPluginManager
+        )
+        return
+    }
+
     BackHandler { onBack() }
 
     val isAmoled = LocalAmoledMode.current
@@ -423,12 +438,18 @@ private fun TvPrePlayScreenShell(
             .background(baseColor)
             .testTag("tv_pre_play_screen")
     ) {
+        val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
         TvPrePlayCinemaBackdrop(imageUrl = backdropImage, baseColor = baseColor, isAmoled = isAmoled)
         Row(
             horizontalArrangement = Arrangement.spacedBy(28.dp),
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = Dimens.TvOverscanPadding, vertical = Dimens.TvOverscanPadding)
+                .padding(
+                    start = Dimens.TvOverscanPadding,
+                    end = Dimens.TvOverscanPadding,
+                    top = if (isDesktop) 64.dp else Dimens.TvOverscanPadding,
+                    bottom = Dimens.TvOverscanPadding
+                )
         ) {
             TvPrePlayLeftColumn(
                 uiState = uiState,
@@ -467,6 +488,14 @@ private fun TvPrePlayScreenShell(
                 onOpenAudioDialog = { onToggleAudioDialog(true) },
                 onOpenSortDialog = { onToggleSortDialog(true) },
                 modifier = Modifier.weight(1f).fillMaxHeight()
+            )
+        }
+        if (isDesktop) {
+            com.euthopiar.ui.components.DesktopBackButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = Dimens.TvOverscanPadding, top = 16.dp)
             )
         }
         TvPrePlayFilterDialogs(

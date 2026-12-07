@@ -265,6 +265,19 @@ fun HomeScreen(
     val windowDimensions = rememberWindowDimensions()
     val isReducedMotion = LocalReduceMotion.current
     val lazyListState = rememberLazyListState()
+    if (com.euthopiar.ui.navigation.NavChrome.useLauncherRail) {
+        LaunchedEffect(continueWatching) {
+            com.euthopiar.ui.navigation.DesktopChromeState.recents.value = continueWatching
+            com.euthopiar.ui.navigation.DesktopChromeState.onRecentSelected = { onContinueWatchingClick?.invoke(it) }
+        }
+    }
+    if (com.euthopiar.ui.navigation.NavChrome.useTopBar) {
+        LaunchedEffect(lazyListState) {
+            androidx.compose.runtime.snapshotFlow {
+                lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 80
+            }.collect { com.euthopiar.ui.navigation.DesktopChromeState.contentScrolled.value = it }
+        }
+    }
     val coroutineScope = rememberCoroutineScope()
     val navbarVisible = com.euthopiar.ui.navigation.LocalNavbarVisible.current
     val railFocusRequester = LocalTvRailFocusRequester.current
@@ -404,7 +417,8 @@ fun HomeScreen(
         showUpdateDialog ||
         showDonationDialog
     val isLowEndDevice = com.euthopiar.ui.theme.LocalLowEndDevice.current
-    val isHomeHazeEnabled = !isLowEndDevice && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    val isHomeHazeEnabled = com.euthopiar.ui.navigation.NavChrome.useLiveBlur &&
+        !isLowEndDevice && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
     val isHomeHazeActive = isHomeHazeEnabled && if (windowDimensions.isTV) {
         isHomeModalActive
     } else {
@@ -415,7 +429,9 @@ fun HomeScreen(
 
     val isAmoled = LocalAmoledMode.current
     val heroMoodColorState = rememberHeroMoodGlassColorState(label = "homeAmbientCanvasMood")
-    val screenBg = if (windowDimensions.isTV) {
+    val screenBg = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        if (isAmoled) Color.Black else Background
+    } else if (windowDimensions.isTV) {
         if (isAmoled) Color.Black else Color(0xFF10131C)
     } else if (isAmoled) {
         Color.Black
@@ -433,7 +449,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (windowDimensions.isTV) {
+                        if (windowDimensions.isTV && !com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
                             Modifier.euthopiarAmbientTvCanvas(
                                 isAmoled = isAmoled,
                                 accentTintProvider = { heroMoodColorState.value }
@@ -546,6 +562,17 @@ fun HomeScreen(
                         tvContentFocusMemory?.isPendingRestore(tvContentFocusRoute) == true
 
                     val currentTabIndex = state.availableTabs.indexOf(selectedTab).coerceAtLeast(0)
+                    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+                        val tabsForTopBar = state.availableTabs
+                        LaunchedEffect(tabsForTopBar, currentTabIndex) {
+                            val nav = com.euthopiar.ui.navigation.DesktopChromeState
+                            nav.homeCategories.value = tabsForTopBar.map { it.label }
+                            nav.selectedHomeCategory.intValue = currentTabIndex
+                            nav.onHomeCategorySelected = { index ->
+                                if (index in tabsForTopBar.indices) viewModel.selectTab(tabsForTopBar[index])
+                            }
+                        }
+                    }
                     val rowsForTab = state.rowsByTab[selectedTab] ?: state.filteredRows
                     val rankedTop10 = remember(rowsForTab) {
                         rowsForTab.firstOrNull { row ->
@@ -573,6 +600,20 @@ fun HomeScreen(
                             rows = distinctRows,
                             maxRowsToFilter = 3
                         )
+                    }
+
+                    val launcherCategories = remember(state.availableTabs) {
+                        state.availableTabs.map { it.label }
+                    }
+                    val launcherFeatured = remember(topTenForTab, contentRowsForTab) {
+                        topTenForTab.ifEmpty { contentRowsForTab.firstOrNull()?.items.orEmpty() }
+                    }
+                    val launcherWeeklyStats = remember(playbackHistoryMap) {
+                        if (com.euthopiar.ui.navigation.NavChrome.useLauncherRail) {
+                            weeklyWatchStats(playbackHistoryMap.values)
+                        } else {
+                            null
+                        }
                     }
 
                     val pendingRestoreVersion = tvContentFocusMemory?.pendingRestoreVersion(tvContentFocusRoute) ?: 0
@@ -765,7 +806,27 @@ fun HomeScreen(
                                     )
                                     .onSizeChanged { heroSize = it }
                                     .onFocusChanged { isHeroFocused = it.hasFocus }
-                                HeroCarousel(
+                                if (com.euthopiar.ui.navigation.NavChrome.useLauncherRail) {
+                                    LauncherHero(
+                                        items = state.heroItems,
+                                        playbackMap = playbackHistoryMap,
+                                        bookmarkedIds = bookmarkedIds,
+                                        onPlay = { item, history ->
+                                            if (onPlayHero != null) {
+                                                onPlayHero(item, history)
+                                            } else if (history != null && onContinueWatchingClick != null) {
+                                                onContinueWatchingClick(history)
+                                            } else {
+                                                onMediaClick(item)
+                                            }
+                                        },
+                                        onDetails = { onMediaClick(it) },
+                                        onBookmark = { watchlistSheetMedia = it },
+                                        height = (windowDimensions.heightDp * 0.84f).coerceAtLeast(480.dp),
+                                        isOffScreen = isHeroOffScreen,
+                                        modifier = Modifier.onSizeChanged { heroSize = it }
+                                    )
+                                } else HeroCarousel(
                                     items = state.heroItems,
                                     pagerState = pagerState,
                                     bookmarkedIds = bookmarkedIds,
@@ -786,7 +847,7 @@ fun HomeScreen(
                                     isFeedScrolling = { isFeedScrolling },
                                     playFocusRequester = heroPlayFocusRequester,
                                     categoryOptions = remember(windowDimensions.isTV, state.availableTabs) {
-                                        if (windowDimensions.isTV && state.availableTabs.size > 1) {
+                                        if (windowDimensions.isTV && !com.euthopiar.ui.navigation.NavChrome.desktopChrome && state.availableTabs.size > 1) {
                                             state.availableTabs.map { it.label }
                                         } else {
                                             emptyList()
@@ -811,7 +872,7 @@ fun HomeScreen(
                             }
 
                             // 2. Category Selector (Mobile: Snap Wheel below Hero; TV: Top-Center HeroCategoryBar notch unless Hero is empty)
-                            if (state.availableTabs.size > 1 && (!windowDimensions.isTV || state.heroItems.isEmpty())) {
+                            if (!com.euthopiar.ui.navigation.NavChrome.desktopChrome && state.availableTabs.size > 1 && (!windowDimensions.isTV || state.heroItems.isEmpty())) {
                                 item(key = "category_tabs", contentType = if (windowDimensions.isTV) "hero_category_bar" else "snap_wheel") {
                                     if (windowDimensions.isTV) {
                                         Box(
@@ -885,6 +946,59 @@ fun HomeScreen(
                                     }
                                 }
                             } else {
+                                // Launcher layout: featured "Popular" grid with category tabs, then weekly stats.
+                                if (com.euthopiar.ui.navigation.NavChrome.useLauncherRail) {
+                                    if (launcherFeatured.isNotEmpty()) {
+                                        item(key = "launcher_featured", contentType = "launcher_featured") {
+                                            LauncherFeaturedGrid(
+                                                title = if (topTenForTab.isNotEmpty()) "Popular today" else contentRowsForTab.first().title,
+                                                items = launcherFeatured,
+                                                categories = launcherCategories,
+                                                selectedCategory = currentTabIndex,
+                                                onCategorySelected = { index ->
+                                                    if (index in state.availableTabs.indices) viewModel.selectTab(state.availableTabs[index])
+                                                },
+                                                bookmarkedIds = bookmarkedIds,
+                                                onItemClick = { onMediaClick(it) },
+                                                onBookmark = { watchlistSheetMedia = it },
+                                                horizontalPadding = windowDimensions.startContentMargin,
+                                                modifier = Modifier.padding(top = Dimens.spacing8, bottom = 40.dp)
+                                            )
+                                        }
+                                    }
+                                    val weekly = launcherWeeklyStats
+                                    if (weekly != null && !weekly.isEmpty) {
+                                        item(key = "launcher_weekly_stats", contentType = "launcher_stats") {
+                                            LauncherWeeklyStats(
+                                                stats = weekly,
+                                                onFavouriteClick = { onContinueWatchingClick?.invoke(it) },
+                                                horizontalPadding = windowDimensions.startContentMargin,
+                                                modifier = Modifier.padding(bottom = 40.dp)
+                                            )
+                                        }
+                                    }
+                                    if (state.catalogRows.isNotEmpty() || state.heroItems.isNotEmpty() || watchlistItems.isNotEmpty()) {
+                                        item(key = "launcher_surprise_roulette", contentType = "launcher_roulette") {
+                                            LauncherSurpriseRoulette(
+                                                watchlistItems = watchlistItems,
+                                                heroItems = state.heroItems,
+                                                topTenItems = universalTopTen,
+                                                catalogRows = state.catalogRows,
+                                                onPlayWinner = { picked ->
+                                                    if (onPlayHero != null) {
+                                                        onPlayHero(picked, playbackHistoryMap[picked.id])
+                                                    } else {
+                                                        onMediaClick(picked)
+                                                    }
+                                                },
+                                                onOpenDetails = { onMediaClick(it) },
+                                                horizontalPadding = windowDimensions.startContentMargin,
+                                                modifier = Modifier.padding(bottom = 40.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
                                 // 3. Continue Watching Row
                                 if (continueWatching.isNotEmpty()) {
                                     item(key = "continue_watching", contentType = "continue_watching") {
@@ -999,7 +1113,7 @@ fun HomeScreen(
                                 }
 
                                 // 4. Universal TMDB Top 10 today Row (Bridged across all plugins)
-                                if (topTenForTab.isNotEmpty()) {
+                                if (topTenForTab.isNotEmpty() && !com.euthopiar.ui.navigation.NavChrome.useLauncherRail) {
                                     item(key = "universal_top_10", contentType = "top_10") {
                                         val isFirstRow = firstContentRowKey == "universal_top_10"
                                         TopTenRow(
@@ -1139,7 +1253,11 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .padding(
                         start = if (windowDimensions.isTV) Dimens.spacing16 else 0.dp,
-                        end = if (windowDimensions.isTV) maxOf(windowDimensions.horizontalMargin, Dimens.TvOverscanPadding) else 0.dp,
+                        end = when {
+                            com.euthopiar.ui.navigation.NavChrome.desktopChrome -> 132.dp
+                            windowDimensions.isTV -> maxOf(windowDimensions.horizontalMargin, Dimens.TvOverscanPadding)
+                            else -> 0.dp
+                        },
                         top = 0.dp
                     )
             ) {

@@ -133,6 +133,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.euthopiar.ui.components.desktopHorizontalDragScroll
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -437,7 +438,8 @@ internal fun TvMediaDetailsView(
     }
     val ambientHazeState = hazeState
     val isLowEndDevice = LocalLowEndDevice.current
-    val isDetailsHazeEnabled = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val isDetailsHazeEnabled = com.euthopiar.ui.navigation.NavChrome.useLiveBlur &&
+        !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     val visibleCastMembers = remember(castMembers) { castMembers.take(10) }
     val availableSeasons = remember(detail.episodes) {
@@ -842,7 +844,7 @@ internal fun TvMediaDetailsView(
                                         letterSpacing = (-0.8).sp,
                                         lineHeight = 44.sp,
                                         color = Color.White,
-                                        shadow = Shadow(
+                                        shadow = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) null else Shadow(
                                             color = Color.Black.copy(alpha = 0.72f),
                                             offset = Offset(0f, 3f),
                                             blurRadius = 14f
@@ -877,7 +879,7 @@ internal fun TvMediaDetailsView(
                                         lineHeight = 23.sp,
                                         fontWeight = FontWeight.Normal,
                                         color = Color.White.copy(alpha = 0.88f),
-                                        shadow = Shadow(
+                                        shadow = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) null else Shadow(
                                             color = Color.Black.copy(alpha = 0.65f),
                                             offset = Offset(0f, 2f),
                                             blurRadius = 14f
@@ -911,7 +913,7 @@ internal fun TvMediaDetailsView(
                                     )
                                     LinearProgressIndicator(
                                         progress = { heroActionState.progress.coerceIn(0f, 1f) },
-                                        color = Accent,
+                                        color = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) Color.White else Accent,
                                         trackColor = Color.White.copy(alpha = 0.22f),
                                         strokeCap = StrokeCap.Round,
                                         modifier = Modifier
@@ -939,6 +941,7 @@ internal fun TvMediaDetailsView(
                                         reduceMotion = reduceMotion,
                                         onClickLabel = primaryPlayLabel,
                                         onClick = onPlayPrimary,
+                                        solid = com.euthopiar.ui.navigation.NavChrome.desktopChrome,
                                         onFocusChange = { focused ->
                                             if (focused) recordFocusedDetailsKey(TV_DETAILS_HERO_PLAY_KEY)
                                         },
@@ -1423,7 +1426,9 @@ internal fun TvMediaDetailsView(
                                             bottom = 6.dp
                                         ),
                                         horizontalArrangement = Arrangement.spacedBy(epGap),
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .desktopHorizontalDragScroll(episodeListState)
                                     ) {
                                         itemsIndexed(
                                             items = displayedEpisodes,
@@ -1474,6 +1479,7 @@ internal fun TvMediaDetailsView(
                             topBreath = 18.dp,
                             bottomBreath = 28.dp
                         )
+                        val castListState = rememberLazyListState()
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1491,6 +1497,7 @@ internal fun TvMediaDetailsView(
                                 LocalBringIntoViewSpec provides rowBringIntoViewSpec
                             ) {
                                 LazyRow(
+                                    state = castListState,
                                     contentPadding = PaddingValues(
                                         start = horizontalMargin,
                                         end = horizontalMargin,
@@ -1498,7 +1505,9 @@ internal fun TvMediaDetailsView(
                                         bottom = 8.dp
                                     ),
                                     horizontalArrangement = Arrangement.spacedBy(18.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .desktopHorizontalDragScroll(castListState)
                                 ) {
                                     itemsIndexed(
                                         items = visibleCastMembers,
@@ -1549,6 +1558,7 @@ internal fun TvMediaDetailsView(
                             topBreath = 18.dp,
                             bottomBreath = 30.dp
                         )
+                        val recListState = rememberLazyListState()
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1566,6 +1576,7 @@ internal fun TvMediaDetailsView(
                                 LocalBringIntoViewSpec provides rowBringIntoViewSpec
                             ) {
                                 LazyRow(
+                                    state = recListState,
                                     contentPadding = PaddingValues(
                                         start = horizontalMargin,
                                         end = horizontalMargin,
@@ -1573,7 +1584,9 @@ internal fun TvMediaDetailsView(
                                         bottom = 6.dp
                                     ),
                                     horizontalArrangement = Arrangement.spacedBy(recGap),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .desktopHorizontalDragScroll(recListState)
                                 ) {
                                     itemsIndexed(
                                         items = detail.recommendations,
@@ -1625,6 +1638,15 @@ internal fun TvMediaDetailsView(
                         }
                     }
             )
+            if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+                com.euthopiar.ui.components.DesktopBackButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 24.dp, top = 16.dp)
+                        .zIndex(20f)
+                )
+            }
         }
     }
 

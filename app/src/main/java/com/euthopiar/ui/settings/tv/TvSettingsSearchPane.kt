@@ -1,6 +1,10 @@
 package com.euthopiar.ui.settings.tv
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -167,13 +171,36 @@ private fun TvQuickJumpCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
+    val active = focused || (isDesktop && hovered)
+    val shape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else RoundedCornerShape(10.dp)
+    val bg = when {
+        isDesktop -> if (active) com.euthopiar.ui.theme.LauncherStyle.SurfaceHover else com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated
+        focused -> Color.White
+        else -> Color.White.copy(alpha = 0.06f)
+    }
+    val inverted = !isDesktop && focused
     Box(
         modifier = modifier
-            .height(40.dp)
+            .height(if (isDesktop) 36.dp else 40.dp)
             .clip(shape)
-            .background(if (focused) Color.White else Color.White.copy(alpha = 0.06f), shape)
+            .background(bg, shape)
+            .then(
+                if (isDesktop) {
+                    Modifier
+                        .border(
+                            1.dp,
+                            if (active) com.euthopiar.ui.theme.LauncherStyle.BorderActive else com.euthopiar.ui.theme.LauncherStyle.BorderSubtle,
+                            shape
+                        )
+                        .hoverable(interaction)
+                } else {
+                    Modifier
+                }
+            )
             .tvClickable(
                 shape = shape,
                 focusedScale = 1.02f,
@@ -192,9 +219,9 @@ private fun TvQuickJumpCell(
             text = label,
             style = TextStyle(
                 fontFamily = AppFontFamily,
-                fontWeight = if (focused) FontWeight.Medium else FontWeight.Normal,
-                fontSize = 13.5.sp,
-                color = if (focused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.86f)
+                fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                fontSize = if (isDesktop) 13.sp else 13.5.sp,
+                color = if (inverted) Color(0xFF0B0B0F) else if (active) Color.White else Color.White.copy(alpha = 0.86f)
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -210,8 +237,18 @@ private fun TvSettingsSearchTriggerBar(
     onOpenKeyboard: () -> Unit,
     onClear: () -> Unit
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val active = focused || (isDesktop && hovered)
+    val shape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else RoundedCornerShape(12.dp)
+    val bg = when {
+        isDesktop -> if (active) com.euthopiar.ui.theme.LauncherStyle.SurfaceHover else com.euthopiar.ui.theme.LauncherStyle.RailBackground
+        focused -> Color.White
+        else -> Color.White.copy(alpha = 0.06f)
+    }
+    val inverted = !isDesktop && focused
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -221,9 +258,22 @@ private fun TvSettingsSearchTriggerBar(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .height(46.dp)
+                .height(if (isDesktop) 42.dp else 46.dp)
                 .clip(shape)
-                .background(if (focused) Color.White else Color.White.copy(alpha = 0.06f), shape)
+                .background(bg, shape)
+                .then(
+                    if (isDesktop) {
+                        Modifier
+                            .border(
+                                1.dp,
+                                if (active) com.euthopiar.ui.theme.LauncherStyle.BorderActive else com.euthopiar.ui.theme.LauncherStyle.BorderSubtle,
+                                shape
+                            )
+                            .hoverable(interaction)
+                    } else {
+                        Modifier
+                    }
+                )
                 .focusRequester(triggerFocusRequester)
                 .focusProperties {
                     if (masterFocus != null) left = masterFocus
@@ -240,7 +290,7 @@ private fun TvSettingsSearchTriggerBar(
                     onFocusChange = { focused = it },
                     onClick = onOpenKeyboard
                 )
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 14.dp)
                 .testTag("tv_settings_search_trigger"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -248,16 +298,16 @@ private fun TvSettingsSearchTriggerBar(
             Icon(
                 imageVector = Icons.Outlined.Search,
                 contentDescription = null,
-                tint = if (focused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.64f),
+                tint = if (inverted) Color(0xFF0B0B0F) else if (active) Color.White else Color.White.copy(alpha = 0.64f),
                 modifier = Modifier.size(18.dp)
             )
             Text(
-                text = if (query.isBlank()) "Search TV settings" else query,
+                text = if (query.isBlank()) (if (isDesktop) "Search settings…" else "Search TV settings") else query,
                 style = TextStyle(
                     fontFamily = AppFontFamily,
                     fontWeight = if (query.isBlank()) FontWeight.Normal else FontWeight.Medium,
-                    fontSize = 15.sp,
-                    color = if (focused) Color(0xFF0B0B0F) else if (query.isBlank()) Color.White.copy(alpha = 0.46f) else Color.White
+                    fontSize = if (isDesktop) 14.sp else 15.sp,
+                    color = if (inverted) Color(0xFF0B0B0F) else if (query.isBlank()) Color.White.copy(alpha = 0.46f) else Color.White
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

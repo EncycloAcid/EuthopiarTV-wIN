@@ -56,6 +56,7 @@ fun AppAsyncImage(
                 } else {
                     ImageRequest.Builder(context)
                         .data(model)
+                        .precision(coil3.size.Precision.INEXACT)
                         .apply {
                             if (targetSize != null) {
                                 size(targetSize)

@@ -10,6 +10,11 @@ import com.euthopiar.data.preferences.CardScaleMode
 val LocalCardScaleMode = compositionLocalOf { CardScaleMode.FLAGSHIP }
 
 object CardDimensions {
+    /**
+     * Desktop (top navigation bar): denser streaming-style rows, about six cards across a
+     * typical window, with tight gaps and small corners.
+     */
+    private const val desktopDense: Boolean = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val BaseVerticalCardWidth: Dp = 135.dp
     val BaseHorizontalCardWidth: Dp = 230.dp
     val BaseHorizontalCardHeight: Dp = 130.dp
@@ -18,25 +23,25 @@ object CardDimensions {
     fun horizontalWidth(mode: CardScaleMode): Dp = (230f * mode.horizontalFactor).dp
     fun horizontalHeight(mode: CardScaleMode): Dp = (130f * mode.horizontalFactor).dp
 
-    fun tvShowcaseWidth(mode: CardScaleMode): Dp = when (mode) {
+    fun tvShowcaseWidth(mode: CardScaleMode): Dp = if (desktopDense) when (mode) { CardScaleMode.COMPACT -> 200.dp; CardScaleMode.BALANCED -> 218.dp; CardScaleMode.FLAGSHIP -> 236.dp } else when (mode) {
         CardScaleMode.COMPACT -> 262.dp
         CardScaleMode.BALANCED -> 286.dp
         CardScaleMode.FLAGSHIP -> 308.dp
     }
 
-    fun tvShowcaseHeight(mode: CardScaleMode): Dp = when (mode) {
+    fun tvShowcaseHeight(mode: CardScaleMode): Dp = if (desktopDense) when (mode) { CardScaleMode.COMPACT -> 113.dp; CardScaleMode.BALANCED -> 123.dp; CardScaleMode.FLAGSHIP -> 133.dp } else when (mode) {
         CardScaleMode.COMPACT -> 147.dp
         CardScaleMode.BALANCED -> 161.dp
         CardScaleMode.FLAGSHIP -> 173.dp
     }
 
-    fun tvShowcaseGap(mode: CardScaleMode): Dp = when (mode) {
+    fun tvShowcaseGap(mode: CardScaleMode): Dp = if (desktopDense) 8.dp else when (mode) {
         CardScaleMode.COMPACT -> 18.dp
         CardScaleMode.BALANCED -> 20.dp
         CardScaleMode.FLAGSHIP -> 22.dp
     }
 
-    fun tvShowcaseCornerRadius(mode: CardScaleMode): Dp = when (mode) {
+    fun tvShowcaseCornerRadius(mode: CardScaleMode): Dp = if (desktopDense) 6.dp else when (mode) {
         CardScaleMode.COMPACT -> 14.dp
         CardScaleMode.BALANCED -> 15.dp
         CardScaleMode.FLAGSHIP -> 16.dp
@@ -46,7 +51,7 @@ object CardDimensions {
      * Horizontal gap between vertical 2:3 content cards across the 3 card sizes.
      * Prevents adjacent "Title · [IMDb] x.x/10" captions from running together.
      */
-    fun posterGap(mode: CardScaleMode): Dp = when (mode) {
+    fun posterGap(mode: CardScaleMode): Dp = if (desktopDense) 8.dp else when (mode) {
         CardScaleMode.COMPACT -> 10.dp
         CardScaleMode.BALANCED -> 12.dp
         CardScaleMode.FLAGSHIP -> 14.dp
@@ -55,7 +60,7 @@ object CardDimensions {
     /**
      * Horizontal gap between 16:9 widescreen Continue Watching cards across the 3 card sizes.
      */
-    fun horizontalCardGap(mode: CardScaleMode): Dp = when (mode) {
+    fun horizontalCardGap(mode: CardScaleMode): Dp = if (desktopDense) 8.dp else when (mode) {
         CardScaleMode.COMPACT -> 12.dp
         CardScaleMode.BALANCED -> 14.dp
         CardScaleMode.FLAGSHIP -> 16.dp
@@ -64,7 +69,7 @@ object CardDimensions {
     /**
      * Horizontal gap between Top 10 rank cards across the 3 card sizes.
      */
-    fun topTenCardGap(mode: CardScaleMode): Dp = when (mode) {
+    fun topTenCardGap(mode: CardScaleMode): Dp = if (desktopDense) 10.dp else when (mode) {
         CardScaleMode.COMPACT -> 14.dp
         CardScaleMode.BALANCED -> 16.dp
         CardScaleMode.FLAGSHIP -> 18.dp
@@ -73,7 +78,7 @@ object CardDimensions {
     /**
      * Corner radius for vertical 2:3 posters scaled proportionally to card size.
      */
-    fun posterCornerRadius(mode: CardScaleMode): Dp = when (mode) {
+    fun posterCornerRadius(mode: CardScaleMode): Dp = if (desktopDense) 6.dp else when (mode) {
         CardScaleMode.COMPACT -> 9.dp
         CardScaleMode.BALANCED -> 11.dp
         CardScaleMode.FLAGSHIP -> 12.dp
@@ -129,7 +134,7 @@ object CardDimensions {
      * Follows the craft-floor law of proximity: substantially more space above a header
      * than between the header and its own cards below.
      */
-    fun railTopSpacing(mode: CardScaleMode): Dp = when (mode) {
+    fun railTopSpacing(mode: CardScaleMode): Dp = if (desktopDense) 14.dp else when (mode) {
         CardScaleMode.COMPACT -> 16.dp
         CardScaleMode.BALANCED -> 20.dp
         CardScaleMode.FLAGSHIP -> 24.dp
@@ -156,7 +161,7 @@ object CardDimensions {
     /**
      * Dynamic catalogue section header title font size across the 3 card sizes.
      */
-    fun sectionTitleFontSize(mode: CardScaleMode): TextUnit = when (mode) {
+    fun sectionTitleFontSize(mode: CardScaleMode): TextUnit = if (desktopDense) 20.sp else when (mode) {
         CardScaleMode.COMPACT -> 19.sp
         CardScaleMode.BALANCED -> 20.5.sp
         CardScaleMode.FLAGSHIP -> 22.sp

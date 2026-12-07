@@ -326,15 +326,25 @@ private fun TvPlaybackLivePreviewCard(
     subtitleBgEnabled: Boolean,
     subtitleOutline: Boolean
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val captionColor = SubtitleColors.resolve(subtitleColor)
-    val shape = RoundedCornerShape(14.dp)
+    val shape = if (isDesktop) RoundedCornerShape(8.dp) else RoundedCornerShape(14.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 132.dp)
+            .heightIn(min = if (isDesktop) 116.dp else 132.dp)
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(Color(0xFF14151B), Color(0xFF0B0C10))))
-            .border(HairlineWidth, Color.White.copy(alpha = 0.12f), shape)
+            .then(
+                if (isDesktop) {
+                    Modifier
+                        .background(com.euthopiar.ui.theme.LauncherStyle.RailBackground)
+                        .border(1.dp, com.euthopiar.ui.theme.LauncherStyle.BorderSubtle, shape)
+                } else {
+                    Modifier
+                        .background(Brush.verticalGradient(listOf(Color(0xFF14151B), Color(0xFF0B0C10))))
+                        .border(HairlineWidth, Color.White.copy(alpha = 0.12f), shape)
+                }
+            )
             .padding(16.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -342,15 +352,21 @@ private fun TvPlaybackLivePreviewCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TvPreviewMetaChip(if (quality == "2160p") "4K UHD" else quality)
-            TvPreviewMetaChip(if (hardwareAccel) "HW MediaCodec" else "Software Decode")
+            TvPreviewMetaChip(
+                if (isDesktop) {
+                    if (hardwareAccel) "Hardware Decode" else "Software Decode"
+                } else {
+                    if (hardwareAccel) "HW MediaCodec" else "Software Decode"
+                }
+            )
             if (audioPassthrough) TvPreviewMetaChip("Passthrough")
         }
         Spacer(modifier = Modifier.height(14.dp))
         Box(
             modifier = Modifier
                 .align(Alignment.CenterHorizontally)
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (subtitleBgEnabled) Color.Black.copy(alpha = 0.72f) else Color.Transparent)
+                .clip(RoundedCornerShape(if (isDesktop) 6.dp else 8.dp))
+                .background(if (subtitleBgEnabled) Color.Black.copy(alpha = 0.78f) else Color.Transparent)
                 .padding(horizontal = 14.dp, vertical = 6.dp)
         ) {
             Text(
@@ -370,11 +386,17 @@ private fun TvPlaybackLivePreviewCard(
 
 @Composable
 private fun TvPreviewMetaChip(label: String) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val chipShape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.InnerShape else RoundedCornerShape(6.dp)
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(HairlineWidth, Color.White.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+            .clip(chipShape)
+            .background(if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated else Color.White.copy(alpha = 0.08f))
+            .border(
+                if (isDesktop) 1.dp else HairlineWidth,
+                if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.BorderSubtle else Color.White.copy(alpha = 0.12f),
+                chipShape
+            )
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Text(
@@ -382,7 +404,7 @@ private fun TvPreviewMetaChip(label: String) {
             style = TextStyle(
                 fontFamily = AppFontFamily,
                 fontWeight = FontWeight.Medium,
-                fontSize = 14.sp,
+                fontSize = if (isDesktop) 12.sp else 14.sp,
                 fontFeatureSettings = "tnum",
                 color = Color.White.copy(alpha = 0.84f)
             )

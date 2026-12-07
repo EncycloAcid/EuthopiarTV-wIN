@@ -24,10 +24,16 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,9 +69,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -97,7 +105,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -177,6 +188,8 @@ internal fun rememberTvCleanListBringIntoViewSpec(topClearancePx: Float): BringI
 data class TvHudPanelFocusHandles(
     val audio: FocusRequester = FocusRequester(),
     val subtitles: FocusRequester = FocusRequester(),
+    val video: FocusRequester = FocusRequester(),
+    val xray: FocusRequester = FocusRequester(),
     val sources: FocusRequester = FocusRequester(),
     val episodes: FocusRequester = FocusRequester(),
     val settings: FocusRequester = FocusRequester()
@@ -184,6 +197,8 @@ data class TvHudPanelFocusHandles(
     fun requesterFor(panel: PlayerSidePanelType): FocusRequester? = when (panel) {
         PlayerSidePanelType.AUDIO, PlayerSidePanelType.AUDIO_SUBTITLES -> audio
         PlayerSidePanelType.SUBTITLES -> subtitles
+        PlayerSidePanelType.VIDEO -> video
+        PlayerSidePanelType.XRAY -> xray
         PlayerSidePanelType.SOURCES, PlayerSidePanelType.VIDEO_QUALITY -> sources
         PlayerSidePanelType.EPISODES -> episodes
         PlayerSidePanelType.SETTINGS, PlayerSidePanelType.SPEED, PlayerSidePanelType.SLEEP_TIMER -> settings
@@ -514,6 +529,7 @@ fun TvPlayerBufferingOverlay(
     uiState: PlayerUiState,
     hasActiveError: Boolean,
     onSwitchSource: () -> Unit,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val shouldShow = !uiState.isPrePlaySourceSelectionActive &&
@@ -522,14 +538,19 @@ fun TvPlayerBufferingOverlay(
 
     if (!shouldShow) return
 
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val isStartup = !uiState.hasRenderedFirstFrame
-    val delayMs = if (isStartup) 4000L else 5000L
-    var showSwitchSource by remember(isStartup, uiState.selectedServer?.id) { mutableStateOf(false) }
+    val delayMs = if (isDesktop) 0L else if (isStartup) 4000L else 5000L
+    var showSwitchSource by remember(isStartup, uiState.selectedServer?.id) { mutableStateOf(isDesktop) }
 
     LaunchedEffect(isStartup, uiState.selectedServer?.id, shouldShow) {
-        showSwitchSource = false
-        delay(delayMs)
-        showSwitchSource = true
+        if (delayMs == 0L) {
+            showSwitchSource = true
+        } else {
+            showSwitchSource = false
+            delay(delayMs)
+            showSwitchSource = true
+        }
     }
 
     if (isStartup) {
@@ -537,6 +558,7 @@ fun TvPlayerBufferingOverlay(
             uiState = uiState,
             showSwitchSource = showSwitchSource,
             onSwitchSource = onSwitchSource,
+            onBack = onBack,
             modifier = modifier
         )
     } else {
@@ -554,6 +576,7 @@ private fun TvBufferingTierOneScreen(
     uiState: PlayerUiState,
     showSwitchSource: Boolean,
     onSwitchSource: () -> Unit,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val switchFocusRequester = remember { FocusRequester() }
@@ -577,6 +600,14 @@ private fun TvBufferingTierOneScreen(
             .testTag("tv_buffering_tier_1")
     ) {
         TvBufferingTierOneBackdrop(backdropImage = backdropImage)
+        if (com.euthopiar.ui.navigation.NavChrome.desktopChrome && onBack != null) {
+            com.euthopiar.ui.components.DesktopBackButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 24.dp, top = 16.dp)
+            )
+        }
         Row(
             horizontalArrangement = Arrangement.spacedBy(34.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -895,6 +926,13 @@ fun TvPlayerHudOverlay(
         )
     },
     onScrubSettle: (Long) -> Unit = onScrubEnd,
+    onOpenVideo: () -> Unit = {},
+    onOpenXRay: () -> Unit = {},
+    videoPictureSettings: VideoPictureSettings = VideoPictureSettings.DEFAULT,
+    desktopVolume: Float = 1f,
+    onVolumeChange: (Float) -> Unit = {},
+    onToggleMute: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val visible = uiState.controlsVisible &&
@@ -915,7 +953,7 @@ fun TvPlayerHudOverlay(
                 slideOutVertically(tween(Motion.DurationHudExit, easing = HudExitEasing)) { -it / 4 },
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
-            TvPlayerTopHeaderBar(uiState = uiState, isTvSeries = isTvSeries)
+            TvPlayerTopHeaderBar(uiState = uiState, isTvSeries = isTvSeries, onBack = onBack)
         }
 
         AnimatedVisibility(
@@ -941,6 +979,12 @@ fun TvPlayerHudOverlay(
                 onNextEpisode = onNextEpisode,
                 onOpenAudio = onOpenAudio,
                 onOpenSubtitles = onOpenSubtitles,
+                onOpenVideo = onOpenVideo,
+                onOpenXRay = onOpenXRay,
+                videoPictureSettings = videoPictureSettings,
+                desktopVolume = desktopVolume,
+                onVolumeChange = onVolumeChange,
+                onToggleMute = onToggleMute,
                 onOpenSources = onOpenSources,
                 onOpenEpisodes = onOpenEpisodes,
                 onOpenSettings = onOpenSettings,
@@ -957,17 +1001,28 @@ fun TvPlayerHudOverlay(
 @Composable
 private fun TvPlayerTopHeaderBar(
     uiState: PlayerUiState,
-    isTvSeries: Boolean
+    isTvSeries: Boolean,
+    onBack: (() -> Unit)? = null
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val clearRightChrome = isDesktop && !com.euthopiar.ui.navigation.NavChrome.isWindowFullscreen
     val chipShape = remember { RoundedCornerShape(8.dp) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Dimens.TvOverscanPadding, vertical = Dimens.TvOverscanPadding)
+            .padding(
+                start = if (isDesktop) 24.dp else Dimens.TvOverscanPadding,
+                end = if (clearRightChrome) 136.dp else Dimens.TvOverscanPadding,
+                top = if (isDesktop) 16.dp else Dimens.TvOverscanPadding,
+                bottom = Dimens.TvOverscanPadding
+            )
             .testTag("tv_player_top_header")
     ) {
+        if (isDesktop && onBack != null) {
+            com.euthopiar.ui.components.DesktopBackButton(onClick = onBack)
+        }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
             Text(
                 text = uiState.mediaTitle.ifBlank { "Now Playing" },
@@ -1041,6 +1096,12 @@ private fun TvPlayerBottomCinemaBar(
     onNextEpisode: () -> Unit,
     onOpenAudio: () -> Unit,
     onOpenSubtitles: () -> Unit,
+    onOpenVideo: () -> Unit,
+    onOpenXRay: () -> Unit,
+    videoPictureSettings: VideoPictureSettings,
+    desktopVolume: Float,
+    onVolumeChange: (Float) -> Unit,
+    onToggleMute: () -> Unit,
     onOpenSources: () -> Unit,
     onOpenEpisodes: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -1051,11 +1112,24 @@ private fun TvPlayerBottomCinemaBar(
     onInteraction: () -> Unit
 ) {
     val timecodeFocusRequester = remember { FocusRequester() }
+    val bottomHoverInteraction = remember { MutableInteractionSource() }
+    val isBottomHovered by bottomHoverInteraction.collectIsHoveredAsState()
+
+    // Keep desktop HUD alive while cursor rests on the scrubber or bottom controls.
+    LaunchedEffect(isBottomHovered) {
+        if (com.euthopiar.ui.navigation.NavChrome.desktopChrome && isBottomHovered) {
+            while (true) {
+                onInteraction()
+                delay(1_500L)
+            }
+        }
+    }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) Modifier.hoverable(bottomHoverInteraction) else Modifier)
             .padding(horizontal = Dimens.TvOverscanPadding, vertical = Dimens.TvOverscanPadding)
             .testTag("tv_player_bottom_hud")
     ) {
@@ -1101,6 +1175,12 @@ private fun TvPlayerBottomCinemaBar(
             onNextEpisode = { onInteraction(); onNextEpisode() },
             onOpenAudio = { onInteraction(); onOpenAudio() },
             onOpenSubtitles = { onInteraction(); onOpenSubtitles() },
+            onOpenVideo = { onInteraction(); onOpenVideo() },
+            onOpenXRay = { onInteraction(); onOpenXRay() },
+            videoPictureSettings = videoPictureSettings,
+            desktopVolume = desktopVolume,
+            onVolumeChange = { onInteraction(); onVolumeChange(it) },
+            onToggleMute = { onInteraction(); onToggleMute() },
             onOpenSources = { onInteraction(); onOpenSources() },
             onOpenEpisodes = { onInteraction(); onOpenEpisodes() },
             onOpenSettings = { onInteraction(); onOpenSettings() },
@@ -1240,13 +1320,32 @@ private fun TvPlayerFocusableScrubber(
 ) {
     val timeline = timelineProvider()
     var isFocused by remember { mutableStateOf(false) }
+    var isPointerDragging by remember { mutableStateOf(false) }
+    var trackWidthPx by remember { mutableIntStateOf(0) }
+    val hoverInteraction = remember { MutableInteractionSource() }
+    val isHovered by hoverInteraction.collectIsHoveredAsState()
     val safeDuration = timeline.durationMs.coerceAtLeast(1L)
+    val latestDuration by rememberUpdatedState(safeDuration)
+    val latestOnStart by rememberUpdatedState(onScrubStart)
+    val latestOnProgress by rememberUpdatedState(onScrubProgress)
+    val latestOnEnd by rememberUpdatedState(onScrubEnd)
+    val latestOnInteraction by rememberUpdatedState(onInteraction)
+
     val displayPos = if (timeline.isScrubbing) timeline.scrubPositionMs else timeline.currentPositionMs
     val progressFraction = (displayPos.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
     val bufferedFraction = (timeline.bufferedPositionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    val activeTrack = isFocused || isHovered || isPointerDragging || timeline.isScrubbing
 
-    LaunchedEffect(isFocused) {
-        if (!isFocused && timeline.isScrubbing) {
+    fun xToMs(x: Float): Long {
+        val w = trackWidthPx
+        val dur = latestDuration
+        if (w <= 0) return displayPos
+        val frac = (x / w.toFloat()).coerceIn(0f, 1f)
+        return (frac * dur.toDouble()).toLong().coerceIn(0L, dur)
+    }
+
+    LaunchedEffect(isFocused, isPointerDragging) {
+        if (!isFocused && !isHovered && !isPointerDragging && timeline.isScrubbing) {
             onScrubEnd(timeline.scrubPositionMs)
         }
     }
@@ -1256,6 +1355,37 @@ private fun TvPlayerFocusableScrubber(
         modifier = Modifier
             .fillMaxWidth()
             .height(38.dp)
+            .onSizeChanged { trackWidthPx = it.width }
+            .hoverable(hoverInteraction)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    isPointerDragging = true
+                    var targetMs = xToMs(down.position.x)
+                    latestOnInteraction()
+                    latestOnStart(targetMs)
+                    latestOnProgress(targetMs)
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Main)
+                            val change = ev.changes.firstOrNull() ?: break
+                            targetMs = xToMs(change.position.x)
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            change.consume()
+                            latestOnInteraction()
+                            latestOnProgress(targetMs)
+                        }
+                    } finally {
+                        isPointerDragging = false
+                        latestOnInteraction()
+                        latestOnEnd(targetMs)
+                    }
+                }
+            }
             .focusRequester(focusRequester)
             .focusProperties { up = upFocusRequester; down = downFocusRequester }
             .onFocusChanged { focused ->
@@ -1278,12 +1408,12 @@ private fun TvPlayerFocusableScrubber(
             .testTag("tv_player_scrubber")
     ) {
         TvScrubberTrackCanvas(
-            isFocused = isFocused,
+            isFocused = activeTrack,
             isScrubbing = timeline.isScrubbing,
             progressFraction = progressFraction,
             bufferedFraction = bufferedFraction
         )
-        if (isFocused || timeline.isScrubbing) {
+        if (activeTrack) {
             TvScrubberSeekTooltip(
                 displayPos = displayPos,
                 currentPositionMs = timeline.currentPositionMs,
@@ -1446,6 +1576,12 @@ private fun TvPlayerBottomActionRow(
     onNextEpisode: () -> Unit,
     onOpenAudio: () -> Unit,
     onOpenSubtitles: () -> Unit,
+    onOpenVideo: () -> Unit,
+    onOpenXRay: () -> Unit,
+    videoPictureSettings: VideoPictureSettings,
+    desktopVolume: Float,
+    onVolumeChange: (Float) -> Unit,
+    onToggleMute: () -> Unit,
     onOpenSources: () -> Unit,
     onOpenEpisodes: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -1488,6 +1624,13 @@ private fun TvPlayerBottomActionRow(
                 modifier = Modifier.focusProperties { down = FocusRequester.Cancel; up = resolvedUp }.testTag("tv_hud_next_ep_pill")
             )
         }
+        if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+            DesktopHudVolumeControl(
+                volume = desktopVolume,
+                onVolumeChange = onVolumeChange,
+                onToggleMute = onToggleMute
+            )
+        }
         Spacer(modifier = Modifier.weight(1f))
         TvHudRightPanelButtons(
             isTvSeries = isTvSeries,
@@ -1498,11 +1641,108 @@ private fun TvPlayerBottomActionRow(
             panelFocusHandles = panelFocusHandles,
             onOpenAudio = onOpenAudio,
             onOpenSubtitles = onOpenSubtitles,
+            onOpenVideo = onOpenVideo,
+            onOpenXRay = onOpenXRay,
+            videoPictureSettings = videoPictureSettings,
             onOpenSources = onOpenSources,
             onOpenEpisodes = onOpenEpisodes,
             onOpenSettings = onOpenSettings,
             onInteraction = onInteraction
         )
+    }
+}
+
+@Composable
+private fun DesktopHudVolumeControl(
+    volume: Float,
+    onVolumeChange: (Float) -> Unit,
+    onToggleMute: () -> Unit
+) {
+    val clamped = volume.coerceIn(0f, 1f)
+    val latestOnVolumeChange by rememberUpdatedState(onVolumeChange)
+    var trackWidthPx by remember { mutableIntStateOf(1) }
+    val muteInteraction = remember { MutableInteractionSource() }
+    val muteHovered by muteInteraction.collectIsHoveredAsState()
+    val containerShape = remember { RoundedCornerShape(10.dp) }
+    val volumeIcon = when {
+        clamped <= 0.005f -> LucideIcons.VolumeMute
+        clamped < 0.50f -> LucideIcons.VolumeDown
+        else -> LucideIcons.VolumeUp
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .height(42.dp)
+            .clip(containerShape)
+            .background(Color.White.copy(alpha = 0.08f), containerShape)
+            .border(HairlineWidth, Color.White.copy(alpha = 0.14f), containerShape)
+            .padding(horizontal = 10.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(if (muteHovered) Color.White.copy(alpha = 0.16f) else Color.Transparent, CircleShape)
+                .hoverable(muteInteraction)
+                .clickable(onClick = onToggleMute)
+        ) {
+            Icon(
+                imageVector = volumeIcon,
+                contentDescription = if (clamped <= 0.005f) "Unmute" else "Mute",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .width(76.dp)
+                .height(28.dp)
+                .onSizeChanged { trackWidthPx = it.width.coerceAtLeast(1) }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        latestOnVolumeChange((down.position.x / trackWidthPx.toFloat()).coerceIn(0f, 1f))
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Main)
+                            val change = ev.changes.firstOrNull() ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            change.consume()
+                            latestOnVolumeChange((change.position.x / trackWidthPx.toFloat()).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+        ) {
+            Canvas(modifier = Modifier.fillMaxWidth().height(16.dp)) {
+                val trackH = 4.dp.toPx()
+                val cy = size.height / 2f
+                val corner = CornerRadius(trackH / 2f, trackH / 2f)
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.24f),
+                    topLeft = Offset(0f, cy - trackH / 2f),
+                    size = Size(size.width, trackH),
+                    cornerRadius = corner
+                )
+                val fillW = (size.width * clamped).coerceIn(0f, size.width)
+                if (fillW > 0f) {
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(0f, cy - trackH / 2f),
+                        size = Size(fillW, trackH),
+                        cornerRadius = corner
+                    )
+                }
+                val thumbX = (size.width * clamped).coerceIn(5.dp.toPx(), size.width - 5.dp.toPx())
+                drawCircle(color = Color.White, radius = 5.dp.toPx(), center = Offset(thumbX, cy))
+            }
+        }
     }
 }
 
@@ -1516,11 +1756,28 @@ private fun TvHudRightPanelButtons(
     panelFocusHandles: TvHudPanelFocusHandles,
     onOpenAudio: () -> Unit,
     onOpenSubtitles: () -> Unit,
+    onOpenVideo: () -> Unit,
+    onOpenXRay: () -> Unit,
+    videoPictureSettings: VideoPictureSettings,
     onOpenSources: () -> Unit,
     onOpenEpisodes: () -> Unit,
     onOpenSettings: () -> Unit,
     onInteraction: () -> Unit
 ) {
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        TvHudMinimalActionButton(
+            icon = LucideIcons.Info,
+            label = "X-Ray",
+            isPrimary = false,
+            isSelected = activeSidePanel == PlayerSidePanelType.XRAY,
+            onFocusChange = { if (it) onInteraction() },
+            onClick = onOpenXRay,
+            modifier = Modifier
+                .focusRequester(panelFocusHandles.xray)
+                .focusProperties { down = FocusRequester.Cancel; up = resolvedUp }
+                .testTag("tv_hud_xray_pill")
+        )
+    }
     TvHudMinimalActionButton(
         icon = Icons.Rounded.GraphicEq, label = "Audio", isPrimary = false,
         isSelected = activeSidePanel == PlayerSidePanelType.AUDIO,
@@ -1533,6 +1790,22 @@ private fun TvHudRightPanelButtons(
         onFocusChange = { if (it) onInteraction() }, onClick = onOpenSubtitles,
         modifier = Modifier.focusRequester(panelFocusHandles.subtitles).focusProperties { down = FocusRequester.Cancel; up = resolvedUp }.testTag("tv_hud_subtitles_pill")
     )
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        val videoBadge = videoPictureSettings.summaryBadge()
+        val videoLabel = if (videoBadge != null) "Video · $videoBadge" else "Video"
+        TvHudMinimalActionButton(
+            icon = LucideIcons.Tune,
+            label = videoLabel,
+            isPrimary = false,
+            isSelected = activeSidePanel == PlayerSidePanelType.VIDEO || !videoPictureSettings.isDefault,
+            onFocusChange = { if (it) onInteraction() },
+            onClick = onOpenVideo,
+            modifier = Modifier
+                .focusRequester(panelFocusHandles.video)
+                .focusProperties { down = FocusRequester.Cancel; up = resolvedUp }
+                .testTag("tv_hud_video_pill")
+        )
+    }
     TvHudMinimalActionButton(
         icon = Icons.Rounded.HighQuality, label = sourceLabel, isPrimary = false,
         isSelected = activeSidePanel == PlayerSidePanelType.SOURCES,
@@ -1551,8 +1824,27 @@ private fun TvHudRightPanelButtons(
         icon = LucideIcons.Settings, label = "Settings", isPrimary = false,
         isSelected = activeSidePanel == PlayerSidePanelType.SETTINGS,
         onFocusChange = { if (it) onInteraction() }, onClick = onOpenSettings,
-        modifier = Modifier.focusRequester(panelFocusHandles.settings).focusProperties { right = FocusRequester.Cancel; down = FocusRequester.Cancel; up = settingsUp }.testTag("tv_hud_settings_pill")
+        modifier = Modifier.focusRequester(panelFocusHandles.settings).focusProperties {
+            if (!com.euthopiar.ui.navigation.NavChrome.desktopChrome) right = FocusRequester.Cancel
+            down = FocusRequester.Cancel
+            up = settingsUp
+        }.testTag("tv_hud_settings_pill")
     )
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        val isFs = com.euthopiar.ui.navigation.NavChrome.isWindowFullscreen
+        TvHudMinimalActionButton(
+            icon = if (isFs) LucideIcons.FullscreenExit else LucideIcons.Fullscreen,
+            label = if (isFs) "Exit Full" else "Fullscreen",
+            isPrimary = false,
+            isSelected = isFs,
+            onFocusChange = { if (it) onInteraction() },
+            onClick = {
+                onInteraction()
+                com.euthopiar.ui.navigation.NavChrome.onToggleWindowFullscreen()
+            },
+            modifier = Modifier.focusProperties { right = FocusRequester.Cancel; down = FocusRequester.Cancel; up = settingsUp }
+        )
+    }
 }
 
 @Composable

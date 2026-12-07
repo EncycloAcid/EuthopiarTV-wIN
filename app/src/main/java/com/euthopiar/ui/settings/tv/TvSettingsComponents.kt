@@ -8,6 +8,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -172,18 +175,20 @@ fun TvSettingsSectionHeader(
     isFirst: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = if (isFirst) 8.dp else 28.dp, bottom = 8.dp)
+            .padding(top = if (isFirst) 8.dp else 24.dp, bottom = 8.dp)
     ) {
         Text(
-            text = title,
+            text = if (isDesktop) title.uppercase() else title,
             style = TextStyle(
                 fontFamily = AppFontFamily,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 16.sp,
-                color = Color.White.copy(alpha = 0.68f)
+                fontSize = if (isDesktop) 11.sp else 16.sp,
+                letterSpacing = if (isDesktop) 0.6.sp else 0.sp,
+                color = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.LabelGrey else Color.White.copy(alpha = 0.68f)
             )
         )
         Spacer(modifier = Modifier.height(8.dp))
@@ -201,11 +206,21 @@ fun TvSettingsInlineBackHeader(
     onBack: () -> Unit,
     trailing: (@Composable () -> Unit)? = null
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val masterFocus = LocalTvSettingsMasterFocusRequester.current
     val detailScroll = LocalTvSettingsDetailScrollState.current
+    val backInteraction = remember { MutableInteractionSource() }
+    val backHovered by backInteraction.collectIsHoveredAsState()
     var backFocused by remember { mutableStateOf(false) }
-    val backShape = CircleShape
+    val backActive = backFocused || (isDesktop && backHovered)
+    val backShape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else CircleShape
     val backFocusRequester = remember { FocusRequester() }
+    val backBg = when {
+        isDesktop -> if (backActive) com.euthopiar.ui.theme.LauncherStyle.SurfaceHover else com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated
+        backFocused -> Color.White
+        else -> Color.White.copy(alpha = 0.08f)
+    }
+    val backFg = if (!isDesktop && backFocused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.90f)
 
     LaunchedEffect(Unit) {
         detailScroll?.scrollTo(0)
@@ -222,9 +237,22 @@ fun TvSettingsInlineBackHeader(
         ) {
             Row(
                 modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
+                    .defaultMinSize(minHeight = if (isDesktop) 40.dp else 48.dp)
                     .clip(backShape)
-                    .background(if (backFocused) Color.White else Color.White.copy(alpha = 0.08f), backShape)
+                    .background(backBg, backShape)
+                    .then(
+                        if (isDesktop) {
+                            Modifier
+                                .border(
+                                    1.dp,
+                                    if (backActive) com.euthopiar.ui.theme.LauncherStyle.BorderActive else com.euthopiar.ui.theme.LauncherStyle.BorderSubtle,
+                                    backShape
+                                )
+                                .hoverable(backInteraction)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .focusRequester(backFocusRequester)
                     .focusProperties {
                         up = FocusRequester.Cancel
@@ -248,7 +276,7 @@ fun TvSettingsInlineBackHeader(
                 Icon(
                     imageVector = LucideIcons.ArrowBack,
                     contentDescription = "Back to $parentLabel",
-                    tint = if (backFocused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.88f),
+                    tint = backFg,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
@@ -256,8 +284,8 @@ fun TvSettingsInlineBackHeader(
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 16.sp,
-                        color = if (backFocused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.88f)
+                        fontSize = if (isDesktop) 14.sp else 16.sp,
+                        color = backFg
                     ),
                     maxLines = 1
                 )
@@ -274,7 +302,7 @@ fun TvSettingsInlineBackHeader(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.64f)),
+                    style = TextStyle(fontFamily = AppFontFamily, fontSize = if (isDesktop) 14.sp else 16.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.64f)),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -297,25 +325,46 @@ fun TvSettingsActionRow(
     modifier: Modifier = Modifier,
     trailing: (@Composable (isFocused: Boolean) -> Unit)? = null
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val masterFocus = LocalTvSettingsMasterFocusRequester.current
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val active = (focused || (isDesktop && hovered)) && enabled
+    val shape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else RoundedCornerShape(12.dp)
     val bgColor = when {
+        isDesktop && active -> com.euthopiar.ui.theme.LauncherStyle.SurfaceHover
+        isDesktop && isSelected -> com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated
+        isDesktop -> Color.Transparent
         focused -> Color.White
         isSelected -> Color.White.copy(alpha = 0.08f)
         else -> Color.Transparent
     }
-    val titleColor = if (focused) Color(0xFF0B0B0F) else Color.White.copy(alpha = if (enabled) 0.94f else 0.40f)
-    val subColor = if (focused) Color(0xFF0B0B0F).copy(alpha = 0.72f) else Color.White.copy(alpha = if (enabled) 0.62f else 0.30f)
+    val invertedColors = !isDesktop && focused
+    val titleColor = if (invertedColors) Color(0xFF0B0B0F) else Color.White.copy(alpha = if (enabled) 0.94f else 0.40f)
+    val subColor = if (invertedColors) Color(0xFF0B0B0F).copy(alpha = 0.72f) else Color.White.copy(alpha = if (enabled) 0.62f else 0.30f)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 56.dp)
+                .defaultMinSize(minHeight = if (isDesktop) 50.dp else 56.dp)
                 .alpha(if (enabled) 1f else 0.50f)
                 .clip(shape)
                 .background(bgColor, shape)
+                .then(
+                    if (isDesktop) {
+                        Modifier
+                            .border(
+                                1.dp,
+                                if (active) com.euthopiar.ui.theme.LauncherStyle.BorderControl else Color.Transparent,
+                                shape
+                            )
+                            .hoverable(interaction, enabled = enabled)
+                    } else {
+                        Modifier
+                    }
+                )
                 .trackTvSettingsDetailFocus("action:$title")
                 .focusProperties {
                     if (masterFocus != null) left = masterFocus
@@ -332,38 +381,38 @@ fun TvSettingsActionRow(
                     onFocusChange = { focused = it },
                     onClick = onClick
                 )
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = if (isDesktop) 12.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = title,
-                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = titleColor),
+                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = if (isDesktop) 15.sp else 17.sp, color = titleColor),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = subColor),
+                        style = TextStyle(fontFamily = AppFontFamily, fontSize = if (isDesktop) 13.sp else 16.sp, lineHeight = if (isDesktop) 18.sp else 22.sp, color = subColor),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
             if (trailing != null) {
-                trailing(focused)
+                trailing(invertedColors)
             } else {
                 TvSettingsActionTrailing(
                     valueText = valueText,
                     showChevron = showChevron,
                     isSelected = isSelected,
-                    focused = focused
+                    focused = invertedColors
                 )
             }
         }
-        if (showDivider && !focused) {
+        if (showDivider && !invertedColors) {
             HorizontalDivider(
                 thickness = HairlineWidth,
                 color = Color.White.copy(alpha = 0.08f),
@@ -387,7 +436,7 @@ private fun TvSettingsActionTrailing(
                 style = TextStyle(
                     fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 16.sp,
+                    fontSize = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) 13.sp else 16.sp,
                     fontFeatureSettings = "tnum",
                     color = if (focused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.78f)
                 ),
@@ -423,21 +472,44 @@ fun TvSettingsToggleRow(
     enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val masterFocus = LocalTvSettingsMasterFocusRequester.current
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
-    val bgColor = if (focused) Color.White else Color.Transparent
-    val titleColor = if (focused) Color(0xFF0B0B0F) else Color.White.copy(alpha = if (enabled) 0.94f else 0.40f)
-    val subColor = if (focused) Color(0xFF0B0B0F).copy(alpha = 0.72f) else Color.White.copy(alpha = if (enabled) 0.62f else 0.30f)
+    val active = (focused || (isDesktop && hovered)) && enabled
+    val shape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else RoundedCornerShape(12.dp)
+    val bgColor = when {
+        isDesktop && active -> com.euthopiar.ui.theme.LauncherStyle.SurfaceHover
+        isDesktop -> Color.Transparent
+        focused -> Color.White
+        else -> Color.Transparent
+    }
+    val invertedColors = !isDesktop && focused
+    val titleColor = if (invertedColors) Color(0xFF0B0B0F) else Color.White.copy(alpha = if (enabled) 0.94f else 0.40f)
+    val subColor = if (invertedColors) Color(0xFF0B0B0F).copy(alpha = 0.72f) else Color.White.copy(alpha = if (enabled) 0.62f else 0.30f)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 56.dp)
+                .defaultMinSize(minHeight = if (isDesktop) 50.dp else 56.dp)
                 .alpha(if (enabled) 1f else 0.50f)
                 .clip(shape)
                 .background(bgColor, shape)
+                .then(
+                    if (isDesktop) {
+                        Modifier
+                            .border(
+                                1.dp,
+                                if (active) com.euthopiar.ui.theme.LauncherStyle.BorderControl else Color.Transparent,
+                                shape
+                            )
+                            .hoverable(interaction, enabled = enabled)
+                    } else {
+                        Modifier
+                    }
+                )
                 .trackTvSettingsDetailFocus("toggle:$title")
                 .focusProperties {
                     if (masterFocus != null) left = masterFocus
@@ -455,29 +527,29 @@ fun TvSettingsToggleRow(
                     focusedElevation = 0.dp,
                     onFocusChange = { focused = it }
                 )
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = if (isDesktop) 12.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = title,
-                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = titleColor),
+                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = if (isDesktop) 15.sp else 17.sp, color = titleColor),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = subColor),
+                        style = TextStyle(fontFamily = AppFontFamily, fontSize = if (isDesktop) 13.sp else 16.sp, lineHeight = if (isDesktop) 18.sp else 22.sp, color = subColor),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            TvVisualSwitchTrack(checked = checked, parentFocused = focused)
+            TvVisualSwitchTrack(checked = checked, parentFocused = invertedColors)
         }
-        if (showDivider && !focused) {
+        if (showDivider && !invertedColors) {
             HorizontalDivider(
                 thickness = HairlineWidth,
                 color = Color.White.copy(alpha = 0.08f),
@@ -489,9 +561,10 @@ fun TvSettingsToggleRow(
 
 @Composable
 private fun TvVisualSwitchTrack(checked: Boolean, parentFocused: Boolean) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val reduceMotion = LocalReduceMotion.current
     val density = LocalDensity.current
-    val travelPx = remember(density) { with(density) { 20.dp.toPx() } }
+    val travelPx = remember(density, isDesktop) { with(density) { (if (isDesktop) 18.dp else 20.dp).toPx() } }
     val knobOffsetPx by animateFloatAsState(
         targetValue = if (checked) travelPx else 0f,
         animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.88f, stiffness = 480f),
@@ -499,6 +572,8 @@ private fun TvVisualSwitchTrack(checked: Boolean, parentFocused: Boolean) {
     )
     val trackBg by animateColorAsState(
         targetValue = when {
+            isDesktop && checked -> Color.White
+            isDesktop -> com.euthopiar.ui.theme.LauncherStyle.SurfaceHover
             parentFocused && checked -> Color(0xFF0B0B0F)
             parentFocused -> Color(0xFF0B0B0F).copy(alpha = 0.20f)
             checked -> Color.White.copy(alpha = 0.84f)
@@ -508,6 +583,8 @@ private fun TvVisualSwitchTrack(checked: Boolean, parentFocused: Boolean) {
         label = "tvSwitchTrack"
     )
     val knobColor = when {
+        isDesktop && checked -> com.euthopiar.ui.theme.LauncherStyle.PrimaryInk
+        isDesktop -> Color.White.copy(alpha = 0.65f)
         parentFocused && checked -> Color.White
         parentFocused -> Color(0xFF0B0B0F).copy(alpha = 0.72f)
         checked -> Color(0xFF0B0B0F)
@@ -516,16 +593,23 @@ private fun TvVisualSwitchTrack(checked: Boolean, parentFocused: Boolean) {
 
     Box(
         modifier = Modifier
-            .size(width = 46.dp, height = 26.dp)
+            .size(width = if (isDesktop) 40.dp else 46.dp, height = if (isDesktop) 22.dp else 26.dp)
             .clip(CircleShape)
             .background(trackBg, CircleShape)
-            .padding(3.dp),
+            .then(
+                if (isDesktop && !checked) {
+                    Modifier.border(1.dp, com.euthopiar.ui.theme.LauncherStyle.BorderControl, CircleShape)
+                } else {
+                    Modifier
+                }
+            )
+            .padding(if (isDesktop) 3.dp else 3.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         Box(
             modifier = Modifier
                 .graphicsLayer { translationX = knobOffsetPx }
-                .size(20.dp)
+                .size(if (isDesktop) 16.dp else 20.dp)
                 .clip(CircleShape)
                 .background(knobColor)
         )
@@ -547,6 +631,7 @@ fun TvSettingsStepperRow(
     onValueChange: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val masterFocus = LocalTvSettingsMasterFocusRequester.current
     val minusFocus = remember { FocusRequester() }
     val plusFocus = remember { FocusRequester() }
@@ -558,23 +643,23 @@ fun TvSettingsStepperRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 64.dp)
+                .defaultMinSize(minHeight = if (isDesktop) 54.dp else 64.dp)
                 .alpha(if (enabled) 1f else 0.48f)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = if (isDesktop) 12.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = title,
-                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = Color.White.copy(alpha = 0.94f)),
+                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = if (isDesktop) 15.sp else 17.sp, color = Color.White.copy(alpha = 0.94f)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.62f)),
+                        style = TextStyle(fontFamily = AppFontFamily, fontSize = if (isDesktop) 13.sp else 16.sp, lineHeight = if (isDesktop) 18.sp else 22.sp, color = Color.White.copy(alpha = 0.62f)),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -597,9 +682,9 @@ fun TvSettingsStepperRow(
                 )
                 Text(
                     text = "$clampedValue$unit",
-                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, fontFeatureSettings = "tnum", color = Color.White),
+                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = if (isDesktop) 14.sp else 17.sp, fontFeatureSettings = "tnum", color = Color.White),
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.widthIn(min = 68.dp)
+                    modifier = Modifier.widthIn(min = if (isDesktop) 56.dp else 68.dp)
                 )
                 TvStepperIconPill(
                     icon = LucideIcons.Add,
@@ -632,25 +717,43 @@ private fun TvStepperIconPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
-    val shape = CircleShape
+    val active = (focused || (isDesktop && hovered)) && canStep
+    val shape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else CircleShape
     val bg = when {
+        isDesktop && active -> com.euthopiar.ui.theme.LauncherStyle.SurfaceHover
+        isDesktop && canStep -> com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated
+        isDesktop -> Color.White.copy(alpha = 0.03f)
         focused && canStep -> Color.White
         focused && !canStep -> Color.White.copy(alpha = 0.16f)
         canStep -> Color.White.copy(alpha = 0.10f)
         else -> Color.White.copy(alpha = 0.04f)
     }
     val tint = when {
-        focused && canStep -> Color(0xFF0B0B0F)
+        !isDesktop && focused && canStep -> Color(0xFF0B0B0F)
         else -> Color.White
     }
     Box(
         modifier = modifier
-            .size(48.dp)
+            .size(if (isDesktop) 36.dp else 48.dp)
             .clip(shape)
             .background(bg, shape)
             .then(
                 when {
+                    isDesktop -> Modifier
+                        .border(
+                            1.dp,
+                            when {
+                                active -> com.euthopiar.ui.theme.LauncherStyle.BorderActive
+                                canStep -> com.euthopiar.ui.theme.LauncherStyle.BorderControl
+                                else -> com.euthopiar.ui.theme.LauncherStyle.BorderSubtle
+                            },
+                            shape
+                        )
+                        .hoverable(interaction, enabled = rowEnabled && canStep)
                     focused && !canStep -> Modifier.border(1.5.dp, Color.White.copy(alpha = 0.85f), shape)
                     !focused -> Modifier.border(HairlineWidth, Color.White.copy(alpha = if (canStep) 0.16f else 0.08f), shape)
                     else -> Modifier
@@ -675,7 +778,7 @@ private fun TvStepperIconPill(
             contentDescription = contentDescription,
             tint = tint,
             modifier = Modifier
-                .size(18.dp)
+                .size(if (isDesktop) 16.dp else 18.dp)
                 .alpha(if (canStep) 1f else 0.38f)
         )
     }
@@ -694,28 +797,29 @@ fun <T> TvSettingsSegmentedRow(
     isAllowed: (T) -> Boolean = { true },
     modifier: Modifier = Modifier
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val masterFocus = LocalTvSettingsMasterFocusRequester.current
-    val trackShape = RoundedCornerShape(14.dp)
+    val trackShape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else RoundedCornerShape(14.dp)
     val firstEnabledIdx = options.indexOfFirst { isAllowed(it) }
     val lastEnabledIdx = options.indexOfLast { isAllowed(it) }
     Column(modifier = modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp, vertical = if (isDesktop) 12.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isDesktop) 10.dp else 12.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = title,
-                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = Color.White.copy(alpha = 0.94f)),
+                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = if (isDesktop) 15.sp else 17.sp, color = Color.White.copy(alpha = 0.94f)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.62f)),
+                        style = TextStyle(fontFamily = AppFontFamily, fontSize = if (isDesktop) 13.sp else 16.sp, lineHeight = if (isDesktop) 18.sp else 22.sp, color = Color.White.copy(alpha = 0.62f)),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -725,10 +829,17 @@ fun <T> TvSettingsSegmentedRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(trackShape)
-                    .background(Color.White.copy(alpha = 0.055f), trackShape)
-                    .border(HairlineWidth, Color.White.copy(alpha = 0.09f), trackShape)
+                    .background(
+                        if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.RailBackground else Color.White.copy(alpha = 0.055f),
+                        trackShape
+                    )
+                    .border(
+                        if (isDesktop) 1.dp else HairlineWidth,
+                        if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.BorderSubtle else Color.White.copy(alpha = 0.09f),
+                        trackShape
+                    )
                     .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isDesktop) 4.dp else 6.dp)
             ) {
                 options.forEachIndexed { idx, option ->
                     val optionLabel = labelProvider(option)
@@ -768,29 +879,40 @@ fun TvSegmentedChipButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.InnerShape else RoundedCornerShape(10.dp)
     val bg = when {
         !enabled -> Color.Transparent
+        isDesktop && isSelected -> Color.White
+        isDesktop && (hovered || focused) -> Color.White.copy(alpha = 0.08f)
+        isDesktop -> Color.Transparent
         focused -> Color.White
         isSelected -> Color.White.copy(alpha = 0.16f)
         else -> Color.Transparent
     }
     val fg = when {
         !enabled -> Color.White.copy(alpha = 0.34f)
+        isDesktop && isSelected -> com.euthopiar.ui.theme.LauncherStyle.PrimaryInk
+        isDesktop && (hovered || focused) -> Color.White
+        isDesktop -> Color.White.copy(alpha = 0.55f)
         focused -> Color(0xFF0B0B0F)
         isSelected -> Color.White
         else -> Color.White.copy(alpha = 0.74f)
     }
     Row(
         modifier = modifier
-            .defaultMinSize(minHeight = 48.dp)
+            .defaultMinSize(minHeight = if (isDesktop) 36.dp else 48.dp)
             .clip(shape)
             .background(bg, shape)
             .then(
-                if (isSelected && !focused && enabled) {
-                    Modifier.border(HairlineWidth, Color.White.copy(alpha = 0.26f), shape)
-                } else Modifier
+                when {
+                    isDesktop -> Modifier.hoverable(interaction, enabled = enabled)
+                    isSelected && !focused && enabled -> Modifier.border(HairlineWidth, Color.White.copy(alpha = 0.26f), shape)
+                    else -> Modifier
+                }
             )
             .tvClickable(
                 shape = shape,
@@ -804,7 +926,7 @@ fun TvSegmentedChipButton(
                 onFocusChange = { focused = it },
                 onClick = onClick
             )
-            .padding(horizontal = 6.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = if (isDesktop) 8.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
     ) {
@@ -814,15 +936,19 @@ fun TvSegmentedChipButton(
                     .size(10.dp)
                     .clip(CircleShape)
                     .background(swatch)
-                    .border(HairlineWidth, if (focused) Color(0xFF0B0B0F).copy(alpha = 0.4f) else Color.White.copy(alpha = 0.45f), CircleShape)
+                    .border(
+                        HairlineWidth,
+                        if ((isDesktop && isSelected) || (!isDesktop && focused)) Color(0xFF0B0B0F).copy(alpha = 0.4f) else Color.White.copy(alpha = 0.45f),
+                        CircleShape
+                    )
             )
         }
         Text(
             text = label,
             style = TextStyle(
                 fontFamily = AppFontFamily,
-                fontWeight = if (focused || isSelected) FontWeight.Medium else FontWeight.Normal,
-                fontSize = 16.sp,
+                fontWeight = if (isSelected || focused) FontWeight.SemiBold else FontWeight.Medium,
+                fontSize = if (isDesktop) 13.sp else 16.sp,
                 fontFeatureSettings = "tnum",
                 color = fg
             ),
@@ -840,20 +966,38 @@ fun TvSettingsPhoneBannerCard(
     onOpenQr: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val masterFocus = LocalTvSettingsMasterFocusRequester.current
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(14.dp)
-    val bg = if (focused) Color.White else Color.White.copy(alpha = 0.055f)
-    val fg = if (focused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.94f)
-    val subFg = if (focused) Color(0xFF0B0B0F).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.64f)
+    val active = focused || (isDesktop && hovered)
+    val shape = if (isDesktop) RoundedCornerShape(8.dp) else RoundedCornerShape(14.dp)
+    val bg = when {
+        isDesktop -> if (active) com.euthopiar.ui.theme.LauncherStyle.SurfaceHover else com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated
+        focused -> Color.White
+        else -> Color.White.copy(alpha = 0.055f)
+    }
+    val inverted = !isDesktop && focused
+    val fg = if (inverted) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.94f)
+    val subFg = if (inverted) Color(0xFF0B0B0F).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.64f)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 64.dp)
+            .defaultMinSize(minHeight = if (isDesktop) 58.dp else 64.dp)
             .clip(shape)
             .background(bg, shape)
-            .border(HairlineWidth, Color.White.copy(alpha = if (focused) 1f else 0.12f), shape)
+            .border(
+                if (isDesktop) 1.dp else HairlineWidth,
+                if (isDesktop) {
+                    if (active) com.euthopiar.ui.theme.LauncherStyle.BorderActive else com.euthopiar.ui.theme.LauncherStyle.BorderSubtle
+                } else {
+                    Color.White.copy(alpha = if (focused) 1f else 0.12f)
+                },
+                shape
+            )
+            .then(if (isDesktop) Modifier.hoverable(interaction) else Modifier)
             .trackTvSettingsDetailFocus("banner:$title")
             .focusProperties {
                 if (masterFocus != null) left = masterFocus
@@ -876,26 +1020,44 @@ fun TvSettingsPhoneBannerCard(
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (focused) Color(0xFF0B0B0F).copy(alpha = 0.10f) else Color.White.copy(alpha = 0.08f)),
+                .size(if (isDesktop) 40.dp else 44.dp)
+                .clip(if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else RoundedCornerShape(10.dp))
+                .background(
+                    when {
+                        inverted -> Color(0xFF0B0B0F).copy(alpha = 0.10f)
+                        isDesktop -> com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground
+                        else -> Color.White.copy(alpha = 0.08f)
+                    }
+                ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(imageVector = LucideIcons.QrCode, contentDescription = null, tint = fg, modifier = Modifier.size(22.dp))
+            Icon(imageVector = LucideIcons.QrCode, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(text = title, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(text = subtitle, style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = subFg), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(text = title, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = if (isDesktop) 15.sp else 17.sp, color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(text = subtitle, style = TextStyle(fontFamily = AppFontFamily, fontSize = if (isDesktop) 13.sp else 16.sp, lineHeight = if (isDesktop) 18.sp else 22.sp, color = subFg), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        val btnShape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else CircleShape
         Box(
             modifier = Modifier
-                .clip(CircleShape)
-                .background(if (focused) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.12f))
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .clip(btnShape)
+                .background(
+                    when {
+                        isDesktop -> if (active) Color.White else com.euthopiar.ui.theme.LauncherStyle.PrimaryFill
+                        focused -> Color(0xFF0B0B0F)
+                        else -> Color.White.copy(alpha = 0.12f)
+                    }
+                )
+                .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             Text(
                 text = buttonText,
-                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Color.White),
+                style = TextStyle(
+                    fontFamily = AppFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = if (isDesktop) 13.sp else 16.sp,
+                    color = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.PrimaryInk else Color.White
+                ),
                 maxLines = 1
             )
         }
@@ -913,6 +1075,7 @@ fun TvSettingsTextInputDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val keyboard = LocalSoftwareKeyboardController.current
     val inputFocus = remember { FocusRequester() }
     val cancelFocus = remember { FocusRequester() }
@@ -938,23 +1101,28 @@ fun TvSettingsTextInputDialog(
         initialFocusRequester = inputFocus,
         modifier = Modifier.widthIn(min = 480.dp, max = 580.dp)
     ) { dismiss ->
+        val inputShape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else RoundedCornerShape(12.dp)
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(text = title, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, color = Color.White))
-            Text(text = subtitle, style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.72f)))
+            Text(text = title, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.SemiBold, fontSize = if (isDesktop) 20.sp else 22.sp, color = Color.White))
+            Text(text = subtitle, style = TextStyle(fontFamily = AppFontFamily, fontSize = if (isDesktop) 14.sp else 16.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.72f)))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 52.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .border(HairlineWidth, Color.White.copy(alpha = 0.24f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                    .defaultMinSize(minHeight = if (isDesktop) 44.dp else 52.dp)
+                    .clip(inputShape)
+                    .background(if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated else Color.White.copy(alpha = 0.08f))
+                    .border(
+                        if (isDesktop) 1.dp else HairlineWidth,
+                        if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.BorderControl else Color.White.copy(alpha = 0.24f),
+                        inputShape
+                    )
+                    .padding(horizontal = 14.dp, vertical = if (isDesktop) 11.dp else 14.dp)
             ) {
                 if (text.isEmpty()) {
-                    Text(text = placeholder, style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.44f)))
+                    Text(text = placeholder, style = TextStyle(fontFamily = AppFontFamily, fontSize = if (isDesktop) 14.sp else 16.sp, color = Color.White.copy(alpha = 0.44f)))
                 }
                 BasicTextField(
                     value = text,
@@ -962,7 +1130,7 @@ fun TvSettingsTextInputDialog(
                     singleLine = true,
                     cursorBrush = SolidColor(Color.White),
                     visualTransformation = if (isSecret) PasswordVisualTransformation() else VisualTransformation.None,
-                    textStyle = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White),
+                    textStyle = TextStyle(fontFamily = AppFontFamily, fontSize = if (isDesktop) 14.sp else 16.sp, color = Color.White),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { keyboard?.hide(); onConfirm(text.trim()) }),
                     modifier = Modifier

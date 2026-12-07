@@ -208,11 +208,16 @@ val generateEuthopiarSources by tasks.registering {
     val resDir = sharedRes
     val assetsDir = sharedAssets
     val versionLabel = appVersionLabel
+    val buildIdProvider = providers.environmentVariable("GITHUB_SHA").orElse("")
+    val vlcVersionProvider = providers.environmentVariable("VLC_VERSION").orElse("3.0.21")
     val outKotlin = layout.buildDirectory.dir("generated/euthopiar/kotlin")
     val outRes = layout.buildDirectory.dir("generated/euthopiar/resources")
     val localPropsFile = rootProject.file("local.properties")
     inputs.dir(resDir)
     inputs.dir(assetsDir)
+    inputs.property("versionLabel", versionLabel)
+    inputs.property("buildId", buildIdProvider)
+    inputs.property("vlcVersion", vlcVersionProvider)
     if (localPropsFile.exists()) inputs.file(localPropsFile)
     outputs.dir(outKotlin)
     outputs.dir(outRes)
@@ -247,6 +252,21 @@ val generateEuthopiarSources by tasks.registering {
                 const val BUILD_TYPE: String = "release"
                 const val VERSION_CODE: Int = 19
                 const val VERSION_NAME: String = "$versionLabel"
+            }
+            """.trimIndent()
+        )
+        val shortBuildId = buildIdProvider.get().trim().take(7).ifBlank { "dev" }
+        val vlcVersion = vlcVersionProvider.get().trim().ifBlank { "3.0.21" }
+        File(kDir, "com/euthopiar/desktop/DesktopBuildInfo.kt").apply { parentFile.mkdirs() }.writeText(
+            """
+            package com.euthopiar.desktop
+
+            object DesktopBuildInfo {
+                const val VERSION_NAME: String = "$versionLabel"
+                const val BUILD_ID: String = "$shortBuildId"
+                const val VLC_VERSION: String = "$vlcVersion"
+                const val GITHUB_OWNER: String = "EncycloAcid"
+                const val GITHUB_REPO: String = "EuthopiarTV-wIN"
             }
             """.trimIndent()
         )
@@ -327,7 +347,8 @@ compose.desktop {
     application {
         mainClass = "com.euthopiar.desktop.MainKt"
         jvmArgs += listOf(
-            "-Xmx2g", "-Dfile.encoding=UTF-8", "-Dsun.java2d.d3d=true",
+            "-Xmx2g", "-XX:+UseG1GC", "-XX:MaxGCPauseMillis=12",
+            "-Dfile.encoding=UTF-8", "-Dsun.java2d.d3d=true",
             // WebKit request observation (android.webkit.WebViewClient.shouldInterceptRequest)
             "--add-exports=java.base/sun.net.www.protocol.http=ALL-UNNAMED",
             "--add-exports=java.base/sun.net.www.protocol.https=ALL-UNNAMED",
@@ -336,11 +357,11 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
-            packageName = "Euthopiar"
+            packageName = "Lumi"
             packageVersion = appVersionName
-            description = "Euthopiar - movies, series and anime"
-            vendor = "Euthopiar"
-            copyright = "Euthopiar"
+            description = "Lumi - Windows port of Euthopiar"
+            vendor = "Lumi"
+            copyright = "Lumi (Port of Euthopiar)"
             modules(
                 "java.sql", "java.naming", "java.net.http", "jdk.unsupported", "jdk.crypto.ec", "java.management",
                 "jdk.jsobject", "jdk.xml.dom", "java.scripting", "jdk.httpserver", "jdk.management",
@@ -349,7 +370,7 @@ compose.desktop {
             appResourcesRootDir.set(project.layout.projectDirectory.dir("appResources"))
 
             windows {
-                menuGroup = "Euthopiar"
+                menuGroup = "Lumi"
                 shortcut = true
                 dirChooser = true
                 perUserInstall = true

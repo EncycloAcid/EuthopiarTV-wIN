@@ -65,6 +65,10 @@ fun main(args: Array<String>) {
     DesktopPlatform.install(app)
     if (deepLink != null) DesktopPlatform.launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink))
     app.onCreate()
+    // Pre-warm libVLC off the Swing EDT so the first trailer/movie playback never stalls the UI thread.
+    Thread({ runCatching { com.euthopiar.desktop.media.VlcRuntime.factory } }, "vlc-prewarm").apply { isDaemon = true }.start()
+    // On JVM, Coil does not auto-discover Application.SingletonImageLoader.Factory; register it explicitly.
+    coil3.SingletonImageLoader.setSafe(app)
 
     val activity = MainActivity()
     DesktopPlatform.activity = activity
@@ -84,33 +88,68 @@ fun main(args: Array<String>) {
         var toast by remember { mutableStateOf<String?>(null) }
         var toastSerial by remember { mutableStateOf(0) }
         var preFullscreenPlacement by remember { mutableStateOf(WindowPlacement.Floating) }
+        var preFullscreenBounds by remember { mutableStateOf<java.awt.Rectangle?>(null) }
+        var hostWindow by remember { mutableStateOf<java.awt.Frame?>(null) }
 
         var isFullscreen by remember { mutableStateOf(false) }
 
-        // Tracked explicitly: the placement the platform reports back is not reliable everywhere.
+        // Borderless Fullscreen: sizes the undecorated window to exact monitor bounds instead of
+        // AWT exclusive D3D fullscreen (which flickers / breaks Skiko swapchains on Windows).
         fun setFullscreen(on: Boolean) {
             if (on == isFullscreen) return
+            val w = hostWindow
             if (on) {
                 preFullscreenPlacement = windowState.placement.takeIf { it != WindowPlacement.Fullscreen } ?: WindowPlacement.Floating
-                windowState.placement = WindowPlacement.Fullscreen
+                if (w != null) {
+                    preFullscreenBounds = java.awt.Rectangle(w.bounds)
+                    val screenBounds = w.graphicsConfiguration?.bounds
+                    if (windowState.placement != WindowPlacement.Floating) {
+                        windowState.placement = WindowPlacement.Floating
+                    }
+                    DesktopWindowChrome.applyWindowsCornerPreference(w, rounded = false)
+                    if (screenBounds != null) {
+                        SwingUtilities.invokeLater { w.bounds = screenBounds }
+                    }
+                } else {
+                    windowState.placement = WindowPlacement.Fullscreen
+                }
             } else {
-                windowState.placement = preFullscreenPlacement
+                if (w != null) {
+                    if (preFullscreenPlacement == WindowPlacement.Maximized) {
+                        DesktopWindowChrome.updateMaximizedBounds(w)
+                        windowState.placement = WindowPlacement.Maximized
+                    } else {
+                        windowState.placement = WindowPlacement.Floating
+                        val restore = preFullscreenBounds
+                        if (restore != null) {
+                            SwingUtilities.invokeLater { w.bounds = restore }
+                        }
+                        DesktopWindowChrome.applyWindowsCornerPreference(w, rounded = true)
+                    }
+                } else {
+                    windowState.placement = preFullscreenPlacement
+                }
             }
             isFullscreen = on
+            com.euthopiar.ui.navigation.NavChrome.isWindowFullscreen = on
+        }
+
+        fun requestClose() {
+            activity.onPause(); activity.onStop(); activity.onDestroy()
+            DesktopPlatform.lifecycleOwner.moveTo(Lifecycle.State.DESTROYED)
+            exitApplication()
         }
 
         CompositionLocalProvider(
             androidx.compose.ui.window.LocalWindowExceptionHandlerFactory provides CrashHandler.factory,
         ) {
         Window(
-            onCloseRequest = {
-                activity.onPause(); activity.onStop(); activity.onDestroy()
-                DesktopPlatform.lifecycleOwner.moveTo(Lifecycle.State.DESTROYED)
-                exitApplication()
-            },
+            onCloseRequest = ::requestClose,
             state = windowState,
-            title = "Euthopiar",
+            title = "Lumi",
             icon = painterResource("euthopiar.png"),
+            undecorated = true,
+            resizable = true,
             onPreviewKeyEvent = { e ->
                 when {
                     e.type == KeyEventType.KeyDown && (e.key == Key.F11 ||
@@ -124,20 +163,24 @@ fun main(args: Array<String>) {
                 // Keys nothing in the UI consumed: Esc / Backspace act as the remote's Back button.
                 if (e.type == KeyEventType.KeyUp && (e.key == Key.Escape || e.key == Key.Backspace)) {
                     if (DesktopPlatform.isPictureInPicture) { DesktopShell.exitPictureInPicture(); true }
+                    else if (isFullscreen && e.key == Key.Escape) { setFullscreen(false); true }
                     else BackDispatcher.dispatch()
                 } else false
             },
         ) {
             val awtWindow = window
             LaunchedEffect(Unit) {
-                awtWindow.minimumSize = java.awt.Dimension(960, 600)
+                hostWindow = awtWindow
+                awtWindow.minimumSize = java.awt.Dimension(DesktopWindowChrome.MIN_WINDOW_WIDTH, DesktopWindowChrome.MIN_WINDOW_HEIGHT)
+                DesktopWindowChrome.updateMaximizedBounds(awtWindow)
+                DesktopWindowChrome.applyWindowsCornerPreference(awtWindow, rounded = true)
                 DesktopShell.install(awtWindow, windowState, ::setFullscreen)
+                com.euthopiar.ui.navigation.NavChrome.onToggleWindowFullscreen = {
+                    SwingUtilities.invokeLater { setFullscreen(!isFullscreen) }
+                }
                 DesktopPlatform.onToast = { msg -> SwingUtilities.invokeLater { toast = msg; toastSerial++ } }
                 DesktopPlatform.onRequestExit = {
-                    SwingUtilities.invokeLater {
-                        activity.onPause(); activity.onStop(); activity.onDestroy()
-                        exitApplication()
-                    }
+                    SwingUtilities.invokeLater { requestClose() }
                 }
                 awtWindow.addWindowFocusListener(object : WindowFocusListener {
                     override fun windowGainedFocus(e: WindowEvent?) { DesktopPlatform.windowFocused = true }
@@ -160,6 +203,13 @@ fun main(args: Array<String>) {
                 }, AWTEvent.MOUSE_EVENT_MASK)
                 activity.onResume()
             }
+            LaunchedEffect(windowState.placement, isFullscreen) {
+                DesktopWindowChrome.updateMaximizedBounds(awtWindow)
+                DesktopWindowChrome.applyWindowsCornerPreference(
+                    awtWindow,
+                    rounded = windowState.placement == WindowPlacement.Floating && !isFullscreen
+                )
+            }
             LaunchedEffect(toastSerial) {
                 if (toast != null) { delay(2_800); toast = null }
             }
@@ -174,6 +224,21 @@ fun main(args: Array<String>) {
             ) {
                 Box(Modifier.fillMaxSize()) {
                     activity.Content()
+                    DesktopWindowChromeOverlay(
+                        awtWindow = awtWindow,
+                        windowState = windowState,
+                        isFullscreen = isFullscreen,
+                        onMinimize = { windowState.isMinimized = true },
+                        onToggleMaximize = {
+                            DesktopWindowChrome.updateMaximizedBounds(awtWindow)
+                            windowState.placement = if (windowState.placement == WindowPlacement.Maximized) {
+                                WindowPlacement.Floating
+                            } else {
+                                WindowPlacement.Maximized
+                            }
+                        },
+                        onClose = ::requestClose,
+                    )
                     AnimatedVisibility(
                         visible = toast != null,
                         enter = fadeIn(), exit = fadeOut(),
@@ -181,7 +246,7 @@ fun main(args: Array<String>) {
                     ) {
                         Box(
                             Modifier.widthIn(max = 640.dp)
-                                .background(Color(0xE6202024), RoundedCornerShape(24.dp))
+                                .background(Color(0xE6202024), RoundedCornerShape(8.dp))
                                 .padding(horizontal = 22.dp, vertical = 12.dp)
                         ) {
                             Text(toast.orEmpty(), color = Color.White, fontSize = 15.sp)

@@ -219,30 +219,44 @@ private fun TvStorageOverviewCard(
     cacheFormatted: String,
     freeSpaceFormatted: String
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val totalUsed = (cacheBytes + configBytes).coerceAtLeast(1L)
     val cacheFraction = (cacheBytes.toFloat() / totalUsed.toFloat()).coerceIn(0.06f, 0.94f)
     val configFraction = (1f - cacheFraction).coerceAtLeast(0.06f)
-    val shape = RoundedCornerShape(14.dp)
+    val shape = if (isDesktop) RoundedCornerShape(8.dp) else RoundedCornerShape(14.dp)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(HairlineWidth, Color.White.copy(alpha = 0.10f), shape)
+            .background(if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.RailBackground else Color.White.copy(alpha = 0.05f))
+            .border(
+                if (isDesktop) 1.dp else HairlineWidth,
+                if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.BorderSubtle else Color.White.copy(alpha = 0.10f),
+                shape
+            )
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(text = "TV app storage", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Color.White.copy(alpha = 0.56f)))
+                Text(
+                    text = if (isDesktop) "APP STORAGE" else "TV app storage",
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = if (isDesktop) 11.sp else 16.sp,
+                        letterSpacing = if (isDesktop) 0.5.sp else 0.sp,
+                        color = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.LabelGrey else Color.White.copy(alpha = 0.56f)
+                    )
+                )
                 Text(
                     text = formatBytes(cacheBytes + configBytes),
-                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 26.sp, fontFeatureSettings = "tnum", color = Color.White)
+                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, fontFeatureSettings = "tnum", color = Color.White)
                 )
             }
             Text(
-                text = "$freeSpaceFormatted free on TV",
+                text = if (isDesktop) "$freeSpaceFormatted free" else "$freeSpaceFormatted free on TV",
                 style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, fontFeatureSettings = "tnum", color = Color.White.copy(alpha = 0.62f))
             )
         }

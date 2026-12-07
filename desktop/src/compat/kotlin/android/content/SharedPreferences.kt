@@ -105,17 +105,28 @@ internal class FileSharedPreferences private constructor(private val file: File)
         override fun putBoolean(key: String, value: Boolean) = apply { pending[key] = value }
         override fun remove(key: String) = apply { pending[key] = null }
         override fun clear() = apply { clear = true }
-        override fun commit(): Boolean {
+        private fun applyInMemory(): List<String> {
             if (clear) values.clear()
             for ((k, v) in pending) if (v == null) values.remove(k) else values[k] = v
+            return pending.keys.toList()
+        }
+        override fun commit(): Boolean {
+            val changed = applyInMemory()
             runCatching { persist() }
-            pending.keys.forEach { k -> listeners.forEach { it.onSharedPreferenceChanged(this@FileSharedPreferences, k) } }
+            changed.forEach { k -> listeners.forEach { it.onSharedPreferenceChanged(this@FileSharedPreferences, k) } }
             return true
         }
-        override fun apply() { commit() }
+        override fun apply() {
+            val changed = applyInMemory()
+            ioExecutor.execute { runCatching { persist() } }
+            changed.forEach { k -> listeners.forEach { it.onSharedPreferenceChanged(this@FileSharedPreferences, k) } }
+        }
     }
 
     companion object {
+        private val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "euthopiar-prefs-io").apply { isDaemon = true }
+        }
         private val cache = ConcurrentHashMap<String, FileSharedPreferences>()
         fun get(name: String): SharedPreferences = cache.getOrPut(name) {
             FileSharedPreferences(File(DesktopPaths.prefs, name.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".json"))

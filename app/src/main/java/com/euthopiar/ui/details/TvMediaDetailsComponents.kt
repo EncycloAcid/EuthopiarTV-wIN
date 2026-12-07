@@ -28,6 +28,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -859,23 +862,38 @@ internal fun TvDetailsTopMetadataNotch(
 
     if (cells.isEmpty()) return
 
-    val notchCornerRadius = 24.dp
-    val notchShape = rememberTvBottomRoundedNotchShape(bottomCornerRadius = notchCornerRadius)
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val notchCornerRadius = if (isDesktop) 8.dp else 24.dp
+    val notchShape = if (isDesktop) {
+        RoundedCornerShape(8.dp)
+    } else {
+        rememberTvBottomRoundedNotchShape(bottomCornerRadius = notchCornerRadius)
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .height(46.dp)
+            .then(if (isDesktop) Modifier.padding(top = 18.dp) else Modifier)
+            .height(if (isDesktop) 40.dp else 46.dp)
             .widthIn(max = 880.dp)
-            .tvCategoryDockGlassSurface(
-                shape = notchShape,
-                hazeState = hazeState,
-                isAmoled = isAmoled,
-                isTopNotch = true,
-                notchBottomCornerRadius = notchCornerRadius,
-                moodColor = moodColor
+            .then(
+                if (isDesktop) {
+                    Modifier
+                        .clip(notchShape)
+                        .background(com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground.copy(alpha = 0.92f), notchShape)
+                        .border(1.dp, com.euthopiar.ui.theme.LauncherStyle.BorderSubtle, notchShape)
+                } else {
+                    Modifier.tvCategoryDockGlassSurface(
+                        shape = notchShape,
+                        hazeState = hazeState,
+                        isAmoled = isAmoled,
+                        isTopNotch = true,
+                        notchBottomCornerRadius = notchCornerRadius,
+                        moodColor = moodColor
+                    )
+                }
             )
-            .padding(horizontal = 20.dp)
+            .padding(horizontal = 18.dp)
     ) {
         cells.forEachIndexed { index, (label, value) ->
             if (index > 0) {
@@ -884,7 +902,7 @@ internal fun TvDetailsTopMetadataNotch(
                         .padding(horizontal = 12.dp)
                         .width(HairlineWidth)
                         .height(14.dp)
-                        .background(Color.White.copy(alpha = 0.16f))
+                        .background(Color.White.copy(alpha = 0.14f))
                 )
             }
             Row(
@@ -896,11 +914,11 @@ internal fun TvDetailsTopMetadataNotch(
                     text = label,
                     style = TextStyle(
                         fontFamily = AppFontFamily,
-                        fontSize = 14.sp,
+                        fontSize = if (isDesktop) 11.sp else 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.06.em,
                         fontFeatureSettings = "tnum",
-                        color = TextTertiary,
+                        color = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.LabelGrey else TextTertiary,
                         platformStyle = PlatformTextStyle(includeFontPadding = false)
                     ),
                     maxLines = 1,
@@ -910,7 +928,7 @@ internal fun TvDetailsTopMetadataNotch(
                     text = value,
                     style = TextStyle(
                         fontFamily = AppFontFamily,
-                        fontSize = 14.sp,
+                        fontSize = if (isDesktop) 13.sp else 14.sp,
                         fontWeight = FontWeight.Medium,
                         fontFeatureSettings = "tnum",
                         color = Color.White.copy(alpha = 0.92f),
@@ -959,6 +977,161 @@ internal fun TvDetailsSegmentedDockBar(
     dockHeight: Dp = 46.dp
 ) {
     if (options.isEmpty() && trailingAction == null) return
+
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        val outerShape = com.euthopiar.ui.theme.LauncherStyle.ControlShape
+        val innerShape = com.euthopiar.ui.theme.LauncherStyle.InnerShape
+        Row(
+            modifier = modifier
+                .height(42.dp)
+                .clip(outerShape)
+                .background(com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground, outerShape)
+                .border(1.dp, com.euthopiar.ui.theme.LauncherStyle.BorderSubtle, outerShape)
+                .padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (!prefixLabel.isNullOrBlank()) {
+                Text(
+                    text = prefixLabel,
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.06.em,
+                        color = com.euthopiar.ui.theme.LauncherStyle.LabelGrey,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false)
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(start = 10.dp, end = 6.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(end = 4.dp)
+                        .width(1.dp)
+                        .height(14.dp)
+                        .background(com.euthopiar.ui.theme.LauncherStyle.Divider)
+                )
+            }
+            options.forEach { option ->
+                key(option.id) {
+                    val interaction = remember { MutableInteractionSource() }
+                    val hovered by interaction.collectIsHoveredAsState()
+                    var isFocused by remember { mutableStateOf(false) }
+                    val bgColor = when {
+                        option.isSelected -> Color.White
+                        hovered || isFocused -> Color.White.copy(alpha = 0.08f)
+                        else -> Color.Transparent
+                    }
+                    val textColor = when {
+                        option.isSelected -> com.euthopiar.ui.theme.LauncherStyle.PrimaryInk
+                        hovered || isFocused -> Color.White
+                        else -> Color.White.copy(alpha = 0.55f)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .then(if (option.testTag != null) Modifier.testTag(option.testTag) else Modifier)
+                            .clip(innerShape)
+                            .background(bgColor, innerShape)
+                            .hoverable(interaction)
+                            .tvClickable(
+                                shape = innerShape,
+                                focusedScale = 1f,
+                                pressScale = 0.985f,
+                                focusedBorderWidth = 0.dp,
+                                focusedElevation = 0.dp,
+                                focusKey = option.focusKey,
+                                focusFallbackKey = focusFallbackKey,
+                                onFocusChange = { focused ->
+                                    isFocused = focused
+                                    if (focused) onOptionFocused(option.focusKey)
+                                },
+                                onClickLabel = option.onClickLabel,
+                                onClick = option.onClick
+                            )
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = option.label,
+                            style = TextStyle(
+                                fontFamily = AppFontFamily,
+                                fontSize = 13.sp,
+                                fontWeight = if (option.isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                fontFeatureSettings = "tnum",
+                                color = textColor,
+                                platformStyle = PlatformTextStyle(includeFontPadding = false)
+                            ),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+            if (trailingAction != null) {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .width(1.dp)
+                        .height(14.dp)
+                        .background(com.euthopiar.ui.theme.LauncherStyle.Divider)
+                )
+                val interaction = remember { MutableInteractionSource() }
+                val hovered by interaction.collectIsHoveredAsState()
+                var isActionFocused by remember { mutableStateOf(false) }
+                val active = hovered || isActionFocused
+                Row(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .then(if (trailingAction.testTag != null) Modifier.testTag(trailingAction.testTag) else Modifier)
+                        .clip(innerShape)
+                        .background(if (active) Color.White.copy(alpha = 0.10f) else Color.Transparent, innerShape)
+                        .hoverable(interaction)
+                        .tvClickable(
+                            shape = innerShape,
+                            focusedScale = 1f,
+                            pressScale = 0.985f,
+                            focusedBorderWidth = 0.dp,
+                            focusedElevation = 0.dp,
+                            focusKey = trailingAction.focusKey,
+                            focusFallbackKey = focusFallbackKey,
+                            onFocusChange = { focused ->
+                                isActionFocused = focused
+                                if (focused) onOptionFocused(trailingAction.focusKey)
+                            },
+                            onClickLabel = trailingAction.onClickLabel,
+                            onClick = trailingAction.onClick
+                        )
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = trailingAction.label,
+                        style = TextStyle(
+                            fontFamily = AppFontFamily,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                            color = if (active) Color.White else Color.White.copy(alpha = 0.72f),
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Icon(
+                        imageVector = trailingAction.trailingIcon,
+                        contentDescription = null,
+                        tint = if (active) Color.White else Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+        }
+        return
+    }
 
     val density = LocalDensity.current
     val boundsById = remember { mutableStateMapOf<String, Pair<Float, Float>>() }

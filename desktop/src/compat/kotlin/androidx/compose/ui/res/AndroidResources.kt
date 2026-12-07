@@ -46,12 +46,18 @@ fun imageResource(id: Int): androidx.compose.ui.graphics.ImageBitmap {
 @Composable
 fun colorResource(id: Int): androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified
 
-internal fun vectorResourceFromPath(path: String, density: androidx.compose.ui.unit.Density): ImageVector {
-    val stream = Thread.currentThread().contextClassLoader.getResourceAsStream(path) ?: error("Missing $path")
-    return stream.use { loadXmlImageVector(InputSource(it), density) }
-}
+private val bitmapCache = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
+private val vectorCache = java.util.concurrent.ConcurrentHashMap<Pair<String, Float>, ImageVector>()
 
-internal fun loadBitmap(path: String): androidx.compose.ui.graphics.ImageBitmap {
-    val stream = Thread.currentThread().contextClassLoader.getResourceAsStream(path) ?: error("Missing $path")
-    return stream.use { org.jetbrains.skia.Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap() }
-}
+internal fun vectorResourceFromPath(path: String, density: androidx.compose.ui.unit.Density): ImageVector =
+    vectorCache.computeIfAbsent(path to density.density) {
+        val stream = Thread.currentThread().contextClassLoader.getResourceAsStream(path) ?: error("Missing $path")
+        stream.use { loadXmlImageVector(InputSource(it), density) }
+    }
+
+internal fun loadBitmap(path: String): androidx.compose.ui.graphics.ImageBitmap =
+    bitmapCache.computeIfAbsent(path) {
+        val stream = Thread.currentThread().contextClassLoader.getResourceAsStream(path) ?: error("Missing $path")
+        val bytes = stream.use { it.readBytes() }
+        org.jetbrains.skia.Image.makeFromEncoded(bytes).use { it.toComposeImageBitmap() }
+    }

@@ -191,7 +191,7 @@ object GlassDefaults {
         isAmoled: Boolean,
         moodColor: Color = Color.Unspecified
     ): Color {
-        if (isAmoled) return Color.Black
+        if (isAmoled || com.euthopiar.ui.navigation.NavChrome.desktopChrome) return Color.Black
         val baseSlate = Color(0xFF10131C)
         if (moodColor == Color.Unspecified) return baseSlate
         val hsl = FloatArray(3)
@@ -250,7 +250,12 @@ fun Modifier.heroMoodGlassSurface(
     liftAlpha: Float? = null,
     inputScale: HazeInputScale? = null,
     useWindowBlurTranslucentFill: Boolean = false
-): Modifier = composed {
+): Modifier = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+    this
+        .clip(shape)
+        .background(LauncherStyle.SurfaceBackground, shape)
+        .border(borderWidth.coerceAtLeast(1.dp), LauncherStyle.BorderSubtle, shape)
+} else composed {
     val isLowEndDevice = LocalLowEndDevice.current
     val resolvedAnchorAlpha = anchorAlpha ?: if (isAmoled) 0.68f else 0.46f
     val resolvedLiftAlpha = liftAlpha ?: if (isAmoled) 0.055f else 0.042f
@@ -274,7 +279,8 @@ fun Modifier.heroMoodGlassSurface(
     }
     val nonHazeBottomFill = lerp(nonHazeFill, if (isAmoled) Color.Black else Color(0xFF05070C), 0.34f)
         .copy(alpha = (nonHazeFill.alpha + 0.06f).coerceAtMost(0.96f))
-    val usesHaze = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
+    val usesHaze = com.euthopiar.ui.navigation.NavChrome.useLiveBlur &&
+        !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
 
     this
         .clip(shape)
@@ -515,18 +521,22 @@ private class AmbientTvCanvasPainterState {
 fun Modifier.euthopiarAmbientTvCanvas(
     isAmoled: Boolean,
     accentTintProvider: () -> Color
-): Modifier = this.drawWithCache {
-    val holder = AmbientTvCanvasPainterState()
-    onDrawBehind {
-        if (isAmoled) {
-            drawRect(Color.Black)
-        } else {
-            holder.resolve(size = size, accentTint = accentTintProvider())
-            drawRect(holder.baseCanvas)
-            holder.plumeTopRight?.let { drawRect(it) }
-            holder.plumeMidTransition?.let { drawRect(it) }
-            holder.plumeBottomLeft?.let { drawRect(it) }
-            holder.plumeBottomRight?.let { drawRect(it) }
+): Modifier = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+    this.background(LauncherStyle.PageBackground)
+} else {
+    this.drawWithCache {
+        val holder = AmbientTvCanvasPainterState()
+        onDrawBehind {
+            if (isAmoled) {
+                drawRect(Color.Black)
+            } else {
+                holder.resolve(size = size, accentTint = accentTintProvider())
+                drawRect(holder.baseCanvas)
+                holder.plumeTopRight?.let { drawRect(it) }
+                holder.plumeMidTransition?.let { drawRect(it) }
+                holder.plumeBottomLeft?.let { drawRect(it) }
+                holder.plumeBottomRight?.let { drawRect(it) }
+            }
         }
     }
 }
@@ -555,7 +565,28 @@ fun Modifier.tvUnevenHeroFeather(
     heroMoodColor: Color,
     baseBg: Color,
     isAmoled: Boolean
-): Modifier = this
+): Modifier = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+    this.drawWithCache {
+        val verticalFade = Brush.verticalGradient(
+            0.00f to Color.Transparent,
+            0.40f to Color.Transparent,
+            0.68f to baseBg.copy(alpha = 0.55f),
+            0.88f to baseBg.copy(alpha = 0.92f),
+            1.00f to baseBg
+        )
+        val leftFade = Brush.horizontalGradient(
+            0.00f to baseBg.copy(alpha = 0.65f),
+            0.35f to baseBg.copy(alpha = 0.25f),
+            0.62f to Color.Transparent
+        )
+        onDrawWithContent {
+            drawContent()
+            drawRect(brush = leftFade)
+            drawRect(brush = verticalFade)
+        }
+    }
+} else {
+    this
     .graphicsLayer {
         compositingStrategy = CompositingStrategy.Offscreen
     }
@@ -622,3 +653,4 @@ fun Modifier.tvUnevenHeroFeather(
             }
         }
     }
+}

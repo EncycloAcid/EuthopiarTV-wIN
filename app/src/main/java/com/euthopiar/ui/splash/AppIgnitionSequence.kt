@@ -95,6 +95,8 @@ fun AppIgnitionSequence(
         runCatching { ignitionFocusRequester.requestFocus() }
     }
 
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+
     if (reduceMotion) {
         LaunchedEffect(reduceMotion) {
             delay(120L)
@@ -108,7 +110,23 @@ fun AppIgnitionSequence(
                 .focusable()
                 .onPreviewKeyEvent { true }
                 .background(if (isAmoled) Color.Black else Background)
-        )
+        ) {
+            if (isDesktop) {
+                Text(
+                    text = "Port of Euthopiar",
+                    style = AppTypography.labelMedium.copy(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 13.sp,
+                        letterSpacing = 0.04.em,
+                        color = Color.White.copy(alpha = 0.52f)
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 28.dp, bottom = 24.dp)
+                )
+            }
+        }
         return
     }
 
@@ -270,11 +288,11 @@ fun AppIgnitionSequence(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.euthopiar_logo_e),
-                    contentDescription = "Euthopiar Logo",
+                    contentDescription = if (isDesktop) "Lumi Logo" else "Euthopiar Logo",
                     modifier = Modifier.size(22.dp)
                 )
                 Text(
-                    text = "EUTHOPIAR",
+                    text = if (isDesktop) "LUMI" else "EUTHOPIAR",
                     style = AppTypography.titleMedium.copy(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Medium,
@@ -283,7 +301,7 @@ fun AppIgnitionSequence(
                         color = Color.White
                     )
                 )
-                if (isTv) {
+                if (isTv && !isDesktop) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
@@ -303,6 +321,26 @@ fun AppIgnitionSequence(
                     }
                 }
             }
+        }
+
+        if (isDesktop) {
+            Text(
+                text = "Port of Euthopiar",
+                style = AppTypography.labelMedium.copy(
+                    fontFamily = AppFontFamily,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 13.sp,
+                    letterSpacing = 0.04.em,
+                    color = Color.White.copy(alpha = 0.52f)
+                ),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 28.dp, bottom = 24.dp)
+                    .graphicsLayer {
+                        val dock = dockClock.value
+                        alpha = if (dock <= 0.15f) 1f else (1f - ((dock - 0.15f) / 0.65f)).coerceIn(0f, 1f)
+                    }
+            )
         }
     }
 }

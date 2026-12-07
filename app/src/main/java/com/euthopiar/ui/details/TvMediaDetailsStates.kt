@@ -230,7 +230,8 @@ internal fun TvMediaDetailsLoadingView(
     val heroHeight = (configuration.screenHeightDp.dp * 0.77f).coerceIn(396.dp, 456.dp)
     val artworkUrl = posterUrl?.takeIf { it.isNotBlank() }
     val loadingHazeState = remember { HazeState() }
-    val isLoadingHazeEnabled = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val isLoadingHazeEnabled = com.euthopiar.ui.navigation.NavChrome.useLiveBlur &&
+        !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val effectiveLoadingHazeState = if (isLoadingHazeEnabled) loadingHazeState else null
     val extractedTint = rememberPosterTint(
         itemId = "details_loading:${title ?: ""}:${artworkUrl ?: ""}",
@@ -512,7 +513,8 @@ internal fun TvMediaDetailsErrorView(
     val baseBg = tvDetailsBaseBackground(isAmoled)
     val heroHazeState = remember { HazeState() }
     val isLowEndDevice = LocalLowEndDevice.current
-    val isErrorHazeEnabled = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val isErrorHazeEnabled = com.euthopiar.ui.navigation.NavChrome.useLiveBlur &&
+        !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val effectiveErrorHazeState = if (isErrorHazeEnabled) heroHazeState else null
     val heroMoodColor = rememberHeroMoodGlassColor(label = "tv-details-error")
     val reduceMotion = LocalReduceMotion.current

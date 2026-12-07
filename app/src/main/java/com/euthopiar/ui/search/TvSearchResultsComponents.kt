@@ -255,7 +255,12 @@ internal fun TvSearchBestMatchCard(
         }
     }
 
-    val cardShape = RoundedCornerShape(22.dp)
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val cardShape = if (isDesktop) {
+        com.euthopiar.ui.theme.LauncherStyle.PanelShape
+    } else {
+        RoundedCornerShape(22.dp)
+    }
     val primaryGlass = rememberHeroFrostedGlassModifier(
         heroHazeState = null,
         shape = ShapeFull,
@@ -300,30 +305,47 @@ internal fun TvSearchBestMatchCard(
                     .align(Alignment.CenterEnd)
                     .fillMaxWidth(0.62f)
                     .fillMaxHeight()
-                    .graphicsLayer {
-                        compositingStrategy = CompositingStrategy.Offscreen
-                        scaleX = backdropScale
-                        scaleY = backdropScale
-                    }
-                    .drawWithCache {
-                        val horizontalMask = Brush.horizontalGradient(
-                            0.00f to Color.Transparent,
-                            0.12f to Color(0x28000000),
-                            0.36f to Color(0xB8000000),
-                            0.70f to Color.Black,
-                            1.00f to Color.Black
-                        )
-                        val bottomMask = Brush.verticalGradient(
-                            0.00f to Color.Black,
-                            0.78f to Color.Black,
-                            1.00f to Color(0x70000000)
-                        )
-                        onDrawWithContent {
-                            drawContent()
-                            drawRect(brush = horizontalMask, blendMode = BlendMode.DstIn)
-                            drawRect(brush = bottomMask, blendMode = BlendMode.DstIn)
+                    .then(
+                        if (isDesktop) {
+                            Modifier.drawWithCache {
+                                val surfaceFade = Brush.horizontalGradient(
+                                    0.00f to com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground,
+                                    0.38f to com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground.copy(alpha = 0.65f),
+                                    0.72f to Color.Transparent
+                                )
+                                onDrawWithContent {
+                                    drawContent()
+                                    drawRect(brush = surfaceFade)
+                                }
+                            }
+                        } else {
+                            Modifier
+                                .graphicsLayer {
+                                    compositingStrategy = CompositingStrategy.Offscreen
+                                    scaleX = backdropScale
+                                    scaleY = backdropScale
+                                }
+                                .drawWithCache {
+                                    val horizontalMask = Brush.horizontalGradient(
+                                        0.00f to Color.Transparent,
+                                        0.12f to Color(0x28000000),
+                                        0.36f to Color(0xB8000000),
+                                        0.70f to Color.Black,
+                                        1.00f to Color.Black
+                                    )
+                                    val bottomMask = Brush.verticalGradient(
+                                        0.00f to Color.Black,
+                                        0.78f to Color.Black,
+                                        1.00f to Color(0x70000000)
+                                    )
+                                    onDrawWithContent {
+                                        drawContent()
+                                        drawRect(brush = horizontalMask, blendMode = BlendMode.DstIn)
+                                        drawRect(brush = bottomMask, blendMode = BlendMode.DstIn)
+                                    }
+                                }
                         }
-                    }
+                    )
             )
         }
 
@@ -459,6 +481,7 @@ internal fun TvSearchBestMatchCard(
                     onClickLabel = "Play $cleanTitle",
                     onClick = onPlay,
                     onLongClick = onLongClick,
+                    solid = isDesktop,
                     onFocusChange = { focused ->
                         isPlayFocused = focused
                         if (focused) onFocused("search:best_match:play")

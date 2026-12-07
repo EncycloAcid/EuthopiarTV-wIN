@@ -23,6 +23,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -564,7 +567,27 @@ internal fun TvLibraryDialogPill(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var isFocused by remember { mutableStateOf(false) }
+    val active = isFocused || (isDesktop && hovered)
+    val chipShape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else ShapeFull
+    val desktopContainer = when {
+        isSelected -> Color.White
+        active -> com.euthopiar.ui.theme.LauncherStyle.SurfaceHover
+        else -> com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated
+    }
+    val desktopContent = when {
+        isSelected -> com.euthopiar.ui.theme.LauncherStyle.PrimaryInk
+        active -> Color.White
+        else -> Color.White.copy(alpha = 0.78f)
+    }
+    val desktopBorder = when {
+        isSelected -> Color.Transparent
+        active -> com.euthopiar.ui.theme.LauncherStyle.BorderActive
+        else -> com.euthopiar.ui.theme.LauncherStyle.BorderSubtle
+    }
     val colors = rememberTvGlassFocusColors(
         isFocused = isFocused,
         isSelected = isSelected,
@@ -583,11 +606,12 @@ internal fun TvLibraryDialogPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
-            .height(40.dp)
-            .zIndex(if (isFocused) 2f else 0f)
+            .height(if (isDesktop) 36.dp else 40.dp)
+            .zIndex(if (active) 2f else 0f)
             .testTag(testTag)
+            .then(if (isDesktop) Modifier.hoverable(interaction) else Modifier)
             .tvClickable(
-                shape = ShapeFull,
+                shape = chipShape,
                 focusedScale = EuthopiarMotionTokens.ControlFocusScale,
                 pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 focusedBorderWidth = 0.dp,
@@ -596,17 +620,17 @@ internal fun TvLibraryDialogPill(
                 onClickLabel = label,
                 onClick = onClick
             )
-            .clip(ShapeFull)
-            .background(colors.containerColor)
-            .border(HairlineWidth, colors.borderColor, ShapeFull)
+            .clip(chipShape)
+            .background(if (isDesktop) desktopContainer else colors.containerColor)
+            .border(if (isDesktop) 1.dp else HairlineWidth, if (isDesktop) desktopBorder else colors.borderColor, chipShape)
             .padding(horizontal = 16.dp)
     ) {
         Text(
             text = label,
             style = AppTypography.labelLarge.copy(
-                fontSize = 16.sp,
+                fontSize = if (isDesktop) 13.sp else 16.sp,
                 fontWeight = if (isFocused || isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                color = colors.contentColor,
+                color = if (isDesktop) desktopContent else colors.contentColor,
                 platformStyle = PlatformTextStyle(includeFontPadding = false)
             ),
             maxLines = 1,

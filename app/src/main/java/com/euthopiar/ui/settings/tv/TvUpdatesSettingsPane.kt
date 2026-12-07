@@ -91,7 +91,11 @@ fun TvUpdatesSettingsPane() {
             )
             TvSettingsToggleRow(
                 title = "Include pre-release builds",
-                subtitle = "Include beta and release-candidate builds",
+                subtitle = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+                    "Include rolling desktop builds and beta releases"
+                } else {
+                    "Include beta and release-candidate builds"
+                },
                 checked = includePrereleases,
                 onCheckedChange = { en -> scope.launch { prefs.setIncludePrereleases(en) } }
             )
@@ -103,19 +107,23 @@ fun TvUpdatesSettingsPane() {
                     onClick = { changelogRelease = activeRelease }
                 )
             }
+            val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
             TvSettingsActionRow(
                 title = "GitHub releases (${AppUpdateConfig.GITHUB_OWNER}/${AppUpdateConfig.GITHUB_REPO})",
                 subtitle = "Browse releases and changelogs on GitHub",
-                valueText = "QR Code",
+                valueText = if (isDesktop) "Open" else "QR Code",
                 showDivider = false,
-                onClick = { releasesQrUrl = activeRelease?.htmlUrl ?: AppUpdateConfig.GITHUB_RELEASES_URL }
+                onClick = {
+                    val url = activeRelease?.htmlUrl ?: AppUpdateConfig.GITHUB_RELEASES_URL
+                    if (isDesktop) updateManager.openInBrowser(url) else releasesQrUrl = url
+                }
             )
         }
     }
 
     releasesQrUrl?.let { url ->
         TvStandaloneQrDialog(
-            title = "Euthopiar TV Releases",
+            title = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) "Lumi Releases" else "Euthopiar TV Releases",
             subtitle = "Scan this QR code on your phone to open $url",
             qrUrl = url,
             onDismiss = { releasesQrUrl = null }
@@ -134,11 +142,13 @@ private fun TvUpdateStatusHeroCard(
     onInstallReady: (java.io.File, String) -> Unit,
     onViewChangelog: (ReleaseInfo) -> Unit
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val shape = if (isDesktop) RoundedCornerShape(8.dp) else RoundedCornerShape(14.dp)
     val isChecking = updateState is UpdateCheckState.Checking
+    val appLabel = if (isDesktop) "Lumi" else "Euthopiar TV"
     val statusLine = when (updateState) {
-        UpdateCheckState.Idle -> "Check GitHub for the latest Euthopiar TV release"
-        UpdateCheckState.Checking -> "Checking Euthopiar TV releases..."
+        UpdateCheckState.Idle -> "Check GitHub for the latest $appLabel release"
+        UpdateCheckState.Checking -> "Checking $appLabel releases..."
         is UpdateCheckState.UpdateAvailable -> "New release ${updateState.release.tagName} is available"
         is UpdateCheckState.UpToDate -> "You are running the latest version (v$currentVersion)"
         is UpdateCheckState.Error -> updateState.message
@@ -148,18 +158,25 @@ private fun TvUpdateStatusHeroCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(HairlineWidth, Color.White.copy(alpha = 0.10f), shape)
+            .background(if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.RailBackground else Color.White.copy(alpha = 0.05f))
+            .border(
+                if (isDesktop) 1.dp else HairlineWidth,
+                if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.BorderSubtle else Color.White.copy(alpha = 0.10f),
+                shape
+            )
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "Euthopiar TV v$currentVersion",
-                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 19.sp, fontFeatureSettings = "tnum", color = Color.White)
+                text = "$appLabel v$currentVersion",
+                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.SemiBold, fontSize = if (isDesktop) 17.sp else 19.sp, fontFeatureSettings = "tnum", color = Color.White)
             )
             Box(
-                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 10.dp, vertical = 4.dp)
+                modifier = Modifier
+                    .clip(if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.InnerShape else RoundedCornerShape(6.dp))
+                    .background(if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated else Color.White.copy(alpha = 0.08f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = if (includePrereleases) "Pre-release channel" else "Stable channel",
@@ -183,12 +200,22 @@ private fun TvUpdateStatusHeroCard(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             when {
                 downloadState is ApkDownloadState.ReadyToInstall && updateState is UpdateCheckState.UpdateAvailable -> {
-                    TvDialogPillButton(text = "Install APK Now", isPrimary = true, onClick = { onInstallReady(downloadState.apkFile, updateState.release.htmlUrl) })
+                    TvDialogPillButton(
+                        text = if (isDesktop) "Restart & Apply" else "Install APK Now",
+                        isPrimary = true,
+                        onClick = { onInstallReady(downloadState.apkFile, updateState.release.htmlUrl) }
+                    )
                 }
                 updateState is UpdateCheckState.UpdateAvailable -> {
                     val downloading = downloadState is ApkDownloadState.Downloading
                     TvDialogPillButton(
-                        text = if (downloading) "Downloading ${(downloadState.progressFraction * 100).toInt()}%" else "Download & Install",
+                        text = if (downloading) {
+                            "Downloading ${(downloadState.progressFraction * 100).toInt()}%"
+                        } else if (isDesktop) {
+                            "Update & Restart"
+                        } else {
+                            "Download & Install"
+                        },
                         isPrimary = true,
                         enabled = !downloading,
                         onClick = { onDownloadInstall(updateState.release) }

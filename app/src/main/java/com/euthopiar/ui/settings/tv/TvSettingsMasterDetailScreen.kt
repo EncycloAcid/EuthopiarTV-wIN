@@ -14,6 +14,9 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -182,7 +185,14 @@ fun TvSettingsMasterDetailScreen(
 
     BackHandler(enabled = !isEmbeddedInTab && onBack != null) { onBack?.invoke() }
 
-    val startPadding = if (isEmbeddedInTab) Dimens.tvRailClearanceStart else Dimens.TvOverscanPadding
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val startPadding = when {
+        isDesktop -> 32.dp
+        isEmbeddedInTab -> Dimens.tvRailClearanceStart
+        else -> Dimens.TvOverscanPadding
+    }
+    val edgePadding = if (isDesktop) 24.dp else Dimens.TvOverscanPadding
+    val endPadding = if (isDesktop) 32.dp else Dimens.TvOverscanPadding
 
     Box(
         modifier = modifier
@@ -195,9 +205,9 @@ fun TvSettingsMasterDetailScreen(
                 .fillMaxSize()
                 .padding(
                     start = startPadding,
-                    top = Dimens.TvOverscanPadding,
-                    end = Dimens.TvOverscanPadding,
-                    bottom = Dimens.TvOverscanPadding
+                    top = edgePadding,
+                    end = endPadding,
+                    bottom = edgePadding
                 ),
             horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
@@ -375,9 +385,11 @@ private fun TvSettingsMasterPane(
     onOpenPhoneSetup: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val reduceMotion = LocalReduceMotion.current
     val paneAlphaState = animateFloatAsState(
         targetValue = when {
+            isDesktop -> 1f
             isPaneActive -> 1f
             isDetailActive -> 0.54f
             else -> 0.64f
@@ -385,18 +397,28 @@ private fun TvSettingsMasterPane(
         animationSpec = if (reduceMotion) snap() else tween(180),
         label = "tvSettingsSidebarAlpha"
     )
+    val panelShape = com.euthopiar.ui.theme.LauncherStyle.PanelShape
 
     Column(
         modifier = modifier
-            .graphicsLayer {
-                alpha = paneAlphaState.value
-                compositingStrategy = CompositingStrategy.ModulateAlpha
-            }
+            .then(
+                if (isDesktop) {
+                    Modifier
+                        .clip(panelShape)
+                        .background(com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground, panelShape)
+                        .border(1.dp, com.euthopiar.ui.theme.LauncherStyle.BorderSubtle, panelShape)
+                } else {
+                    Modifier.graphicsLayer {
+                        alpha = paneAlphaState.value
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    }
+                }
+            )
             .onFocusChanged { if (it.hasFocus) onPaneFocused() }
             .focusRestorer()
             .focusGroup()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .padding(horizontal = if (isDesktop) 10.dp else 6.dp, vertical = if (isDesktop) 10.dp else 6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (showBackButton) {
@@ -467,14 +489,37 @@ private fun TvSettingsMasterPane(
 
 @Composable
 private fun TvSettingsBackHeader(onBack: () -> Unit) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
+    val active = focused || (isDesktop && hovered)
+    val shape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else RoundedCornerShape(10.dp)
+    val bg = when {
+        isDesktop -> if (active) com.euthopiar.ui.theme.LauncherStyle.SurfaceHover else com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated
+        focused -> Color.White
+        else -> Color.White.copy(alpha = 0.06f)
+    }
+    val fg = if (!isDesktop && focused) Color(0xFF0B0B0F) else Color.White
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
+            .defaultMinSize(minHeight = if (isDesktop) 42.dp else 48.dp)
             .clip(shape)
-            .background(if (focused) Color.White else Color.White.copy(alpha = 0.06f), shape)
+            .background(bg, shape)
+            .then(
+                if (isDesktop) {
+                    Modifier
+                        .border(
+                            1.dp,
+                            if (active) com.euthopiar.ui.theme.LauncherStyle.BorderActive else com.euthopiar.ui.theme.LauncherStyle.BorderSubtle,
+                            shape
+                        )
+                        .hoverable(interaction)
+                } else {
+                    Modifier
+                }
+            )
             .tvClickable(
                 shape = shape,
                 focusedScale = EuthopiarMotionTokens.ControlFocusScale,
@@ -490,8 +535,8 @@ private fun TvSettingsBackHeader(onBack: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(imageVector = LucideIcons.ArrowBack, contentDescription = "Back", tint = if (focused) Color(0xFF0B0B0F) else Color.White, modifier = Modifier.size(18.dp))
-        Text(text = "Back", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = if (focused) Color(0xFF0B0B0F) else Color.White))
+        Icon(imageVector = LucideIcons.ArrowBack, contentDescription = "Back", tint = fg, modifier = Modifier.size(18.dp))
+        Text(text = "Back", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = if (isDesktop) 14.sp else 16.sp, color = fg))
     }
 }
 
@@ -505,11 +550,19 @@ private fun TvMasterProfileHeroCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
-    val bg = if (focused) Color.White else Color.White.copy(alpha = 0.055f)
-    val fg = if (focused) Color(0xFF0B0B0F) else Color.White
-    val subFg = if (focused) Color(0xFF0B0B0F).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.62f)
+    val active = focused || (isDesktop && hovered)
+    val shape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else RoundedCornerShape(12.dp)
+    val bg = when {
+        isDesktop -> if (active) com.euthopiar.ui.theme.LauncherStyle.SurfaceHover else com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated
+        focused -> Color.White
+        else -> Color.White.copy(alpha = 0.055f)
+    }
+    val fg = if (!isDesktop && focused) Color(0xFF0B0B0F) else Color.White
+    val subFg = if (!isDesktop && focused) Color(0xFF0B0B0F).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.62f)
 
     Row(
         modifier = modifier
@@ -517,6 +570,19 @@ private fun TvMasterProfileHeroCard(
             .defaultMinSize(minHeight = 60.dp)
             .clip(shape)
             .background(bg, shape)
+            .then(
+                if (isDesktop) {
+                    Modifier
+                        .border(
+                            1.dp,
+                            if (active) com.euthopiar.ui.theme.LauncherStyle.BorderActive else com.euthopiar.ui.theme.LauncherStyle.BorderSubtle,
+                            shape
+                        )
+                        .hoverable(interaction)
+                } else {
+                    Modifier
+                }
+            )
             .focusProperties {
                 if (blockUp) up = FocusRequester.Cancel
                 if (leftFocus != null) left = leftFocus
@@ -543,11 +609,11 @@ private fun TvMasterProfileHeroCard(
     ) {
         ProfileAvatarImage(avatarId = profile.avatarId, size = 40.dp, modifier = Modifier.clip(CircleShape))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(text = profile.name, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(text = profile.name, style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = if (isDesktop) 14.sp else 16.sp, color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = if (profile.isKidsProfile) "Kids · Switch" else "${profile.type.displayName} · Switch",
-                    style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = subFg),
+                    style = TextStyle(fontFamily = AppFontFamily, fontSize = if (isDesktop) 12.sp else 16.sp, color = subFg),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -571,14 +637,23 @@ private fun TvMasterActionTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else RoundedCornerShape(10.dp)
     val bg = when {
+        isDesktop && isSelected -> Color.White
+        isDesktop && (hovered || focused) -> Color.White.copy(alpha = 0.08f)
+        isDesktop -> Color.Transparent
         focused -> Color.White
         isSelected -> Color.White.copy(alpha = 0.11f)
         else -> Color.Transparent
     }
     val fg = when {
+        isDesktop && isSelected -> com.euthopiar.ui.theme.LauncherStyle.PrimaryInk
+        isDesktop && (hovered || focused) -> Color.White
+        isDesktop -> Color.White.copy(alpha = 0.68f)
         focused -> Color(0xFF0B0B0F)
         isSelected -> Color.White
         else -> Color.White.copy(alpha = 0.72f)
@@ -587,9 +662,10 @@ private fun TvMasterActionTile(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
+            .defaultMinSize(minHeight = if (isDesktop) 42.dp else 48.dp)
             .clip(shape)
             .background(bg, shape)
+            .then(if (isDesktop) Modifier.hoverable(interaction) else Modifier)
             .focusProperties {
                 if (leftFocus != null) left = leftFocus
                 right = rightFocus
@@ -610,21 +686,21 @@ private fun TvMasterActionTile(
                 onClick = onClick
             )
             .padding(
-                start = 14.dp,
-                top = 10.dp,
+                start = 12.dp,
+                top = 9.dp,
                 end = 12.dp,
-                bottom = 10.dp
+                bottom = 9.dp
             ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(19.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
         Text(
             text = title,
             style = TextStyle(
                 fontFamily = AppFontFamily,
-                fontWeight = if (focused || isSelected) FontWeight.Medium else FontWeight.Normal,
-                fontSize = 16.sp,
+                fontWeight = if (focused || isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                fontSize = if (isDesktop) 14.sp else 16.sp,
                 color = fg
             ),
             maxLines = 1,
@@ -654,6 +730,7 @@ private fun TvSettingsDetailStage(
     storageViewModel: StorageSettingsViewModel,
     modifier: Modifier = Modifier
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val isAmoled = LocalAmoledMode.current
     val reduceMotion = LocalReduceMotion.current
     val moodColor = rememberHeroMoodGlassColor(label = "tvSettingsDetailMood")
@@ -664,28 +741,35 @@ private fun TvSettingsDetailStage(
     var detailHasFocus by remember { mutableStateOf(false) }
 
     val stageAlphaState = animateFloatAsState(
-        targetValue = if (isPaneActive) 1f else 0.78f,
+        targetValue = if (isDesktop || isPaneActive) 1f else 0.78f,
         animationSpec = if (reduceMotion) snap() else tween(180),
         label = "tvSettingsDetailAlpha"
     )
     val borderAlpha by animateFloatAsState(
-        targetValue = if (isPaneActive) 0.24f else 0.08f,
+        targetValue = if (isDesktop) 0.08f else if (isPaneActive) 0.24f else 0.08f,
         animationSpec = if (reduceMotion) snap() else tween(180),
         label = "tvSettingsDetailBorder"
     )
-    val stageShape = RoundedCornerShape(22.dp)
+    val stageShape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.PanelShape else RoundedCornerShape(22.dp)
 
     Column(
         modifier = modifier
             .heroMoodGlassSurface(shape = stageShape, moodColor = moodColor, isAmoled = isAmoled, solidAlpha = if (isPaneActive) 0.90f else 0.80f)
-            .border(if (isPaneActive) 1.dp else HairlineWidth, Color.White.copy(alpha = borderAlpha), stageShape)
-            .drawWithContent {
-                drawContent()
-                val dimAlpha = ((1f - stageAlphaState.value) * 0.65f).coerceIn(0f, 0.55f)
-                if (dimAlpha > 0.005f) {
-                    drawRect(Color.Black.copy(alpha = dimAlpha))
+            .then(
+                if (isDesktop) {
+                    Modifier
+                } else {
+                    Modifier
+                        .border(if (isPaneActive) 1.dp else HairlineWidth, Color.White.copy(alpha = borderAlpha), stageShape)
+                        .drawWithContent {
+                            drawContent()
+                            val dimAlpha = ((1f - stageAlphaState.value) * 0.65f).coerceIn(0f, 0.55f)
+                            if (dimAlpha > 0.005f) {
+                                drawRect(Color.Black.copy(alpha = dimAlpha))
+                            }
+                        }
                 }
-            }
+            )
             .padding(horizontal = 16.dp, vertical = 22.dp)
             .onFocusChanged {
                 detailHasFocus = it.hasFocus
@@ -701,8 +785,10 @@ private fun TvSettingsDetailStage(
     ) {
         TvSettingsDetailHeader(
             title = if (isSearchMode) "Search Settings" else selectedCategory.title,
-            subtitle = if (isSearchMode) "Find any active Euthopiar TV option" else selectedCategory.subtitle,
-            isPaneActive = isPaneActive,
+            subtitle = if (isSearchMode) {
+                if (isDesktop) "Find any active Lumi option" else "Find any active Euthopiar option"
+            } else selectedCategory.subtitle,
+            isPaneActive = isDesktop || isPaneActive,
             modifier = Modifier.padding(horizontal = 12.dp)
         )
         CompositionLocalProvider(
@@ -750,6 +836,7 @@ private fun TvSettingsDetailScrollArea(
     modifier: Modifier = Modifier,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val density = LocalDensity.current
     val defaultBringSpec = LocalBringIntoViewSpec.current
     val topClearancePx = with(density) { 28.dp.toPx() }
@@ -784,31 +871,38 @@ private fun TvSettingsDetailScrollArea(
     ) {
         Column(
             modifier = modifier
-                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                .drawWithCache {
-                    val fadePx = 16.dp.toPx()
-                    val topMask = Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        1f to Color.Black,
-                        startY = 0f,
-                        endY = fadePx
-                    )
-                    val bottomMask = Brush.verticalGradient(
-                        0f to Color.Black,
-                        1f to Color.Transparent,
-                        startY = (size.height - fadePx).coerceAtLeast(0f),
-                        endY = size.height
-                    )
-                    onDrawWithContent {
-                        drawContent()
-                        if (detailScroll.value > 0 && size.height > fadePx * 2) {
-                            drawRect(brush = topMask, blendMode = BlendMode.DstIn)
-                        }
-                        if (detailScroll.value < detailScroll.maxValue && size.height > fadePx * 2) {
-                            drawRect(brush = bottomMask, blendMode = BlendMode.DstIn)
-                        }
+                .then(
+                    if (isDesktop) {
+                        Modifier
+                    } else {
+                        Modifier
+                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                            .drawWithCache {
+                                val fadePx = 16.dp.toPx()
+                                val topMask = Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    1f to Color.Black,
+                                    startY = 0f,
+                                    endY = fadePx
+                                )
+                                val bottomMask = Brush.verticalGradient(
+                                    0f to Color.Black,
+                                    1f to Color.Transparent,
+                                    startY = (size.height - fadePx).coerceAtLeast(0f),
+                                    endY = size.height
+                                )
+                                onDrawWithContent {
+                                    drawContent()
+                                    if (detailScroll.value > 0 && size.height > fadePx * 2) {
+                                        drawRect(brush = topMask, blendMode = BlendMode.DstIn)
+                                    }
+                                    if (detailScroll.value < detailScroll.maxValue && size.height > fadePx * 2) {
+                                        drawRect(brush = bottomMask, blendMode = BlendMode.DstIn)
+                                    }
+                                }
+                            }
                     }
-                }
+                )
                 .verticalScroll(detailScroll)
                 .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 28.dp),
             content = content
@@ -823,6 +917,7 @@ private fun TvSettingsDetailHeader(
     isPaneActive: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
@@ -832,34 +927,46 @@ private fun TvSettingsDetailHeader(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = title,
-                    style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 24.sp, letterSpacing = (-0.4).sp, color = Color.White),
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = if (isDesktop) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = if (isDesktop) 21.sp else 24.sp,
+                        letterSpacing = (-0.4).sp,
+                        color = Color.White
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = subtitle,
-                    style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.62f)),
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontSize = if (isDesktop) 13.sp else 16.sp,
+                        color = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.TextMuted else Color.White.copy(alpha = 0.62f)
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.White.copy(alpha = if (isPaneActive) 0.12f else 0.05f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (isPaneActive) {
-                    Text(text = "Active", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Color.White.copy(alpha = 0.90f)))
-                } else {
-                    Text(text = "Edit", style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.62f)))
-                    Icon(imageVector = LucideIcons.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.62f), modifier = Modifier.size(16.dp))
+            if (!isDesktop) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.White.copy(alpha = if (isPaneActive) 0.12f else 0.05f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (isPaneActive) {
+                        Text(text = "Active", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = Color.White.copy(alpha = 0.90f)))
+                    } else {
+                        Text(text = "Edit", style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.62f)))
+                        Icon(imageVector = LucideIcons.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.62f), modifier = Modifier.size(16.dp))
+                    }
                 }
             }
         }
-        HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = if (isPaneActive) 0.14f else 0.08f))
+        HorizontalDivider(thickness = HairlineWidth, color = Color.White.copy(alpha = if (isDesktop) 0.08f else if (isPaneActive) 0.14f else 0.08f))
     }
 }
 

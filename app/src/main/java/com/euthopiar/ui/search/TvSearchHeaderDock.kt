@@ -20,6 +20,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -83,6 +86,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -228,6 +232,250 @@ internal fun TvSearchTopNotchDock(
     onRecordFocusedKey: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        val showNotchClear = query.isNotEmpty() || isResultsActive
+        val controlShape = com.euthopiar.ui.theme.LauncherStyle.ControlShape
+        val inputInteraction = remember { MutableInteractionSource() }
+        val inputHovered by inputInteraction.collectIsHoveredAsState()
+        val inputActive = isSearchFocused || isEditingQuery || inputHovered
+        val filterInteraction = remember { MutableInteractionSource() }
+        val filterHovered by filterInteraction.collectIsHoveredAsState()
+        var isFilterFocused by remember { mutableStateOf(false) }
+        val filterActive = filterHovered || isFilterFocused
+
+        Row(
+            modifier = modifier
+                .padding(top = 20.dp)
+                .focusGroup()
+                .testTag("tv_search_top_notch"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .width(440.dp)
+                    .height(42.dp)
+                    .clip(controlShape)
+                    .background(com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground, controlShape)
+                    .border(
+                        1.dp,
+                        if (inputActive) com.euthopiar.ui.theme.LauncherStyle.BorderActive
+                        else com.euthopiar.ui.theme.LauncherStyle.BorderSubtle,
+                        controlShape
+                    )
+                    .hoverable(inputInteraction)
+                    .padding(horizontal = 14.dp)
+                    .testTag("tv_search_input_pill"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = LucideIcons.Search,
+                    contentDescription = null,
+                    tint = if (inputActive) Color.White else com.euthopiar.ui.theme.LauncherStyle.TextMuted,
+                    modifier = Modifier.size(16.dp)
+                )
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (textFieldValue.text.isEmpty()) {
+                        Text(
+                            text = "Search movies, series, anime…",
+                            style = AppTypography.bodyMedium.copy(
+                                fontSize = 14.sp,
+                                color = com.euthopiar.ui.theme.LauncherStyle.LabelGrey,
+                                platformStyle = PlatformTextStyle(includeFontPadding = false)
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = textFieldValue,
+                        onValueChange = { next ->
+                            if (!isEditingQuery) onActivateEdit()
+                            onTextChange(next)
+                        },
+                        singleLine = true,
+                        textStyle = AppTypography.bodyMedium.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        ),
+                        cursorBrush = SolidColor(Color.White),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = { onSubmit(textFieldValue.text) },
+                            onDone = { onSubmit(textFieldValue.text) }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(searchBarFocusRequester)
+                            .focusRequester(imeFocusRequester)
+                            .focusProperties {
+                                if (railFocusRequester != null) left = railFocusRequester
+                                right = if (showNotchClear) clearButtonFocusRequester else filtersButtonFocusRequester
+                                up = FocusRequester.Cancel
+                                down = downFocusRequester
+                            }
+                            .onFocusChanged { state ->
+                                onSearchFocusChange(state.isFocused)
+                            }
+                            .onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown) {
+                                    when (event.key) {
+                                        Key.Enter, Key.NumPadEnter -> {
+                                            onSubmit(textFieldValue.text)
+                                            true
+                                        }
+                                        Key.Escape -> {
+                                            onExitEdit()
+                                            true
+                                        }
+                                        Key.DirectionDown -> {
+                                            runCatching { downFocusRequester.requestFocus() }
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                } else {
+                                    false
+                                }
+                            }
+                    )
+                }
+                if (isRefining) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 1.6.dp,
+                        color = Color.White.copy(alpha = 0.8f)
+                    )
+                }
+                if (showNotchClear) {
+                    val clearInteraction = remember { MutableInteractionSource() }
+                    val clearHovered by clearInteraction.collectIsHoveredAsState()
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(com.euthopiar.ui.theme.LauncherStyle.InnerShape)
+                            .background(if (clearHovered) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+                            .hoverable(clearInteraction)
+                            .focusRequester(clearButtonFocusRequester)
+                            .tvClickable(
+                                shape = com.euthopiar.ui.theme.LauncherStyle.InnerShape,
+                                focusedScale = 1f,
+                                pressScale = 0.96f,
+                                focusedBorderWidth = 0.dp,
+                                focusedElevation = 0.dp,
+                                focusKey = "search:bar:notch_clear",
+                                focusFallbackKey = "search:bar",
+                                onFocusChange = { if (it) onRecordFocusedKey("search:bar:notch_clear") },
+                                onClickLabel = "Clear search",
+                                onClick = onClearClick
+                            )
+                            .testTag("tv_search_notch_clear_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = LucideIcons.Close,
+                            contentDescription = "Clear search",
+                            tint = if (clearHovered) Color.White else com.euthopiar.ui.theme.LauncherStyle.TextMuted,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .height(42.dp)
+                    .clip(controlShape)
+                    .background(
+                        when {
+                            filterActive -> com.euthopiar.ui.theme.LauncherStyle.SurfaceHover
+                            activeConfigCount > 0 -> com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated
+                            else -> com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground
+                        },
+                        controlShape
+                    )
+                    .border(
+                        1.dp,
+                        if (filterActive || activeConfigCount > 0) com.euthopiar.ui.theme.LauncherStyle.BorderActive
+                        else com.euthopiar.ui.theme.LauncherStyle.BorderSubtle,
+                        controlShape
+                    )
+                    .hoverable(filterInteraction)
+                    .focusRequester(filtersButtonFocusRequester)
+                    .focusProperties {
+                        left = if (showNotchClear) clearButtonFocusRequester else searchBarFocusRequester
+                        right = FocusRequester.Cancel
+                        up = FocusRequester.Cancel
+                        down = downFocusRequester
+                    }
+                    .tvClickable(
+                        shape = controlShape,
+                        focusedScale = 1f,
+                        pressScale = 0.985f,
+                        focusedBorderWidth = 0.dp,
+                        focusedElevation = 0.dp,
+                        focusKey = "search:bar:filters",
+                        focusFallbackKey = "search:bar",
+                        onFocusChange = { focused ->
+                            isFilterFocused = focused
+                            if (focused) onRecordFocusedKey("search:bar:filters")
+                        },
+                        onClickLabel = if (activeConfigCount > 0) "Filters and sort, $activeConfigCount active" else "Filters and sort",
+                        onClick = onFiltersClick
+                    )
+                    .padding(horizontal = 14.dp)
+                    .testTag("tv_search_filters_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Icon(
+                    imageVector = LucideIcons.Tune,
+                    contentDescription = "Filters and sort",
+                    tint = if (filterActive || activeConfigCount > 0) Color.White else Color.White.copy(alpha = 0.78f),
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "Filters",
+                    style = AppTypography.labelLarge.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (filterActive || activeConfigCount > 0) Color.White else Color.White.copy(alpha = 0.78f),
+                        platformStyle = PlatformTextStyle(includeFontPadding = false)
+                    ),
+                    maxLines = 1,
+                    softWrap = false
+                )
+                if (activeConfigCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .size(19.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.White),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = activeConfigCount.toString(),
+                            style = AppTypography.badge.copy(
+                                fontSize = 11.sp,
+                                color = com.euthopiar.ui.theme.LauncherStyle.PrimaryInk,
+                                platformStyle = PlatformTextStyle(includeFontPadding = false)
+                            ),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
     val notchBottomRadius = 24.dp
     val segmentBottomRadius = 18.dp
     val dockShape = remember {
@@ -1023,17 +1271,26 @@ internal fun TvSearchActiveFilterChip(
     onFocusChange: (Boolean) -> Unit,
     onRemove: () -> Unit
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var isFocused by remember { mutableStateOf(false) }
+    val active = isFocused || (isDesktop && hovered)
+    val chipShape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else ShapeFull
     val colors = rememberTvGlassFocusColors(
-        isFocused = isFocused,
+        isFocused = if (isDesktop) false else isFocused,
         isSelected = true,
-        unfocusedContainer = Color.White.copy(alpha = 0.14f),
-        selectedContainer = Color.White.copy(alpha = 0.14f),
+        unfocusedContainer = if (isDesktop) {
+            if (active) com.euthopiar.ui.theme.LauncherStyle.SurfaceHover else com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated
+        } else Color.White.copy(alpha = 0.14f),
+        selectedContainer = if (isDesktop) {
+            if (active) com.euthopiar.ui.theme.LauncherStyle.SurfaceHover else com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated
+        } else Color.White.copy(alpha = 0.14f),
         focusedContainer = Color.White,
         focusedContentColor = EuthopiarGlassTokens.TextDark,
         unfocusedContentColor = Color.White,
         unselectedContentColor = Color.White,
-        selectedBorderAlpha = 0.28f,
+        selectedBorderAlpha = if (isDesktop) (if (active) 0.35f else 0.16f) else 0.28f,
         reduceMotion = reduceMotion
     )
 
@@ -1041,8 +1298,8 @@ internal fun TvSearchActiveFilterChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
-            .height(40.dp)
-            .zIndex(if (isFocused) 2f else 0f)
+            .height(if (isDesktop) 34.dp else 40.dp)
+            .zIndex(if (active) 2f else 0f)
             .then(
                 if (upFocusRequester != null || leftFocusRequester != null) {
                     Modifier.focusProperties {
@@ -1054,8 +1311,9 @@ internal fun TvSearchActiveFilterChip(
                 }
             )
             .testTag(testTag)
+            .then(if (isDesktop) Modifier.hoverable(interaction) else Modifier)
             .tvClickable(
-                shape = ShapeFull,
+                shape = chipShape,
                 focusedScale = EuthopiarMotionTokens.ControlFocusScale,
                 pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 focusedBorderWidth = 0.dp,
@@ -1069,15 +1327,15 @@ internal fun TvSearchActiveFilterChip(
                 onClickLabel = "Remove $label filter",
                 onClick = onRemove
             )
-            .clip(ShapeFull)
+            .clip(chipShape)
             .background(colors.containerColor)
-            .border(HairlineWidth, colors.borderColor, ShapeFull)
-            .padding(start = 14.dp, end = 11.dp)
+            .border(if (isDesktop) 1.dp else HairlineWidth, colors.borderColor, chipShape)
+            .padding(start = 12.dp, end = 10.dp)
     ) {
         Text(
             text = label,
             style = AppTypography.labelLarge.copy(
-                fontSize = 16.sp,
+                fontSize = if (isDesktop) 13.sp else 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFeatureSettings = "tnum",
                 color = colors.contentColor,
@@ -1089,8 +1347,8 @@ internal fun TvSearchActiveFilterChip(
         Icon(
             imageVector = LucideIcons.Close,
             contentDescription = null,
-            tint = if (isFocused) EuthopiarGlassTokens.TextDark else Color.White.copy(alpha = 0.72f),
-            modifier = Modifier.size(16.dp)
+            tint = if (!isDesktop && isFocused) EuthopiarGlassTokens.TextDark else Color.White.copy(alpha = 0.72f),
+            modifier = Modifier.size(if (isDesktop) 14.dp else 16.dp)
         )
     }
 }
@@ -1108,14 +1366,21 @@ internal fun TvSearchResetFilterPill(
     leftFocusRequester: FocusRequester? = null,
     downFocusRequester: FocusRequester? = null
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var isFocused by remember { mutableStateOf(false) }
+    val active = isFocused || (isDesktop && hovered)
+    val chipShape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else ShapeFull
     val colors = rememberTvGlassFocusColors(
-        isFocused = isFocused,
-        unfocusedContainer = Color.White.copy(alpha = 0.08f),
+        isFocused = if (isDesktop) false else isFocused,
+        unfocusedContainer = if (isDesktop) {
+            if (active) com.euthopiar.ui.theme.LauncherStyle.SurfaceHover else com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground
+        } else Color.White.copy(alpha = 0.08f),
         focusedContainer = Color.White,
         focusedContentColor = EuthopiarGlassTokens.TextDark,
-        unfocusedContentColor = Color.White.copy(alpha = 0.88f),
-        unfocusedBorderAlpha = 0.20f,
+        unfocusedContentColor = if (isDesktop && active) Color.White else Color.White.copy(alpha = 0.88f),
+        unfocusedBorderAlpha = if (isDesktop) (if (active) 0.35f else 0.12f) else 0.20f,
         reduceMotion = reduceMotion
     )
 
@@ -1123,8 +1388,8 @@ internal fun TvSearchResetFilterPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
-            .height(40.dp)
-            .zIndex(if (isFocused) 2f else 0f)
+            .height(if (isDesktop) 34.dp else 40.dp)
+            .zIndex(if (active) 2f else 0f)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .then(
                 if (upFocusRequester != null || leftFocusRequester != null || downFocusRequester != null) {
@@ -1138,8 +1403,9 @@ internal fun TvSearchResetFilterPill(
                 }
             )
             .testTag(testTag)
+            .then(if (isDesktop) Modifier.hoverable(interaction) else Modifier)
             .tvClickable(
-                shape = ShapeFull,
+                shape = chipShape,
                 focusedScale = EuthopiarMotionTokens.ControlFocusScale,
                 pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 focusedBorderWidth = 0.dp,
@@ -1153,21 +1419,21 @@ internal fun TvSearchResetFilterPill(
                 onClickLabel = label,
                 onClick = onClick
             )
-            .clip(ShapeFull)
+            .clip(chipShape)
             .background(colors.containerColor)
-            .border(HairlineWidth, colors.borderColor, ShapeFull)
-            .padding(horizontal = 14.dp)
+            .border(if (isDesktop) 1.dp else HairlineWidth, colors.borderColor, chipShape)
+            .padding(horizontal = 12.dp)
     ) {
         Icon(
             imageVector = LucideIcons.Close,
             contentDescription = null,
             tint = colors.contentColor,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(if (isDesktop) 14.dp else 16.dp)
         )
         Text(
             text = label,
             style = AppTypography.labelLarge.copy(
-                fontSize = 16.sp,
+                fontSize = if (isDesktop) 13.sp else 16.sp,
                 fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
                 color = colors.contentColor,
                 platformStyle = PlatformTextStyle(includeFontPadding = false)
@@ -1188,7 +1454,27 @@ internal fun TvSearchFilterChip(
     onFocusChange: (Boolean) -> Unit,
     onClick: () -> Unit
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var isFocused by remember { mutableStateOf(false) }
+    val active = isFocused || (isDesktop && hovered)
+    val chipShape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else ShapeFull
+    val desktopContainer = when {
+        isSelected -> Color.White
+        active -> com.euthopiar.ui.theme.LauncherStyle.SurfaceHover
+        else -> com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated
+    }
+    val desktopContent = when {
+        isSelected -> com.euthopiar.ui.theme.LauncherStyle.PrimaryInk
+        active -> Color.White
+        else -> Color.White.copy(alpha = 0.78f)
+    }
+    val desktopBorder = when {
+        isSelected -> Color.Transparent
+        active -> com.euthopiar.ui.theme.LauncherStyle.BorderActive
+        else -> com.euthopiar.ui.theme.LauncherStyle.BorderSubtle
+    }
     val colors = rememberTvGlassFocusColors(
         isFocused = isFocused,
         isSelected = isSelected,
@@ -1207,11 +1493,12 @@ internal fun TvSearchFilterChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
-            .height(40.dp)
-            .zIndex(if (isFocused) 2f else 0f)
+            .height(if (isDesktop) 36.dp else 40.dp)
+            .zIndex(if (active) 2f else 0f)
             .testTag(testTag)
+            .then(if (isDesktop) Modifier.hoverable(interaction) else Modifier)
             .tvClickable(
-                shape = ShapeFull,
+                shape = chipShape,
                 focusedScale = EuthopiarMotionTokens.ControlFocusScale,
                 pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 focusedBorderWidth = 0.dp,
@@ -1225,18 +1512,18 @@ internal fun TvSearchFilterChip(
                 onClickLabel = "Filter by $label",
                 onClick = onClick
             )
-            .clip(ShapeFull)
-            .background(colors.containerColor)
-            .border(HairlineWidth, colors.borderColor, ShapeFull)
+            .clip(chipShape)
+            .background(if (isDesktop) desktopContainer else colors.containerColor)
+            .border(if (isDesktop) 1.dp else HairlineWidth, if (isDesktop) desktopBorder else colors.borderColor, chipShape)
             .padding(horizontal = 14.dp)
     ) {
         Text(
             text = label,
             style = AppTypography.labelLarge.copy(
-                fontSize = 16.sp,
+                fontSize = if (isDesktop) 13.sp else 16.sp,
                 fontWeight = if (isFocused || isSelected) FontWeight.SemiBold else FontWeight.Medium,
                 fontFeatureSettings = "tnum",
-                color = colors.contentColor,
+                color = if (isDesktop) desktopContent else colors.contentColor,
                 platformStyle = PlatformTextStyle(includeFontPadding = false)
             ),
             maxLines = 1,
@@ -1256,15 +1543,22 @@ internal fun TvSearchRecentChip(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var isFocused by remember { mutableStateOf(false) }
+    val active = isFocused || (isDesktop && hovered)
+    val chipShape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else ShapeFull
     val colors = rememberTvGlassFocusColors(
-        isFocused = isFocused,
-        unfocusedContainer = Color.White.copy(alpha = 0.08f),
+        isFocused = if (isDesktop) false else isFocused,
+        unfocusedContainer = if (isDesktop) {
+            if (active) com.euthopiar.ui.theme.LauncherStyle.SurfaceHover else com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground
+        } else Color.White.copy(alpha = 0.08f),
         focusedContainer = Color.White,
         focusedContentColor = EuthopiarGlassTokens.TextDark,
         unfocusedContentColor = Color.White,
-        unselectedContentColor = Color.White.copy(alpha = 0.90f),
-        unfocusedBorderAlpha = 0.16f,
+        unselectedContentColor = if (isDesktop && active) Color.White else Color.White.copy(alpha = 0.85f),
+        unfocusedBorderAlpha = if (isDesktop) (if (active) 0.35f else 0.08f) else 0.16f,
         reduceMotion = reduceMotion
     )
 
@@ -1272,8 +1566,8 @@ internal fun TvSearchRecentChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         modifier = Modifier
-            .height(40.dp)
-            .zIndex(if (isFocused) 2f else 0f)
+            .height(if (isDesktop) 36.dp else 40.dp)
+            .zIndex(if (active) 2f else 0f)
             .then(
                 if (upFocusRequester != null || leftFocusRequester != null) {
                     Modifier.focusProperties {
@@ -1285,8 +1579,9 @@ internal fun TvSearchRecentChip(
                 }
             )
             .testTag("tv_search_recent_chip_$queryText")
+            .then(if (isDesktop) Modifier.hoverable(interaction) else Modifier)
             .tvClickable(
-                shape = ShapeFull,
+                shape = chipShape,
                 focusedScale = EuthopiarMotionTokens.ControlFocusScale,
                 pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 focusedBorderWidth = 0.dp,
@@ -1301,20 +1596,21 @@ internal fun TvSearchRecentChip(
                 onLongClick = onLongClick,
                 onClick = onClick
             )
-            .clip(ShapeFull)
+            .clip(chipShape)
             .background(colors.containerColor)
-            .border(HairlineWidth, colors.borderColor, ShapeFull)
-            .padding(horizontal = 14.dp)
+            .border(if (isDesktop) 1.dp else HairlineWidth, colors.borderColor, chipShape)
+            .padding(horizontal = 12.dp)
     ) {
         Icon(
             imageVector = LucideIcons.History,
             contentDescription = null,
-            tint = if (isFocused) EuthopiarGlassTokens.TextDark else Color.White.copy(alpha = 0.72f),
-            modifier = Modifier.size(16.dp)
+            tint = if (!isDesktop && isFocused) EuthopiarGlassTokens.TextDark else Color.White.copy(alpha = 0.65f),
+            modifier = Modifier.size(if (isDesktop) 14.dp else 16.dp)
         )
         Text(
             text = queryText,
             style = AppTypography.bodyMedium.copy(
+                fontSize = if (isDesktop) 13.sp else AppTypography.bodyMedium.fontSize,
                 fontWeight = FontWeight.Medium,
                 color = colors.contentColor,
                 platformStyle = PlatformTextStyle(includeFontPadding = false)
@@ -1334,15 +1630,22 @@ internal fun TvSearchClearRecentsChip(
     onFocusChange: (Boolean) -> Unit,
     onClick: () -> Unit
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var isFocused by remember { mutableStateOf(false) }
+    val active = isFocused || (isDesktop && hovered)
+    val chipShape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else ShapeFull
     val colors = rememberTvGlassFocusColors(
-        isFocused = isFocused,
-        unfocusedContainer = Color.White.copy(alpha = 0.06f),
+        isFocused = if (isDesktop) false else isFocused,
+        unfocusedContainer = if (isDesktop) {
+            if (active) com.euthopiar.ui.theme.LauncherStyle.SurfaceHover else com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground
+        } else Color.White.copy(alpha = 0.06f),
         focusedContainer = Color.White,
         focusedContentColor = EuthopiarGlassTokens.TextDark,
-        unfocusedContentColor = Color.White.copy(alpha = 0.80f),
-        unselectedContentColor = Color.White.copy(alpha = 0.76f),
-        unfocusedBorderAlpha = 0.14f,
+        unfocusedContentColor = if (isDesktop && active) Color.White else Color.White.copy(alpha = 0.80f),
+        unselectedContentColor = if (isDesktop && active) Color.White else Color.White.copy(alpha = 0.76f),
+        unfocusedBorderAlpha = if (isDesktop) (if (active) 0.35f else 0.08f) else 0.14f,
         reduceMotion = reduceMotion
     )
 
@@ -1350,8 +1653,8 @@ internal fun TvSearchClearRecentsChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
-            .height(40.dp)
-            .zIndex(if (isFocused) 2f else 0f)
+            .height(if (isDesktop) 36.dp else 40.dp)
+            .zIndex(if (active) 2f else 0f)
             .then(
                 if (upFocusRequester != null) {
                     Modifier.focusProperties { up = upFocusRequester }
@@ -1360,25 +1663,26 @@ internal fun TvSearchClearRecentsChip(
                 }
             )
             .testTag("tv_search_clear_recents")
+            .then(if (isDesktop) Modifier.hoverable(interaction) else Modifier)
             .tvClickable(
-                shape = ShapeFull,
+                shape = chipShape,
                 focusedScale = EuthopiarMotionTokens.ControlFocusScale,
                 pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 focusedBorderWidth = 0.dp,
                 focusedElevation = 0.dp,
-                focusKey = "search:recent:clear_all",
+                focusKey = "search:recent:clear",
                 focusFallbackKey = "search:recent",
                 onFocusChange = { focused ->
                     isFocused = focused
                     onFocusChange(focused)
                 },
-                onClickLabel = "Clear all recent searches",
+                onClickLabel = "Clear recent searches",
                 onClick = onClick
             )
-            .clip(ShapeFull)
+            .clip(chipShape)
             .background(colors.containerColor)
-            .border(HairlineWidth, colors.borderColor, ShapeFull)
-            .padding(horizontal = 14.dp)
+            .border(if (isDesktop) 1.dp else HairlineWidth, colors.borderColor, chipShape)
+            .padding(horizontal = 12.dp)
     ) {
         Icon(
             imageVector = LucideIcons.Delete,

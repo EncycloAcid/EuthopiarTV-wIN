@@ -23,6 +23,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import com.euthopiar.ui.theme.Accent
@@ -230,7 +233,8 @@ fun HeroCarousel(
 
     val heroHazeState = remember { HazeState() }
     val isLowEndDevice = LocalLowEndDevice.current
-    val isHeroHazeEnabled = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val isHeroHazeEnabled = com.euthopiar.ui.navigation.NavChrome.useLiveBlur &&
+        !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val effectiveHeroHazeState = if (isHeroHazeEnabled) heroHazeState else null
     var hasFocus by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -994,6 +998,21 @@ internal fun rememberHeroFrostedGlassModifier(
     heroMoodColor: Color,
     isPrimaryGlass: Boolean = false
 ): Modifier {
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        val desktopShape = com.euthopiar.ui.theme.LauncherStyle.ControlShape
+        return remember(isPrimaryGlass) {
+            if (isPrimaryGlass) {
+                Modifier
+                    .clip(desktopShape)
+                    .background(com.euthopiar.ui.theme.LauncherStyle.PrimaryFill, desktopShape)
+            } else {
+                Modifier
+                    .clip(desktopShape)
+                    .background(com.euthopiar.ui.theme.LauncherStyle.SurfaceButtonSecondary, desktopShape)
+                    .border(1.dp, com.euthopiar.ui.theme.LauncherStyle.BorderControl, desktopShape)
+            }
+        }
+    }
     val isAmoled = LocalAmoledMode.current
     return remember(heroHazeState, shape, heroMoodColor, isPrimaryGlass, isAmoled) {
         Modifier.heroMoodGlassSurface(
@@ -1258,19 +1277,30 @@ private fun BoxScope.TvHeroBottomControlBar(
     val prevSlideFocusRequester = remember { FocusRequester() }
     val nextSlideFocusRequester = remember { FocusRequester() }
 
+    // Desktop (top navigation bar): streaming-style squared buttons, a solid white Play and a
+    // translucent grey "More Info", instead of the TV's frosted glass pills.
+    val desktopHeroButtons = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val heroButtonShape = if (desktopHeroButtons) RoundedCornerShape(6.dp) else ShapeFull
     val heroMoodColor = rememberHeroMoodGlassColor(label = "tvHeroActionPillMood")
-    val primaryGlassModifier = rememberHeroFrostedGlassModifier(
+    val frostedPrimary = rememberHeroFrostedGlassModifier(
         heroHazeState = heroHazeState,
         shape = ShapeFull,
         heroMoodColor = heroMoodColor,
         isPrimaryGlass = true
     )
-    val glassModifier = rememberHeroFrostedGlassModifier(
+    val frostedSecondary = rememberHeroFrostedGlassModifier(
         heroHazeState = heroHazeState,
         shape = ShapeFull,
         heroMoodColor = heroMoodColor,
         isPrimaryGlass = false
     )
+    val primaryGlassModifier = if (desktopHeroButtons) {
+        Modifier.clip(heroButtonShape).background(Color.White)
+    } else frostedPrimary
+    val detailsGlassModifier = if (desktopHeroButtons) {
+        Modifier.clip(heroButtonShape).background(Color(0xB36D6D6E))
+    } else frostedSecondary
+    val glassModifier = frostedSecondary
 
     val reduceMotion = com.euthopiar.ui.theme.LocalReduceMotion.current
     val railFocusRequester = LocalTvRailFocusRequester.current
@@ -1302,6 +1332,8 @@ private fun BoxScope.TvHeroBottomControlBar(
                 focusedScale = 1.07f,
                 contentPadding = PaddingValues(horizontal = 28.dp, vertical = 10.dp),
                 focusKey = "hero:play",
+                shape = heroButtonShape,
+                solid = desktopHeroButtons,
                 onClickLabel = "${actionState.label}, ${item.title}",
                 onClick = onPlayClick,
                 modifier = Modifier
@@ -1356,11 +1388,12 @@ private fun BoxScope.TvHeroBottomControlBar(
 
             // Secondary Button: Frosted Optical Glass Details Pill -> solid white + dark ink on focus
             TvHeroGlassPillButton(
-                glassModifier = glassModifier,
+                glassModifier = detailsGlassModifier,
                 reduceMotion = reduceMotion,
                 focusedScale = 1.07f,
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
                 focusKey = "hero:details",
+                shape = heroButtonShape,
                 onClickLabel = "Details for ${item.title}",
                 onClick = onDetailsClick,
                 modifier = Modifier
@@ -1386,7 +1419,7 @@ private fun BoxScope.TvHeroBottomControlBar(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Details",
+                        text = if (desktopHeroButtons) "More Info" else "Details",
                         fontFamily = AppFontFamily,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Medium,
@@ -1537,8 +1570,57 @@ internal fun TvHeroGlassPillButton(
     onFocusChange: ((Boolean) -> Unit)? = null,
     shape: androidx.compose.ui.graphics.Shape = ShapeFull,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    /** Always a white button with dark ink (desktop Play), rather than glass that turns white on focus. */
+    solid: Boolean = false,
     content: @Composable BoxScope.(contentTint: Color, focusProgress: Float) -> Unit
 ) {
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        val interaction = remember { MutableInteractionSource() }
+        val hovered by interaction.collectIsHoveredAsState()
+        var isFocused by remember { mutableStateOf(false) }
+        val active = (hovered || isFocused) && enabled
+        val desktopShape = com.euthopiar.ui.theme.LauncherStyle.ControlShape
+        val bgColor = when {
+            solid -> if (active) com.euthopiar.ui.theme.LauncherStyle.PrimaryFillHover else com.euthopiar.ui.theme.LauncherStyle.PrimaryFill
+            active -> com.euthopiar.ui.theme.LauncherStyle.SurfaceHover
+            else -> com.euthopiar.ui.theme.LauncherStyle.SurfaceButtonSecondary
+        }
+        val borderColor = when {
+            solid -> Color.Transparent
+            active -> com.euthopiar.ui.theme.LauncherStyle.BorderActive
+            else -> com.euthopiar.ui.theme.LauncherStyle.BorderControl
+        }
+        val contentTint = if (solid) com.euthopiar.ui.theme.LauncherStyle.PrimaryInk else Color.White
+        Box(
+            modifier = modifier
+                .clip(desktopShape)
+                .background(bgColor, desktopShape)
+                .border(1.dp, borderColor, desktopShape)
+                .hoverable(interaction, enabled = enabled)
+                .tvClickable(
+                    shape = desktopShape,
+                    enabled = enabled,
+                    focusedScale = 1f,
+                    pressScale = 0.985f,
+                    focusedBorderWidth = 0.dp,
+                    focusedElevation = 0.dp,
+                    focusKey = focusKey,
+                    focusFallbackKey = focusFallbackKey,
+                    onFocusChange = { focused ->
+                        isFocused = focused
+                        onFocusChange?.invoke(focused)
+                    },
+                    onClickLabel = onClickLabel,
+                    onLongClick = onLongClick,
+                    onClick = onClick
+                )
+                .padding(contentPadding),
+            contentAlignment = Alignment.Center
+        ) {
+            content(contentTint, if (active || solid) 1f else 0f)
+        }
+        return
+    }
     var isFocused by remember { mutableStateOf(false) }
     val focusProgress by animateFloatAsState(
         targetValue = if (isFocused) 1f else 0f,
@@ -1546,7 +1628,7 @@ internal fun TvHeroGlassPillButton(
         label = "tvHeroGlassButtonFocusProgress"
     )
     val contentTint by animateColorAsState(
-        targetValue = if (isFocused) Color(0xFF0B0B0F) else Color.White,
+        targetValue = if (isFocused || solid) Color(0xFF0B0B0F) else Color.White,
         animationSpec = if (reduceMotion || !isFocused) snap() else tween(durationMillis = 115),
         label = "tvHeroGlassButtonTint"
     )

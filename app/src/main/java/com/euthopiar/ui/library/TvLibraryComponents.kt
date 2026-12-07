@@ -23,6 +23,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +50,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.relocation.BringIntoViewResponder
 import androidx.compose.foundation.relocation.bringIntoViewResponder
@@ -147,6 +151,7 @@ import com.euthopiar.ui.components.TvModalGlassContainer
 import com.euthopiar.ui.components.TvModalPillButton
 import com.euthopiar.ui.components.TvShowcaseCardFrame
 import com.euthopiar.ui.components.buildBottomRoundedNotchPath
+import com.euthopiar.ui.components.desktopHorizontalDragScroll
 import com.euthopiar.ui.components.drawHorizontalCategoryLens
 import com.euthopiar.ui.components.rememberHeroFrostedGlassModifier
 import com.euthopiar.ui.components.rememberPosterTint
@@ -207,6 +212,201 @@ internal fun TvLibraryTopNotchDock(
     val tabs = TvLibraryTab.entries
     val selectedIndex = tabs.indexOf(activeTab).coerceAtLeast(0)
     val tabFocusRequesters = remember { List(tabs.size) { FocusRequester() } }
+
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        val showUtilitySegment = when (activeTab) {
+            TvLibraryTab.SAVED -> true
+            TvLibraryTab.PLAYLISTS -> true
+            TvLibraryTab.HISTORY -> hasHistoryItems
+        }
+        val outerShape = com.euthopiar.ui.theme.LauncherStyle.ControlShape
+        val innerShape = com.euthopiar.ui.theme.LauncherStyle.InnerShape
+        val (utilityIcon, utilityLabel, utilityTag) = when (activeTab) {
+            TvLibraryTab.SAVED -> Triple(LucideIcons.Tune, "Refine", "tv_library_refine_button")
+            TvLibraryTab.HISTORY -> Triple(LucideIcons.Delete, "Clear", "tv_library_clear_history_button")
+            TvLibraryTab.PLAYLISTS -> Triple(LucideIcons.Add, "New Playlist", "tv_library_new_playlist_button")
+        }
+        Row(
+            modifier = modifier
+                .padding(top = 20.dp)
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
+                        onDownRequested()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .testTag("tv_library_top_notch"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .height(42.dp)
+                    .clip(outerShape)
+                    .background(com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground, outerShape)
+                    .border(1.dp, com.euthopiar.ui.theme.LauncherStyle.BorderSubtle, outerShape)
+                    .padding(4.dp)
+                    .focusRequester(entryFocusRequester)
+                    .focusProperties {
+                        enter = { tabFocusRequesters[selectedIndex] }
+                    }
+                    .focusGroup(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                tabs.forEachIndexed { index, tab ->
+                    val isSelected = tab == activeTab
+                    val interaction = remember { MutableInteractionSource() }
+                    val hovered by interaction.collectIsHoveredAsState()
+                    var isFocused by remember { mutableStateOf(false) }
+                    val bgColor = when {
+                        isSelected -> Color.White
+                        hovered || isFocused -> Color.White.copy(alpha = 0.08f)
+                        else -> Color.Transparent
+                    }
+                    val textColor = when {
+                        isSelected -> com.euthopiar.ui.theme.LauncherStyle.PrimaryInk
+                        hovered || isFocused -> Color.White
+                        else -> Color.White.copy(alpha = 0.55f)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .clip(innerShape)
+                            .background(bgColor, innerShape)
+                            .hoverable(interaction)
+                            .focusRequester(tabFocusRequesters[index])
+                            .focusProperties {
+                                left = if (index > 0) tabFocusRequesters[index - 1] else (railFocusRequester ?: FocusRequester.Default)
+                                right = when {
+                                    index < tabs.lastIndex -> tabFocusRequesters[index + 1]
+                                    showUtilitySegment -> utilityFocusRequester
+                                    else -> FocusRequester.Cancel
+                                }
+                                up = FocusRequester.Cancel
+                                down = downFocusRequester
+                            }
+                            .tvClickable(
+                                shape = innerShape,
+                                focusedScale = 1f,
+                                pressScale = 0.985f,
+                                focusedBorderWidth = 0.dp,
+                                focusedElevation = 0.dp,
+                                focusKey = "library:tab:${tab.name.lowercase()}",
+                                focusFallbackKey = "library:tab:saved",
+                                onFocusChange = { isFocused = it },
+                                onClickLabel = tab.label,
+                                onClick = { onSelectTab(tab) }
+                            )
+                            .padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = tab.label,
+                            style = AppTypography.labelLarge.copy(
+                                fontSize = 13.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = textColor,
+                                platformStyle = PlatformTextStyle(includeFontPadding = false)
+                            ),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            if (showUtilitySegment) {
+                val isUtilityActive = activeTab == TvLibraryTab.SAVED && refineActiveCount > 0
+                val interaction = remember { MutableInteractionSource() }
+                val hovered by interaction.collectIsHoveredAsState()
+                var isUtilityFocused by remember { mutableStateOf(false) }
+                val active = hovered || isUtilityFocused
+                val bgColor = when {
+                    active -> com.euthopiar.ui.theme.LauncherStyle.SurfaceHover
+                    isUtilityActive -> com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated
+                    else -> com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground
+                }
+                val borderColor = if (active || isUtilityActive) {
+                    com.euthopiar.ui.theme.LauncherStyle.BorderActive
+                } else {
+                    com.euthopiar.ui.theme.LauncherStyle.BorderSubtle
+                }
+                Row(
+                    modifier = Modifier
+                        .height(42.dp)
+                        .clip(outerShape)
+                        .background(bgColor, outerShape)
+                        .border(1.dp, borderColor, outerShape)
+                        .hoverable(interaction)
+                        .focusRequester(utilityFocusRequester)
+                        .focusProperties {
+                            left = tabFocusRequesters.last()
+                            up = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                            down = downFocusRequester
+                        }
+                        .testTag(utilityTag)
+                        .tvClickable(
+                            shape = outerShape,
+                            focusedScale = 1f,
+                            pressScale = 0.985f,
+                            focusedBorderWidth = 0.dp,
+                            focusedElevation = 0.dp,
+                            focusKey = "library:notch:utility",
+                            focusFallbackKey = "library:tab:saved",
+                            onFocusChange = { isUtilityFocused = it },
+                            onClickLabel = utilityLabel,
+                            onClick = onUtilityClick
+                        )
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(
+                        imageVector = utilityIcon,
+                        contentDescription = null,
+                        tint = if (active || isUtilityActive) Color.White else Color.White.copy(alpha = 0.78f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = utilityLabel,
+                        style = AppTypography.labelLarge.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (active || isUtilityActive) Color.White else Color.White.copy(alpha = 0.78f),
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    if (isUtilityActive) {
+                        Box(
+                            modifier = Modifier
+                                .size(19.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color.White),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = refineActiveCount.toString(),
+                                style = AppTypography.badge.copy(
+                                    fontSize = 11.sp,
+                                    color = com.euthopiar.ui.theme.LauncherStyle.PrimaryInk,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                ),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
 
     val boundsByTab = remember { mutableStateMapOf<TvLibraryTab, Pair<Float, Float>>() }
     val lensLeftAnim = remember { Animatable(0f) }
@@ -681,7 +881,9 @@ internal fun TvLibraryActiveRefineStrip(
         val firstIsFilter = savedFilter != LibraryFilter.ALL
         val firstIsSort = !firstIsFilter && sortOrder != LibrarySortOrder.RECENTLY_ADDED
 
+        val activeFiltersState = rememberLazyListState()
         LazyRow(
+            state = activeFiltersState,
             contentPadding = PaddingValues(
                 start = startInset,
                 end = endInset,
@@ -692,9 +894,10 @@ internal fun TvLibraryActiveRefineStrip(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
+                .desktopHorizontalDragScroll(activeFiltersState)
                 .focusRestorer()
                 .focusGroup()
-                .tvHorizontalLeftFeatherFade(enabled = true, fadeColor = null)
+                .tvHorizontalLeftFeatherFade(enabled = !com.euthopiar.ui.navigation.NavChrome.desktopChrome, fadeColor = null)
                 .testTag("tv_library_active_filters_row")
         ) {
             item(key = "active_eyebrow", contentType = "label") {
@@ -770,18 +973,27 @@ internal fun TvLibraryRemovableChip(
     onFocusChange: (Boolean) -> Unit,
     onClick: () -> Unit
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     var isFocused by remember { mutableStateOf(false) }
+    val active = isFocused || (isDesktop && hovered)
+    val chipShape = if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.ControlShape else ShapeFull
     val colors = rememberTvGlassFocusColors(
-        isFocused = isFocused,
+        isFocused = if (isDesktop) false else isFocused,
         isSelected = !isSubtle,
-        unfocusedContainer = Color.White.copy(alpha = if (isSubtle) 0.08f else 0.14f),
-        selectedContainer = Color.White.copy(alpha = 0.14f),
+        unfocusedContainer = if (isDesktop) {
+            if (active) com.euthopiar.ui.theme.LauncherStyle.SurfaceHover else com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground
+        } else Color.White.copy(alpha = if (isSubtle) 0.08f else 0.14f),
+        selectedContainer = if (isDesktop) {
+            if (active) com.euthopiar.ui.theme.LauncherStyle.SurfaceHover else com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated
+        } else Color.White.copy(alpha = 0.14f),
         focusedContainer = Color.White,
         focusedContentColor = EuthopiarGlassTokens.TextDark,
         unfocusedContentColor = Color.White,
         unselectedContentColor = Color.White.copy(alpha = 0.88f),
-        unfocusedBorderAlpha = 0.20f,
-        selectedBorderAlpha = 0.28f,
+        unfocusedBorderAlpha = if (isDesktop) (if (active) 0.35f else 0.10f) else 0.20f,
+        selectedBorderAlpha = if (isDesktop) (if (active) 0.35f else 0.16f) else 0.28f,
         reduceMotion = reduceMotion
     )
 
@@ -789,8 +1001,8 @@ internal fun TvLibraryRemovableChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
-            .height(40.dp)
-            .zIndex(if (isFocused) 2f else 0f)
+            .height(if (isDesktop) 34.dp else 40.dp)
+            .zIndex(if (active) 2f else 0f)
             .then(
                 if (upFocusRequester != null || leftFocusRequester != null) {
                     Modifier.focusProperties {
@@ -802,8 +1014,9 @@ internal fun TvLibraryRemovableChip(
                 }
             )
             .testTag(testTag)
+            .then(if (isDesktop) Modifier.hoverable(interaction) else Modifier)
             .tvClickable(
-                shape = ShapeFull,
+                shape = chipShape,
                 focusedScale = EuthopiarMotionTokens.ControlFocusScale,
                 pressScale = EuthopiarMotionTokens.KeyPressRecoilScale,
                 focusedBorderWidth = 0.dp,
@@ -817,15 +1030,15 @@ internal fun TvLibraryRemovableChip(
                 onClickLabel = "Remove $label",
                 onClick = onClick
             )
-            .clip(ShapeFull)
+            .clip(chipShape)
             .background(colors.containerColor)
-            .border(HairlineWidth, colors.borderColor, ShapeFull)
-            .padding(start = 14.dp, end = 11.dp)
+            .border(if (isDesktop) 1.dp else HairlineWidth, colors.borderColor, chipShape)
+            .padding(start = 12.dp, end = 10.dp)
     ) {
         Text(
             text = label,
             style = AppTypography.labelLarge.copy(
-                fontSize = 16.sp,
+                fontSize = if (isDesktop) 13.sp else 16.sp,
                 fontWeight = if (isFocused || !isSubtle) FontWeight.SemiBold else FontWeight.Medium,
                 color = colors.contentColor,
                 platformStyle = PlatformTextStyle(includeFontPadding = false)
@@ -836,8 +1049,8 @@ internal fun TvLibraryRemovableChip(
         Icon(
             imageVector = LucideIcons.Close,
             contentDescription = null,
-            tint = if (isFocused) EuthopiarGlassTokens.TextDark else Color.White.copy(alpha = 0.72f),
-            modifier = Modifier.size(16.dp)
+            tint = if (!isDesktop && isFocused) EuthopiarGlassTokens.TextDark else Color.White.copy(alpha = 0.72f),
+            modifier = Modifier.size(if (isDesktop) 14.dp else 16.dp)
         )
     }
 }
@@ -930,7 +1143,12 @@ internal fun TvLibraryContinueHeroCard(
         }
     }
 
-    val cardShape = RoundedCornerShape(22.dp)
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val cardShape = if (isDesktop) {
+        com.euthopiar.ui.theme.LauncherStyle.PanelShape
+    } else {
+        RoundedCornerShape(22.dp)
+    }
     val primaryGlass = rememberHeroFrostedGlassModifier(
         heroHazeState = null,
         shape = ShapeFull,
@@ -991,24 +1209,41 @@ internal fun TvLibraryContinueHeroCard(
                     .align(Alignment.CenterEnd)
                     .fillMaxWidth(0.60f)
                     .fillMaxHeight()
-                    .graphicsLayer {
-                        compositingStrategy = CompositingStrategy.Offscreen
-                        scaleX = backdropScale
-                        scaleY = backdropScale
-                    }
-                    .drawWithCache {
-                        val horizontalMask = Brush.horizontalGradient(
-                            0.00f to Color.Transparent,
-                            0.14f to Color(0x28000000),
-                            0.38f to Color(0xBC000000),
-                            0.72f to Color.Black,
-                            1.00f to Color.Black
-                        )
-                        onDrawWithContent {
-                            drawContent()
-                            drawRect(brush = horizontalMask, blendMode = BlendMode.DstIn)
+                    .then(
+                        if (isDesktop) {
+                            Modifier.drawWithCache {
+                                val surfaceFade = Brush.horizontalGradient(
+                                    0.00f to com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground,
+                                    0.38f to com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground.copy(alpha = 0.65f),
+                                    0.72f to Color.Transparent
+                                )
+                                onDrawWithContent {
+                                    drawContent()
+                                    drawRect(brush = surfaceFade)
+                                }
+                            }
+                        } else {
+                            Modifier
+                                .graphicsLayer {
+                                    compositingStrategy = CompositingStrategy.Offscreen
+                                    scaleX = backdropScale
+                                    scaleY = backdropScale
+                                }
+                                .drawWithCache {
+                                    val horizontalMask = Brush.horizontalGradient(
+                                        0.00f to Color.Transparent,
+                                        0.14f to Color(0x28000000),
+                                        0.38f to Color(0xBC000000),
+                                        0.72f to Color.Black,
+                                        1.00f to Color.Black
+                                    )
+                                    onDrawWithContent {
+                                        drawContent()
+                                        drawRect(brush = horizontalMask, blendMode = BlendMode.DstIn)
+                                    }
+                                }
                         }
-                    }
+                    )
             )
         }
 
@@ -1086,7 +1321,7 @@ internal fun TvLibraryContinueHeroCard(
                                 .fillMaxHeight()
                                 .fillMaxWidth(progress)
                                 .clip(ShapeFull)
-                                .background(Accent)
+                                .background(if (isDesktop) Color.White else Accent)
                         )
                     }
                     if (timeLeftLabel != null) {
@@ -1113,6 +1348,7 @@ internal fun TvLibraryContinueHeroCard(
                     reduceMotion = reduceMotion,
                     onClickLabel = "Resume $cleanTitle",
                     onClick = onResume,
+                    solid = isDesktop,
                     onFocusChange = { focused ->
                         isResumeFocused = focused
                         if (focused) onFocused("library:continue:resume")
@@ -1330,13 +1566,23 @@ internal fun TvLibraryPlaylistCard(
         onFocusChange = { if (it) onFocus() },
         modifier = modifier.testTag("tv_library_playlist_${playlist.id}")
     ) { _ ->
+        val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.linearGradient(
-                        colors = listOf(Color(0xFF1A1E2B), Color(0xFF0E1017))
-                    )
+                    if (isDesktop) {
+                        Brush.linearGradient(
+                            colors = listOf(
+                                com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated,
+                                com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground
+                            )
+                        )
+                    } else {
+                        Brush.linearGradient(
+                            colors = listOf(Color(0xFF1A1E2B), Color(0xFF0E1017))
+                        )
+                    }
                 )
         ) {
             if (!coverUrl.isNullOrBlank()) {

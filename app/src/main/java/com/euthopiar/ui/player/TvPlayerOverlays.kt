@@ -102,6 +102,7 @@ import com.euthopiar.ui.components.tvClickable
 import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.theme.Accent
 import com.euthopiar.ui.theme.AppTypography
+import com.euthopiar.ui.components.desktopHorizontalDragScroll
 import com.euthopiar.ui.theme.Dimens
 import com.euthopiar.ui.theme.EuthopiarMotionTokens
 import com.euthopiar.ui.theme.HairlineWidth
@@ -356,6 +357,7 @@ private fun TvCinemaEpisodesRail(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .desktopHorizontalDragScroll(pageListState)
                             .onFocusChanged { if (it.hasFocus) onBandFocused() }
                             .focusRequester(pageRowFocusRequester)
                             .focusRestorer()
@@ -406,6 +408,7 @@ private fun TvEpisodesSeasonBar(
 ) {
     val trackShape = remember { RoundedCornerShape(12.dp) }
     val selectedSeasonFocusRequester = remember { FocusRequester() }
+    val seasonsListState = rememberLazyListState()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -423,9 +426,11 @@ private fun TvEpisodesSeasonBar(
                 .padding(4.dp)
         ) {
             LazyRow(
+                state = seasonsListState,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
+                    .desktopHorizontalDragScroll(seasonsListState)
                     .focusRequester(barFocusRequester)
                     .focusProperties { enter = { selectedSeasonFocusRequester } }
                     .focusRestorer(onRestoreFailed = { selectedSeasonFocusRequester })

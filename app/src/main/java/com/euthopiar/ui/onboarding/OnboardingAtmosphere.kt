@@ -183,9 +183,15 @@ fun Modifier.onboardingGlassSurface(
     customFill: Color? = null,
     fallbackFill: Color? = null,
     borderAlpha: Float = 0.16f,
-): Modifier = composed {
+): Modifier = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+    this
+        .clip(shape)
+        .background(com.euthopiar.ui.theme.LauncherStyle.SurfaceBackground, shape)
+        .border(1.dp, com.euthopiar.ui.theme.LauncherStyle.BorderSubtle, shape)
+} else composed {
     val isLowEndDevice = LocalLowEndDevice.current
-    val canBlur = !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null && !isAmoled
+    val canBlur = com.euthopiar.ui.navigation.NavChrome.useLiveBlur &&
+        !isLowEndDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null && !isAmoled
     val resolvedCustomFill = customFill ?: OnboardingTokens.GlassFill
     val resolvedFallback = if (isAmoled) {
         Color.Black.copy(alpha = 0.92f)
@@ -220,7 +226,13 @@ fun Modifier.onboardingGlassSurface(
  * Backward compatibility extension for existing callers.
  */
 fun Modifier.onboardingTwilightBackground(): Modifier = this.drawBehind {
-    drawRect(color = OnboardingTokens.DarkBackground)
+    drawRect(
+        color = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+            com.euthopiar.ui.theme.LauncherStyle.PageBackground
+        } else {
+            OnboardingTokens.DarkBackground
+        }
+    )
 }
 
 /**
