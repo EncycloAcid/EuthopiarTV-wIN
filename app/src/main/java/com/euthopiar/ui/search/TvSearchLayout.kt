@@ -139,6 +139,7 @@ import com.euthopiar.ui.components.LocalTvFocusRowScope
 import com.euthopiar.ui.components.OfflineBanner
 import com.euthopiar.ui.components.SectionHeader
 import com.euthopiar.ui.components.TopTenRow
+import com.euthopiar.ui.components.desktopHorizontalDragScroll
 import com.euthopiar.ui.components.TvCardTopFlushNotchBadge
 import com.euthopiar.ui.components.TvFocusRowScope
 import com.euthopiar.ui.components.TvHeroGlassPillButton
@@ -946,7 +947,9 @@ fun TvSearchScreen(
                                 val firstChipIsYear = !hasTypeFilter && !hasSortOverride && hasYearFilter
                                 val firstChipIsGenre = !hasTypeFilter && !hasSortOverride && !hasYearFilter && hasGenreFilter
 
+                                val activeFiltersState = rememberLazyListState()
                                 LazyRow(
+                                    state = activeFiltersState,
                                     contentPadding = PaddingValues(
                                         start = startInset,
                                         end = endInset,
@@ -957,6 +960,7 @@ fun TvSearchScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .desktopHorizontalDragScroll(activeFiltersState)
                                         .focusRestorer()
                                         .focusGroup()
                                         .tvHorizontalLeftFeatherFade(enabled = !com.euthopiar.ui.navigation.NavChrome.desktopChrome, fadeColor = null)
@@ -1076,7 +1080,9 @@ fun TvSearchScreen(
                                     lazyItemKey = "tv_search_recents"
                                 )
                             ) {
+                                val recentSearchesState = rememberLazyListState()
                                 LazyRow(
+                                    state = recentSearchesState,
                                     contentPadding = PaddingValues(
                                         start = startInset,
                                         end = endInset,
@@ -1087,6 +1093,7 @@ fun TvSearchScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .desktopHorizontalDragScroll(recentSearchesState)
                                         .focusRestorer()
                                         .focusGroup()
                                         .tvHorizontalLeftFeatherFade(enabled = !com.euthopiar.ui.navigation.NavChrome.desktopChrome, fadeColor = null)

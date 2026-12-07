@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.relocation.BringIntoViewResponder
 import androidx.compose.foundation.relocation.bringIntoViewResponder
@@ -150,6 +151,7 @@ import com.euthopiar.ui.components.TvModalGlassContainer
 import com.euthopiar.ui.components.TvModalPillButton
 import com.euthopiar.ui.components.TvShowcaseCardFrame
 import com.euthopiar.ui.components.buildBottomRoundedNotchPath
+import com.euthopiar.ui.components.desktopHorizontalDragScroll
 import com.euthopiar.ui.components.drawHorizontalCategoryLens
 import com.euthopiar.ui.components.rememberHeroFrostedGlassModifier
 import com.euthopiar.ui.components.rememberPosterTint
@@ -879,7 +881,9 @@ internal fun TvLibraryActiveRefineStrip(
         val firstIsFilter = savedFilter != LibraryFilter.ALL
         val firstIsSort = !firstIsFilter && sortOrder != LibrarySortOrder.RECENTLY_ADDED
 
+        val activeFiltersState = rememberLazyListState()
         LazyRow(
+            state = activeFiltersState,
             contentPadding = PaddingValues(
                 start = startInset,
                 end = endInset,
@@ -890,6 +894,7 @@ internal fun TvLibraryActiveRefineStrip(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
+                .desktopHorizontalDragScroll(activeFiltersState)
                 .focusRestorer()
                 .focusGroup()
                 .tvHorizontalLeftFeatherFade(enabled = !com.euthopiar.ui.navigation.NavChrome.desktopChrome, fadeColor = null)

@@ -229,6 +229,7 @@ fun ContinueWatchingRow(
             horizontalArrangement = Arrangement.spacedBy(horizontalGap),
             modifier = Modifier
                 .fillMaxWidth()
+                .desktopHorizontalDragScroll(continueWatchingState)
                 .focusRestorer()
                 .focusGroup()
                 .tvHorizontalLeftFeatherFade(

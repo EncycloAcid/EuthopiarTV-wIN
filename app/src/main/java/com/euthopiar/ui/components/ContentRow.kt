@@ -165,6 +165,7 @@ fun ContentRow(
             horizontalArrangement = Arrangement.spacedBy(horizontalGap),
             modifier = Modifier
                 .fillMaxWidth()
+                .desktopHorizontalDragScroll(rowListState)
                 .focusRestorer()
                 .focusGroup()
                 .tvHorizontalLeftFeatherFade(

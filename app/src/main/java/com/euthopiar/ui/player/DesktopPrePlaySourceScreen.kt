@@ -84,6 +84,7 @@ import com.euthopiar.core.js.PluginScraper
 import com.euthopiar.core.streams.AddonStreamGroup
 import com.euthopiar.core.streams.StreamsUiState
 import com.euthopiar.ui.components.DesktopBackButton
+import com.euthopiar.ui.components.desktopHorizontalDragScroll
 import com.euthopiar.ui.components.formatImdbScoreValue
 import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.theme.AppTypography
@@ -960,6 +961,7 @@ private fun DesktopPrePlaySourcesPane(
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
+    val tabsListState = rememberLazyListState()
     val hasActiveFilters = criteria.repositoryKey != TV_ALL_REPOSITORIES_KEY ||
         criteria.qualityTab != TvPrePlayQualityTab.ALL ||
         criteria.audioFilter != TvPrePlayAudioFilter.ALL
@@ -972,9 +974,12 @@ private fun DesktopPrePlaySourcesPane(
     ) {
         // Provider / Addon Tabs Strip
         LazyRow(
+            state = tabsListState,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .desktopHorizontalDragScroll(tabsListState)
         ) {
             items(repositoryTabs, key = { it.key }) { tab ->
                 DesktopProviderTabChip(

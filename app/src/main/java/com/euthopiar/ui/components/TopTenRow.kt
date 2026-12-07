@@ -314,6 +314,7 @@ fun TopTenRow(
             horizontalArrangement = Arrangement.spacedBy(horizontalGap),
             modifier = Modifier
                 .fillMaxWidth()
+                .desktopHorizontalDragScroll(topTenRowState)
                 .focusRestorer()
                 .focusGroup()
                 .tvHorizontalLeftFeatherFade(enabled = isTv && showLeftFeather, fadeColor = if (isTv) null else edgeFadeColor)

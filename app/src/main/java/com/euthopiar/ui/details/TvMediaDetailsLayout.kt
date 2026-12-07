@@ -133,6 +133,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.euthopiar.ui.components.desktopHorizontalDragScroll
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -1425,7 +1426,9 @@ internal fun TvMediaDetailsView(
                                             bottom = 6.dp
                                         ),
                                         horizontalArrangement = Arrangement.spacedBy(epGap),
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .desktopHorizontalDragScroll(episodeListState)
                                     ) {
                                         itemsIndexed(
                                             items = displayedEpisodes,
@@ -1476,6 +1479,7 @@ internal fun TvMediaDetailsView(
                             topBreath = 18.dp,
                             bottomBreath = 28.dp
                         )
+                        val castListState = rememberLazyListState()
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1493,6 +1497,7 @@ internal fun TvMediaDetailsView(
                                 LocalBringIntoViewSpec provides rowBringIntoViewSpec
                             ) {
                                 LazyRow(
+                                    state = castListState,
                                     contentPadding = PaddingValues(
                                         start = horizontalMargin,
                                         end = horizontalMargin,
@@ -1500,7 +1505,9 @@ internal fun TvMediaDetailsView(
                                         bottom = 8.dp
                                     ),
                                     horizontalArrangement = Arrangement.spacedBy(18.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .desktopHorizontalDragScroll(castListState)
                                 ) {
                                     itemsIndexed(
                                         items = visibleCastMembers,
@@ -1551,6 +1558,7 @@ internal fun TvMediaDetailsView(
                             topBreath = 18.dp,
                             bottomBreath = 30.dp
                         )
+                        val recListState = rememberLazyListState()
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1568,6 +1576,7 @@ internal fun TvMediaDetailsView(
                                 LocalBringIntoViewSpec provides rowBringIntoViewSpec
                             ) {
                                 LazyRow(
+                                    state = recListState,
                                     contentPadding = PaddingValues(
                                         start = horizontalMargin,
                                         end = horizontalMargin,
@@ -1575,7 +1584,9 @@ internal fun TvMediaDetailsView(
                                         bottom = 6.dp
                                     ),
                                     horizontalArrangement = Arrangement.spacedBy(recGap),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .desktopHorizontalDragScroll(recListState)
                                 ) {
                                     itemsIndexed(
                                         items = detail.recommendations,
