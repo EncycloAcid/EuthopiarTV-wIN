@@ -451,10 +451,10 @@ internal fun PlayerViewModel.updateServerLatency(optionId: String, latencyMs: Lo
             selectedQuality = updatedSelectedQuality
         )
     }
-    rebuildUnifiedQualityOptions()
     val prePlayState = _uiState.value
-    if (prePlayState.isPrePlaySourceSelectionActive &&
-        prePlayState.prePlayElapsedSeconds in 5..12 &&
+    if (!prePlayState.isPrePlaySourceSelectionActive) {
+        rebuildUnifiedQualityOptions()
+    } else if (prePlayState.prePlayElapsedSeconds in 5..12 &&
         !prePlayState.isPrePlayBestServerLocked
     ) {
         refreshPrePlayBestCandidate()

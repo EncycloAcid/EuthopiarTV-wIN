@@ -26,12 +26,15 @@ import com.euthopiar.ui.util.toUserError
 import com.euthopiar.data.local.PlaybackHistoryEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 
@@ -517,6 +520,95 @@ internal fun PlayerViewModel.loadStreamImpl(
                 MediaType.MOVIE -> "movie"
             }
 
+            val prePlayBatchMutex = Mutex()
+            val pendingPrePlayOptions = mutableListOf<ServerSourceOption>()
+            val probedServerIds = mutableSetOf<String>()
+            var lastPrePlayFlushMs = 0L
+            var prePlayFlushCount = 0
+            var pendingPrePlayFlushJob: Job? = null
+
+            suspend fun flushPendingPrePlayBatch(force: Boolean) {
+                val batch: List<ServerSourceOption>
+                prePlayBatchMutex.withLock {
+                    if (pendingPrePlayOptions.isEmpty()) return
+                    val now = System.currentTimeMillis()
+                    if (!force && prePlayFlushCount >= 2 && pendingPrePlayOptions.size < 30 && (now - lastPrePlayFlushMs) < 180L) {
+                        return
+                    }
+                    batch = pendingPrePlayOptions.toList()
+                    pendingPrePlayOptions.clear()
+                    lastPrePlayFlushMs = now
+                    prePlayFlushCount++
+                    streamResult = StreamResult(collectedStreams.toList(), collectedSubtitles.toList())
+                }
+
+                _uiState.update { state ->
+                    val updatedList = deduplicateAndSortServers(state.availableServers + batch, hasDebrid = hasDebrid)
+                    val updatedSelected = if (state.isPrePlaySourceSelectionActive) {
+                        updatedList.find { it.id == state.selectedServer?.id } ?: state.selectedServer
+                    } else {
+                        updatedList.find { it.id == state.selectedServer?.id }
+                            ?: state.selectedServer
+                            ?: batch.lastOrNull()
+                    }
+                    state.copy(
+                        availableServers = updatedList,
+                        selectedServer = updatedSelected
+                    )
+                }
+
+                val st = _uiState.value
+                android.util.Log.i(
+                    "PlayerViewModel",
+                    "SourceBatchFlushed: batch=${batch.size}, total=${st.availableServers.size}, latest=${batch.lastOrNull()?.label}"
+                )
+                val probeCandidates = prePlayBatchMutex.withLock {
+                    st.availableServers.take(10).filter { probedServerIds.add(it.id) }
+                }
+                probeCandidates.forEach { probeServerLatency(it) }
+
+                if (st.isPrePlaySourceSelectionActive && st.prePlayElapsedSeconds in 5..12 && !st.isPrePlayBestServerLocked) {
+                    refreshPrePlayBestCandidate(hasDebrid)
+                }
+            }
+
+            suspend fun enqueuePrePlayOption(s: StreamSource) {
+                var shouldFlushNow = false
+                prePlayBatchMutex.withLock {
+                    collectedStreams.add(s)
+                    val option = PlayerStreamHelpers.createServerSourceOption(
+                        s = s,
+                        sIndex = collectedStreams.size,
+                        originalLanguage = currentOriginalLanguage,
+                        mediaType = currentType,
+                        hasDebrid = hasDebrid
+                    )
+                    pendingPrePlayOptions.add(option)
+                    val now = System.currentTimeMillis()
+                    if (prePlayFlushCount < 2 || pendingPrePlayOptions.size >= 30 || (now - lastPrePlayFlushMs) >= 180L) {
+                        pendingPrePlayFlushJob?.cancel()
+                        pendingPrePlayFlushJob = null
+                        shouldFlushNow = true
+                    } else if (pendingPrePlayFlushJob?.isActive != true) {
+                        pendingPrePlayFlushJob = launch(Dispatchers.IO) {
+                            delay(180L)
+                            flushPendingPrePlayBatch(force = true)
+                        }
+                    }
+                }
+                if (shouldFlushNow) {
+                    flushPendingPrePlayBatch(force = true)
+                }
+            }
+
+            suspend fun finalizePrePlayBatch() {
+                prePlayBatchMutex.withLock {
+                    pendingPrePlayFlushJob?.cancel()
+                    pendingPrePlayFlushJob = null
+                }
+                flushPendingPrePlayBatch(force = true)
+            }
+
             repository.getStreamFlow(
                 episodeData = targetEpisodeData,
                 providerName = provider,
@@ -530,10 +622,16 @@ internal fun PlayerViewModel.loadStreamImpl(
                     when (emission) {
                         is com.euthopiar.core.model.StreamEmission.SourceFound -> {
                             val s = emission.source
-                            collectedStreams.add(s)
-                            streamResult = StreamResult(collectedStreams, collectedSubtitles)
+                            if (_uiState.value.isPrePlaySourceSelectionActive) {
+                                enqueuePrePlayOption(s)
+                                return@collect
+                            }
 
-                            val sIndex = collectedStreams.size
+                            val sIndex = prePlayBatchMutex.withLock {
+                                collectedStreams.add(s)
+                                streamResult = StreamResult(collectedStreams.toList(), collectedSubtitles.toList())
+                                collectedStreams.size
+                            }
                             val option = PlayerStreamHelpers.createServerSourceOption(
                                 s = s,
                                 sIndex = sIndex,
@@ -545,14 +643,10 @@ internal fun PlayerViewModel.loadStreamImpl(
                             _uiState.update { state ->
                                 val updatedList = deduplicateAndSortServers(state.availableServers + option, hasDebrid = hasDebrid)
                                 android.util.Log.i("PlayerViewModel", "SourceFound: total=${updatedList.size}, torrents=${updatedList.count { it.streamSource.infoHash != null || it.streamSource.url.startsWith("magnet:") }}, latest=${option.label}")
-                                val updatedSelected = if (state.isPrePlaySourceSelectionActive) {
-                                    updatedList.find { it.id == state.selectedServer?.id } ?: state.selectedServer
-                                } else {
-                                    updatedList.find { it.id == state.selectedServer?.id }
-                                        ?: updatedList.find { PlayerStreamHelpers.computeTransportKey(it.streamSource) == state.selectedServer?.let { s -> PlayerStreamHelpers.computeTransportKey(s.streamSource) } }
-                                        ?: state.selectedServer
-                                        ?: option
-                                }
+                                val updatedSelected = updatedList.find { it.id == state.selectedServer?.id }
+                                    ?: updatedList.find { PlayerStreamHelpers.computeTransportKey(it.streamSource) == state.selectedServer?.let { s -> PlayerStreamHelpers.computeTransportKey(s.streamSource) } }
+                                    ?: state.selectedServer
+                                    ?: option
                                 state.copy(
                                     availableServers = updatedList,
                                     selectedServer = updatedSelected
@@ -560,19 +654,9 @@ internal fun PlayerViewModel.loadStreamImpl(
                             }
                             rebuildUnifiedQualityOptions()
 
-                            // Throttle latency probes: probe top servers initially so Pre-Play Best-Source evaluation has real ping data
-                            val probeLimit = if (_uiState.value.isPrePlaySourceSelectionActive) 12 else 8
-                            val topProbeTargets = _uiState.value.availableServers.take(probeLimit)
-                            if (topProbeTargets.any { it.id == option.id }) {
+                            val topProbeTargets = _uiState.value.availableServers.take(8)
+                            if (topProbeTargets.any { it.id == option.id } && prePlayBatchMutex.withLock { probedServerIds.add(option.id) }) {
                                 probeServerLatency(option)
-                            }
-
-                            if (_uiState.value.isPrePlaySourceSelectionActive) {
-                                val st = _uiState.value
-                                if (st.prePlayElapsedSeconds in 5..12 && !st.isPrePlayBestServerLocked) {
-                                    refreshPrePlayBestCandidate(hasDebrid)
-                                }
-                                return@collect
                             }
 
                             // FAST PLAYBACK: Readiness Window (450ms) & Auto-Start
@@ -678,17 +762,20 @@ internal fun PlayerViewModel.loadStreamImpl(
 
                             val isDuplicateVariant = (isCc && alreadyHasCc) || (!isCc && alreadyHasRegular)
                             if (!isDuplicateVariant && collectedSubtitles.none { it.url == emission.track.url }) {
-                                collectedSubtitles.add(emission.track)
-                                streamResult = StreamResult(collectedStreams, collectedSubtitles)
+                                val subIndex = prePlayBatchMutex.withLock {
+                                    collectedSubtitles.add(emission.track)
+                                    streamResult = StreamResult(collectedStreams.toList(), collectedSubtitles.toList())
+                                    collectedSubtitles.size
+                                }
                                 val opt = SubtitleOption(
-                                    id = "sub_${collectedSubtitles.size}",
+                                    id = "sub_$subIndex",
                                     label = emission.track.language,
                                     language = emission.track.language,
                                     url = emission.track.url,
                                     headers = emission.track.headers
                                 )
                                 val isEng = emission.track.language.contains("eng", ignoreCase = true)
-                                val shouldAutoSelect = _uiState.value.selectedSubtitle.id == "off" && (isEng || collectedSubtitles.size == 1)
+                                val shouldAutoSelect = _uiState.value.selectedSubtitle.id == "off" && (isEng || subIndex == 1)
                                 _uiState.update { state ->
                                     state.copy(
                                         availableSubtitles = (state.availableSubtitles + opt).distinctBy { it.url ?: it.id },
@@ -705,6 +792,7 @@ internal fun PlayerViewModel.loadStreamImpl(
                         }
                     }
                 }
+            finalizePrePlayBatch()
 
             if (!hasStartedPlayback && _uiState.value.availableServers.isEmpty()) {
                 if (isTv) {
@@ -734,9 +822,15 @@ internal fun PlayerViewModel.loadStreamImpl(
                                 when (emission) {
                                     is com.euthopiar.core.model.StreamEmission.SourceFound -> {
                                         val s = emission.source
-                                        collectedStreams.add(s)
-                                        streamResult = StreamResult(collectedStreams, collectedSubtitles)
-                                        val sIndex = collectedStreams.size
+                                        if (_uiState.value.isPrePlaySourceSelectionActive) {
+                                            enqueuePrePlayOption(s)
+                                            return@collect
+                                        }
+                                        val sIndex = prePlayBatchMutex.withLock {
+                                            collectedStreams.add(s)
+                                            streamResult = StreamResult(collectedStreams.toList(), collectedSubtitles.toList())
+                                            collectedStreams.size
+                                        }
                                         val option = PlayerStreamHelpers.createServerSourceOption(
                                             s = s,
                                             sIndex = sIndex,
@@ -746,27 +840,15 @@ internal fun PlayerViewModel.loadStreamImpl(
                                         )
                                         _uiState.update { state ->
                                             val updatedList = deduplicateAndSortServers(state.availableServers + option, hasDebrid = hasDebrid)
-                                            val updatedSelected = if (state.isPrePlaySourceSelectionActive) {
-                                                updatedList.find { it.id == state.selectedServer?.id } ?: state.selectedServer
-                                            } else {
-                                                updatedList.find { it.id == state.selectedServer?.id }
-                                                    ?: updatedList.find { PlayerStreamHelpers.computeTransportKey(it.streamSource) == state.selectedServer?.let { s -> PlayerStreamHelpers.computeTransportKey(s.streamSource) } }
-                                                    ?: state.selectedServer
-                                                    ?: option
-                                            }
+                                            val updatedSelected = updatedList.find { it.id == state.selectedServer?.id }
+                                                ?: updatedList.find { PlayerStreamHelpers.computeTransportKey(it.streamSource) == state.selectedServer?.let { s -> PlayerStreamHelpers.computeTransportKey(s.streamSource) } }
+                                                ?: state.selectedServer
+                                                ?: option
                                             state.copy(availableServers = updatedList, selectedServer = updatedSelected)
                                         }
-                                        val probeLimit = if (_uiState.value.isPrePlaySourceSelectionActive) 12 else 8
-                                        val topProbeTargets = _uiState.value.availableServers.take(probeLimit)
-                                        if (topProbeTargets.any { it.id == option.id }) {
+                                        val topProbeTargets = _uiState.value.availableServers.take(8)
+                                        if (topProbeTargets.any { it.id == option.id } && prePlayBatchMutex.withLock { probedServerIds.add(option.id) }) {
                                             probeServerLatency(option)
-                                        }
-                                        if (_uiState.value.isPrePlaySourceSelectionActive) {
-                                            val st = _uiState.value
-                                            if (st.prePlayElapsedSeconds in 5..12 && !st.isPrePlayBestServerLocked) {
-                                                refreshPrePlayBestCandidate(hasDebrid)
-                                            }
-                                            return@collect
                                         }
                                         val curSelected = _uiState.value.selectedServer
                                         val needsStart = !userExplicitServerSelection && (!hasStartedPlayback || _uiState.value.errorMessage != null || _uiState.value.userError != null || (curSelected != null && curSelected.id in failedServerIds))
@@ -800,17 +882,20 @@ internal fun PlayerViewModel.loadStreamImpl(
 
                                         val isDuplicateVariant = (isCc && alreadyHasCc) || (!isCc && alreadyHasRegular)
                                         if (!isDuplicateVariant && collectedSubtitles.none { it.url == emission.track.url }) {
-                                            collectedSubtitles.add(emission.track)
-                                            streamResult = StreamResult(collectedStreams, collectedSubtitles)
+                                            val subIndex = prePlayBatchMutex.withLock {
+                                                collectedSubtitles.add(emission.track)
+                                                streamResult = StreamResult(collectedStreams.toList(), collectedSubtitles.toList())
+                                                collectedSubtitles.size
+                                            }
                                             val opt = SubtitleOption(
-                                                id = "sub_${collectedSubtitles.size}",
+                                                id = "sub_$subIndex",
                                                 label = emission.track.language,
                                                 language = emission.track.language,
                                                 url = emission.track.url,
                                                 headers = emission.track.headers
                                             )
                                             val isEng = emission.track.language.contains("eng", ignoreCase = true)
-                                            val shouldAutoSelect = _uiState.value.selectedSubtitle.id == "off" && (isEng || collectedSubtitles.size == 1)
+                                            val shouldAutoSelect = _uiState.value.selectedSubtitle.id == "off" && (isEng || subIndex == 1)
                                             _uiState.update { state ->
                                                 state.copy(
                                                     availableSubtitles = (state.availableSubtitles + opt).distinctBy { it.url ?: it.id },
@@ -825,6 +910,7 @@ internal fun PlayerViewModel.loadStreamImpl(
                                     is com.euthopiar.core.model.StreamEmission.StatusUpdate -> {}
                                 }
                             }
+                        finalizePrePlayBatch()
                     }
                 }
             }

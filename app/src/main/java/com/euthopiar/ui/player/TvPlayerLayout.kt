@@ -241,6 +241,21 @@ fun TvPrePlaySourceSelectionScreen(
     installedScrapersOverride: List<PluginScraper>? = null,
     onNavigateToPluginManager: (() -> Unit)? = null
 ) {
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        DesktopPrePlaySourceScreen(
+            uiState = uiState,
+            streamsUiState = streamsUiState,
+            onSelectServer = onSelectServer,
+            onPauseAutoPlay = onPauseAutoPlay,
+            onRetrySearch = onRetrySearch,
+            onBack = onBack,
+            modifier = modifier,
+            installedScrapersOverride = installedScrapersOverride,
+            onNavigateToPluginManager = onNavigateToPluginManager
+        )
+        return
+    }
+
     BackHandler { onBack() }
 
     val isAmoled = LocalAmoledMode.current
