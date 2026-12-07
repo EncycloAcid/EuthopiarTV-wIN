@@ -1627,6 +1627,15 @@ internal fun TvMediaDetailsView(
                         }
                     }
             )
+            if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+                com.euthopiar.ui.components.DesktopBackButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 24.dp, top = 16.dp)
+                        .zIndex(20f)
+                )
+            }
         }
     }
 

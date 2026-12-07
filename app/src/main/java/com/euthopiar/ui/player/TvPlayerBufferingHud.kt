@@ -28,6 +28,11 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +68,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,7 +103,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -514,6 +522,7 @@ fun TvPlayerBufferingOverlay(
     uiState: PlayerUiState,
     hasActiveError: Boolean,
     onSwitchSource: () -> Unit,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val shouldShow = !uiState.isPrePlaySourceSelectionActive &&
@@ -522,14 +531,19 @@ fun TvPlayerBufferingOverlay(
 
     if (!shouldShow) return
 
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val isStartup = !uiState.hasRenderedFirstFrame
-    val delayMs = if (isStartup) 4000L else 5000L
-    var showSwitchSource by remember(isStartup, uiState.selectedServer?.id) { mutableStateOf(false) }
+    val delayMs = if (isDesktop) 0L else if (isStartup) 4000L else 5000L
+    var showSwitchSource by remember(isStartup, uiState.selectedServer?.id) { mutableStateOf(isDesktop) }
 
     LaunchedEffect(isStartup, uiState.selectedServer?.id, shouldShow) {
-        showSwitchSource = false
-        delay(delayMs)
-        showSwitchSource = true
+        if (delayMs == 0L) {
+            showSwitchSource = true
+        } else {
+            showSwitchSource = false
+            delay(delayMs)
+            showSwitchSource = true
+        }
     }
 
     if (isStartup) {
@@ -537,6 +551,7 @@ fun TvPlayerBufferingOverlay(
             uiState = uiState,
             showSwitchSource = showSwitchSource,
             onSwitchSource = onSwitchSource,
+            onBack = onBack,
             modifier = modifier
         )
     } else {
@@ -554,6 +569,7 @@ private fun TvBufferingTierOneScreen(
     uiState: PlayerUiState,
     showSwitchSource: Boolean,
     onSwitchSource: () -> Unit,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val switchFocusRequester = remember { FocusRequester() }
@@ -577,6 +593,14 @@ private fun TvBufferingTierOneScreen(
             .testTag("tv_buffering_tier_1")
     ) {
         TvBufferingTierOneBackdrop(backdropImage = backdropImage)
+        if (com.euthopiar.ui.navigation.NavChrome.desktopChrome && onBack != null) {
+            com.euthopiar.ui.components.DesktopBackButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 24.dp, top = 16.dp)
+            )
+        }
         Row(
             horizontalArrangement = Arrangement.spacedBy(34.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -895,6 +919,7 @@ fun TvPlayerHudOverlay(
         )
     },
     onScrubSettle: (Long) -> Unit = onScrubEnd,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val visible = uiState.controlsVisible &&
@@ -915,7 +940,7 @@ fun TvPlayerHudOverlay(
                 slideOutVertically(tween(Motion.DurationHudExit, easing = HudExitEasing)) { -it / 4 },
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
-            TvPlayerTopHeaderBar(uiState = uiState, isTvSeries = isTvSeries)
+            TvPlayerTopHeaderBar(uiState = uiState, isTvSeries = isTvSeries, onBack = onBack)
         }
 
         AnimatedVisibility(
@@ -957,17 +982,28 @@ fun TvPlayerHudOverlay(
 @Composable
 private fun TvPlayerTopHeaderBar(
     uiState: PlayerUiState,
-    isTvSeries: Boolean
+    isTvSeries: Boolean,
+    onBack: (() -> Unit)? = null
 ) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val clearRightChrome = isDesktop && !com.euthopiar.ui.navigation.NavChrome.isWindowFullscreen
     val chipShape = remember { RoundedCornerShape(8.dp) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Dimens.TvOverscanPadding, vertical = Dimens.TvOverscanPadding)
+            .padding(
+                start = if (isDesktop) 24.dp else Dimens.TvOverscanPadding,
+                end = if (clearRightChrome) 136.dp else Dimens.TvOverscanPadding,
+                top = if (isDesktop) 16.dp else Dimens.TvOverscanPadding,
+                bottom = Dimens.TvOverscanPadding
+            )
             .testTag("tv_player_top_header")
     ) {
+        if (isDesktop && onBack != null) {
+            com.euthopiar.ui.components.DesktopBackButton(onClick = onBack)
+        }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
             Text(
                 text = uiState.mediaTitle.ifBlank { "Now Playing" },
@@ -1240,13 +1276,23 @@ private fun TvPlayerFocusableScrubber(
 ) {
     val timeline = timelineProvider()
     var isFocused by remember { mutableStateOf(false) }
+    var trackWidthPx by remember { mutableIntStateOf(0) }
+    val hoverInteraction = remember { MutableInteractionSource() }
+    val isHovered by hoverInteraction.collectIsHoveredAsState()
     val safeDuration = timeline.durationMs.coerceAtLeast(1L)
     val displayPos = if (timeline.isScrubbing) timeline.scrubPositionMs else timeline.currentPositionMs
     val progressFraction = (displayPos.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
     val bufferedFraction = (timeline.bufferedPositionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    val activeTrack = isFocused || isHovered || timeline.isScrubbing
+
+    fun xToMs(x: Float): Long {
+        if (trackWidthPx <= 0) return displayPos
+        val frac = (x / trackWidthPx.toFloat()).coerceIn(0f, 1f)
+        return (frac * safeDuration.toDouble()).toLong().coerceIn(0L, safeDuration)
+    }
 
     LaunchedEffect(isFocused) {
-        if (!isFocused && timeline.isScrubbing) {
+        if (!isFocused && !isHovered && timeline.isScrubbing) {
             onScrubEnd(timeline.scrubPositionMs)
         }
     }
@@ -1256,6 +1302,41 @@ private fun TvPlayerFocusableScrubber(
         modifier = Modifier
             .fillMaxWidth()
             .height(38.dp)
+            .onSizeChanged { trackWidthPx = it.width }
+            .hoverable(hoverInteraction)
+            .pointerInput(safeDuration) {
+                detectTapGestures { offset ->
+                    val targetMs = xToMs(offset.x)
+                    onInteraction()
+                    onScrubStart(targetMs)
+                    onScrubProgress(targetMs)
+                    onScrubEnd(targetMs)
+                }
+            }
+            .pointerInput(safeDuration) {
+                var lastDragMs = 0L
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        lastDragMs = xToMs(offset.x)
+                        onInteraction()
+                        onScrubStart(lastDragMs)
+                        onScrubProgress(lastDragMs)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        lastDragMs = xToMs(change.position.x)
+                        onInteraction()
+                        onScrubProgress(lastDragMs)
+                    },
+                    onDragEnd = {
+                        onInteraction()
+                        onScrubEnd(lastDragMs)
+                    },
+                    onDragCancel = {
+                        onScrubEnd(lastDragMs)
+                    }
+                )
+            }
             .focusRequester(focusRequester)
             .focusProperties { up = upFocusRequester; down = downFocusRequester }
             .onFocusChanged { focused ->
@@ -1278,12 +1359,12 @@ private fun TvPlayerFocusableScrubber(
             .testTag("tv_player_scrubber")
     ) {
         TvScrubberTrackCanvas(
-            isFocused = isFocused,
+            isFocused = activeTrack,
             isScrubbing = timeline.isScrubbing,
             progressFraction = progressFraction,
             bufferedFraction = bufferedFraction
         )
-        if (isFocused || timeline.isScrubbing) {
+        if (activeTrack) {
             TvScrubberSeekTooltip(
                 displayPos = displayPos,
                 currentPositionMs = timeline.currentPositionMs,
@@ -1551,8 +1632,27 @@ private fun TvHudRightPanelButtons(
         icon = LucideIcons.Settings, label = "Settings", isPrimary = false,
         isSelected = activeSidePanel == PlayerSidePanelType.SETTINGS,
         onFocusChange = { if (it) onInteraction() }, onClick = onOpenSettings,
-        modifier = Modifier.focusRequester(panelFocusHandles.settings).focusProperties { right = FocusRequester.Cancel; down = FocusRequester.Cancel; up = settingsUp }.testTag("tv_hud_settings_pill")
+        modifier = Modifier.focusRequester(panelFocusHandles.settings).focusProperties {
+            if (!com.euthopiar.ui.navigation.NavChrome.desktopChrome) right = FocusRequester.Cancel
+            down = FocusRequester.Cancel
+            up = settingsUp
+        }.testTag("tv_hud_settings_pill")
     )
+    if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) {
+        val isFs = com.euthopiar.ui.navigation.NavChrome.isWindowFullscreen
+        TvHudMinimalActionButton(
+            icon = if (isFs) LucideIcons.FullscreenExit else LucideIcons.Fullscreen,
+            label = if (isFs) "Exit Full" else "Fullscreen",
+            isPrimary = false,
+            isSelected = isFs,
+            onFocusChange = { if (it) onInteraction() },
+            onClick = {
+                onInteraction()
+                com.euthopiar.ui.navigation.NavChrome.onToggleWindowFullscreen()
+            },
+            modifier = Modifier.focusProperties { right = FocusRequester.Cancel; down = FocusRequester.Cancel; up = settingsUp }
+        )
+    }
 }
 
 @Composable

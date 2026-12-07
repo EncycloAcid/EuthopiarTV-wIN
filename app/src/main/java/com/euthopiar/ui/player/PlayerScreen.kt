@@ -17,7 +17,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -221,6 +224,7 @@ fun PlayerScreen(
     }
 
     val handleBackNavigation: () -> Unit = {
+        val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
         when {
             windowDimensions.isTV && (uiState.showSkipIntro || uiState.showSkipOutro) -> viewModel.dismissSkipIntro()
             windowDimensions.isTV && uiState.showUpNextCard -> viewModel.dismissUpNextCard()
@@ -229,8 +233,10 @@ fun PlayerScreen(
             windowDimensions.isTV && uiState.qualityConflictNotice != null -> viewModel.dismissQualityConflictNotice()
             uiState.isEpisodeSelectorOpen -> viewModel.setEpisodeSelectorOpen(false)
             uiState.activeSidePanel != PlayerSidePanelType.NONE -> viewModel.closeSidePanel()
+            isDesktop && com.euthopiar.ui.navigation.NavChrome.isWindowFullscreen -> com.euthopiar.ui.navigation.NavChrome.onToggleWindowFullscreen()
             !windowDimensions.isTV && uiState.isScreenLocked -> triggerShowUnlockButton()
             windowDimensions.isTV && uiState.isScrubbing -> viewModel.cancelScrubbing()
+            isDesktop -> onBack()
             windowDimensions.isTV && (isTvStartupBuffering || isTvErrorVisible) -> {
                 if (!uiState.isOfflinePlayback) {
                     viewModel.openPrePlaySourceSelectorFromPlayer()
@@ -492,6 +498,19 @@ fun PlayerScreen(
                         val seekDeltaMs = baseStepMs * multiplier
 
                         when {
+                            com.euthopiar.ui.navigation.NavChrome.desktopChrome && noOpenSheet && event.key == Key.F -> {
+                                if (event.nativeKeyEvent.repeatCount == 0) {
+                                    com.euthopiar.ui.navigation.NavChrome.onToggleWindowFullscreen()
+                                }
+                                return@onPreviewKeyEvent true
+                            }
+                            com.euthopiar.ui.navigation.NavChrome.desktopChrome && noOpenSheet && event.key == Key.K -> {
+                                if (event.nativeKeyEvent.repeatCount == 0) {
+                                    viewModel.togglePlayPause()
+                                    viewModel.showControls()
+                                }
+                                return@onPreviewKeyEvent true
+                            }
                             isCaptionsKey -> {
                                 if (event.nativeKeyEvent.repeatCount == 0) {
                                     ignoreNextPreviewPlaybackKeyUp = true
@@ -886,6 +905,46 @@ fun PlayerScreen(
                 )
             }
 
+            // Desktop mouse interaction layer: move mouse to reveal HUD, click to play/pause, double-click for fullscreen.
+            if (com.euthopiar.ui.navigation.NavChrome.desktopChrome && !isTvStartupBuffering && !isTvErrorVisible) {
+                var lastMoveNotifyMs by remember { mutableLongStateOf(0L) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(uiState.activeSidePanel, uiState.isEpisodeSelectorOpen) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                    if (event.type == PointerEventType.Move) {
+                                        val now = System.currentTimeMillis()
+                                        if (now - lastMoveNotifyMs > 180L) {
+                                            lastMoveNotifyMs = now
+                                            viewModel.showControls()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .pointerInput(uiState.activeSidePanel, uiState.isEpisodeSelectorOpen) {
+                            detectTapGestures(
+                                onTap = {
+                                    if (uiState.activeSidePanel != PlayerSidePanelType.NONE) {
+                                        viewModel.closeSidePanel()
+                                    } else if (uiState.isEpisodeSelectorOpen) {
+                                        viewModel.setEpisodeSelectorOpen(false)
+                                    } else {
+                                        viewModel.togglePlayPause()
+                                        viewModel.showControls()
+                                    }
+                                },
+                                onDoubleTap = {
+                                    com.euthopiar.ui.navigation.NavChrome.onToggleWindowFullscreen()
+                                }
+                            )
+                        }
+                )
+            }
+
             run {
                     val activeError = tvActiveError
                     val showTvHud = !isTvStartupBuffering && !isTvErrorVisible
@@ -917,6 +976,7 @@ fun PlayerScreen(
                         uiState = uiState,
                         hasActiveError = activeError != null,
                         onSwitchSource = { viewModel.openPrePlaySourceSelectorFromPlayer() },
+                        onBack = onBack,
                         modifier = Modifier.zIndex(8f)
                     )
 
@@ -940,6 +1000,7 @@ fun PlayerScreen(
                             showRemainingTime = showRemainingTime,
                             hasTvModalOverlay = hasTvModalOverlay,
                             onToggleRemainingTime = { showRemainingTime = !showRemainingTime },
+                            onBack = onBack,
                             playPauseFocusRequester = playPauseFocusRequester,
                             scrubberFocusRequester = scrubberFocusRequester,
                             bottomActionRowFocusRequester = bottomActionRowFocusRequester,
@@ -1087,6 +1148,7 @@ private fun TvTvHudOverlayWithTimeline(
     showRemainingTime: Boolean,
     hasTvModalOverlay: Boolean,
     onToggleRemainingTime: () -> Unit,
+    onBack: () -> Unit,
     playPauseFocusRequester: FocusRequester,
     scrubberFocusRequester: FocusRequester,
     bottomActionRowFocusRequester: FocusRequester,
@@ -1115,6 +1177,7 @@ private fun TvTvHudOverlayWithTimeline(
         bottomActionRowFocusRequester = bottomActionRowFocusRequester,
         panelFocusHandles = panelFocusHandles,
         timelineProvider = { tvTimelineState.value },
+        onBack = onBack,
         modifier = Modifier
             .zIndex(14f)
             .focusProperties { canFocus = !hasTvModalOverlay }

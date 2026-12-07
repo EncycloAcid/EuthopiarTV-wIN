@@ -125,8 +125,6 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
     private var sourceHeight = 0
     private val pendingBitmap = java.util.concurrent.atomic.AtomicReference<Bitmap?>(null)
     private val framePublishScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
-    private var activeBitmap: Bitmap? = null
-    private var previousBitmap: Bitmap? = null
 
     private fun closeQuietly(bmp: Bitmap?) {
         if (bmp != null && !bmp.isClosed) runCatching { bmp.close() }
@@ -139,11 +137,9 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
             closeQuietly(next)
             return
         }
-        val retired = previousBitmap
-        previousBitmap = activeBitmap
-        activeBitmap = next
+        // Once wrapped via asComposeImageBitmap(), Skiko's Managed cleaner owns the native
+        // bitmap lifecycle so Compose/Direct3D never reads a closed Skia bitmap mid-frame.
         frame.value = next.asComposeImageBitmap()
-        closeQuietly(retired)
     }
 
     private val formatCallback = object : BufferFormatCallback {
@@ -638,13 +634,7 @@ class VlcExoPlayer(private val builder: ExoPlayer.Builder) : ExoPlayer {
         listeners.clear()
         analyticsListeners.clear()
         closeQuietly(pendingBitmap.getAndSet(null))
-        val cleanupBitmaps = {
-            frame.value = null
-            val prev = previousBitmap; previousBitmap = null
-            val cur = activeBitmap; activeBitmap = null
-            closeQuietly(prev)
-            closeQuietly(cur)
-        }
+        val cleanupBitmaps = { frame.value = null }
         if (SwingUtilities.isEventDispatchThread()) cleanupBitmaps() else SwingUtilities.invokeLater(cleanupBitmaps)
         if (p != null) {
             Thread({ runCatching { p.controls().stop(); p.release() } }, "vlc-release").apply { isDaemon = true }.start()

@@ -86,19 +86,50 @@ fun main(args: Array<String>) {
         var toast by remember { mutableStateOf<String?>(null) }
         var toastSerial by remember { mutableStateOf(0) }
         var preFullscreenPlacement by remember { mutableStateOf(WindowPlacement.Floating) }
+        var preFullscreenBounds by remember { mutableStateOf<java.awt.Rectangle?>(null) }
+        var hostWindow by remember { mutableStateOf<java.awt.Frame?>(null) }
 
         var isFullscreen by remember { mutableStateOf(false) }
 
-        // Tracked explicitly: the placement the platform reports back is not reliable everywhere.
+        // Borderless Fullscreen: sizes the undecorated window to exact monitor bounds instead of
+        // AWT exclusive D3D fullscreen (which flickers / breaks Skiko swapchains on Windows).
         fun setFullscreen(on: Boolean) {
             if (on == isFullscreen) return
+            val w = hostWindow
             if (on) {
                 preFullscreenPlacement = windowState.placement.takeIf { it != WindowPlacement.Fullscreen } ?: WindowPlacement.Floating
-                windowState.placement = WindowPlacement.Fullscreen
+                if (w != null) {
+                    preFullscreenBounds = java.awt.Rectangle(w.bounds)
+                    val screenBounds = w.graphicsConfiguration?.bounds
+                    if (windowState.placement != WindowPlacement.Floating) {
+                        windowState.placement = WindowPlacement.Floating
+                    }
+                    DesktopWindowChrome.applyWindowsCornerPreference(w, rounded = false)
+                    if (screenBounds != null) {
+                        SwingUtilities.invokeLater { w.bounds = screenBounds }
+                    }
+                } else {
+                    windowState.placement = WindowPlacement.Fullscreen
+                }
             } else {
-                windowState.placement = preFullscreenPlacement
+                if (w != null) {
+                    if (preFullscreenPlacement == WindowPlacement.Maximized) {
+                        DesktopWindowChrome.updateMaximizedBounds(w)
+                        windowState.placement = WindowPlacement.Maximized
+                    } else {
+                        windowState.placement = WindowPlacement.Floating
+                        val restore = preFullscreenBounds
+                        if (restore != null) {
+                            SwingUtilities.invokeLater { w.bounds = restore }
+                        }
+                        DesktopWindowChrome.applyWindowsCornerPreference(w, rounded = true)
+                    }
+                } else {
+                    windowState.placement = preFullscreenPlacement
+                }
             }
             isFullscreen = on
+            com.euthopiar.ui.navigation.NavChrome.isWindowFullscreen = on
         }
 
         fun requestClose() {
@@ -130,16 +161,21 @@ fun main(args: Array<String>) {
                 // Keys nothing in the UI consumed: Esc / Backspace act as the remote's Back button.
                 if (e.type == KeyEventType.KeyUp && (e.key == Key.Escape || e.key == Key.Backspace)) {
                     if (DesktopPlatform.isPictureInPicture) { DesktopShell.exitPictureInPicture(); true }
+                    else if (isFullscreen && e.key == Key.Escape) { setFullscreen(false); true }
                     else BackDispatcher.dispatch()
                 } else false
             },
         ) {
             val awtWindow = window
             LaunchedEffect(Unit) {
+                hostWindow = awtWindow
                 awtWindow.minimumSize = java.awt.Dimension(DesktopWindowChrome.MIN_WINDOW_WIDTH, DesktopWindowChrome.MIN_WINDOW_HEIGHT)
                 DesktopWindowChrome.updateMaximizedBounds(awtWindow)
                 DesktopWindowChrome.applyWindowsCornerPreference(awtWindow, rounded = true)
                 DesktopShell.install(awtWindow, windowState, ::setFullscreen)
+                com.euthopiar.ui.navigation.NavChrome.onToggleWindowFullscreen = {
+                    SwingUtilities.invokeLater { setFullscreen(!isFullscreen) }
+                }
                 DesktopPlatform.onToast = { msg -> SwingUtilities.invokeLater { toast = msg; toastSerial++ } }
                 DesktopPlatform.onRequestExit = {
                     SwingUtilities.invokeLater { requestClose() }

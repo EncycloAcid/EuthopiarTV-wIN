@@ -1,5 +1,9 @@
 package com.euthopiar.ui.navigation
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
 /**
  * Which main navigation chrome the app uses. Android TV keeps its side rail and look; the
  * desktop build replaces this file (desktop/src/main/kotlin, same path) to switch on its own.
@@ -13,4 +17,6 @@ object NavChrome {
     const val useLauncherRail: Boolean = false
     /** Live GPU backdrop blur via Haze. Disabled on desktop where Skia offscreen blur layers hurt frame pacing. */
     const val useLiveBlur: Boolean = true
+    var isWindowFullscreen: Boolean by mutableStateOf(false)
+    var onToggleWindowFullscreen: () -> Unit = {}
 }

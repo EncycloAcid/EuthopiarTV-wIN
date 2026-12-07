@@ -23,8 +23,10 @@ class WindowInsetsControllerCompat {
     var systemBarsBehavior: Int = 0
     var isAppearanceLightStatusBars: Boolean = false
     var isAppearanceLightNavigationBars: Boolean = false
-    fun hide(types: Int) { if (types and 7 != 0) DesktopPlatform.setFullscreen(true) }
-    fun show(types: Int) { if (types and 7 != 0) DesktopPlatform.setFullscreen(false) }
+    // Android hides status/nav bars during playback; on Windows desktop, fullscreen should be
+    // toggled explicitly by the user (F11 / F / double-click / Fullscreen button), never forced.
+    fun hide(types: Int) {}
+    fun show(types: Int) {}
     companion object {
         const val BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE = 2
         const val BEHAVIOR_DEFAULT = 1

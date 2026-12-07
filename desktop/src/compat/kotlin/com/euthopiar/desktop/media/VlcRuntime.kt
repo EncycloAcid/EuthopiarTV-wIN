@@ -15,19 +15,29 @@ object VlcRuntime {
     private const val TAG = "VlcRuntime"
 
     @Volatile var passthrough: Boolean = false
-    @Volatile var hardwareDecoding: Boolean = true
+    // vmem RV32 callback surfaces do not reliably support D3D11VA/DXVA2 readback across Windows GPUs;
+    // multi-threaded FFmpeg/dav1d decoding (--avcodec-hw=none) is stable and fast on desktop CPUs.
+    @Volatile var hardwareDecoding: Boolean = false
 
     private fun candidateDirs(): List<File> {
         val dirs = mutableListOf<File>()
         System.getProperty("euthopiar.vlc.dir")?.let { dirs += File(it) }
         System.getenv("EUTHOPIAR_VLC_DIR")?.let { dirs += File(it) }
         System.getProperty("compose.application.resources.dir")?.let { dirs += File(it, "vlc") }
-        System.getProperty("user.dir")?.let { dirs += File(it, "vlc"); dirs += File(it, "appResources/windows/vlc") }
+        // Portable Euthopiar.exe relative paths (works regardless of shortcut working directory)
+        runCatching { ProcessHandle.current().info().command().orElse(null) }.getOrNull()?.let { exe ->
+            File(exe).parentFile?.let { root ->
+                dirs += File(root, "app/resources/vlc")
+                dirs += File(root, "app/vlc")
+                dirs += File(root, "vlc")
+            }
+        }
+        System.getProperty("user.dir")?.let { dirs += File(it, "vlc"); dirs += File(it, "app/resources/vlc"); dirs += File(it, "appResources/windows/vlc") }
         if (com.euthopiar.desktop.compat.DesktopPaths.isWindows) {
             System.getenv("ProgramFiles")?.let { dirs += File(it, "VideoLAN\\VLC") }
             System.getenv("ProgramFiles(x86)")?.let { dirs += File(it, "VideoLAN\\VLC") }
         }
-        return dirs.filter { it.isDirectory }
+        return dirs.distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }.filter { it.isDirectory }
     }
 
     val factory: MediaPlayerFactory? by lazy {
@@ -54,6 +64,7 @@ object VlcRuntime {
                 "--intf=dummy",
                 "--no-stats",
                 "--avcodec-hw=" + if (hardwareDecoding) "any" else "none",
+                "--avcodec-threads=0",
                 "--audio-time-stretch",
             )
             if (passthrough) args += "--spdif"
