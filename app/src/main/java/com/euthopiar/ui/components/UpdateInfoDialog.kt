@@ -750,7 +750,15 @@ private fun TvUpdateInfoDialogContent(
                     }
 
                     val versionLabel = if (currentVersion.isNotBlank() && isNewerUpdate) {
-                        "v$currentVersion → v${release.versionName}"
+                        val curBase = currentVersion.substringBefore("+")
+                        val remBase = release.versionName.substringBefore("+")
+                        val curBuild = currentVersion.substringAfter("+", "")
+                        val remBuild = release.versionName.substringAfter("+", "")
+                        if (curBase == remBase && curBuild.isNotBlank() && remBuild.isNotBlank()) {
+                            "$curBuild → $remBuild"
+                        } else {
+                            "v$currentVersion → v${release.versionName}"
+                        }
                     } else {
                         release.tagName.ifBlank { "v${release.versionName}" }
                     }

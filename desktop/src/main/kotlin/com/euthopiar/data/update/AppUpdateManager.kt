@@ -388,7 +388,10 @@ class AppUpdateManager private constructor(private val context: Context) {
                 val archiveFile = File(updatesDir, plan.fileName)
                 if (archiveFile.exists()) archiveFile.delete()
 
-                val client = DohDns.sharedBaseClient
+                val client = DohDns.sharedBaseClient.newBuilder()
+                    .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+                    .build()
                 val request = Request.Builder()
                     .url(plan.downloadUrl)
                     .header("User-Agent", "Euthopiar-Desktop")

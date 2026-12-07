@@ -270,4 +270,47 @@ class DesktopUpdaterTest {
         assertTrue(script.contains("Copy-WithRetry"))
         assertTrue(script.contains("Start-Process -FilePath \$ExePath -WorkingDirectory \$InstallDir"))
     }
+
+    @Test
+    fun buildApplyProcessBuilderConfiguresValidRedirectsAndQuoting() {
+        val dir = tempFolder.newFolder("Euthopiar App")
+        val script = tempFolder.newFile("apply-update.ps1")
+        val staged = tempFolder.newFolder("staged")
+        val exe = File(dir, "Euthopiar.exe")
+        val zip = tempFolder.newFile("patch.zip")
+        val log = File(tempFolder.root, "last-update.log")
+
+        // Must NOT throw IllegalArgumentException("Redirect invalid for reading: WRITE")
+        val normalPb = DesktopUpdater.buildApplyProcessBuilder(
+            scriptFile = script,
+            pid = 1234L,
+            installDir = dir,
+            stagedDir = staged,
+            exeFile = exe,
+            mode = DesktopUpdater.UpdatePackageMode.CORE_PATCH,
+            downloadZip = zip,
+            logFile = log,
+            needsElevation = false,
+            isWindows = true
+        )
+        assertEquals(ProcessBuilder.Redirect.Type.READ, normalPb.redirectInput().type())
+        assertEquals(ProcessBuilder.Redirect.DISCARD, normalPb.redirectOutput())
+        assertEquals(ProcessBuilder.Redirect.DISCARD, normalPb.redirectError())
+
+        val elevatedPb = DesktopUpdater.buildApplyProcessBuilder(
+            scriptFile = script,
+            pid = 1234L,
+            installDir = dir,
+            stagedDir = staged,
+            exeFile = exe,
+            mode = DesktopUpdater.UpdatePackageMode.FULL_PORTABLE,
+            downloadZip = zip,
+            logFile = log,
+            needsElevation = true,
+            isWindows = true
+        )
+        assertEquals(ProcessBuilder.Redirect.Type.READ, elevatedPb.redirectInput().type())
+        assertTrue(elevatedPb.command().last().contains("-Verb RunAs"))
+        assertTrue(elevatedPb.command().last().contains("\"${dir.absolutePath}\""))
+    }
 }

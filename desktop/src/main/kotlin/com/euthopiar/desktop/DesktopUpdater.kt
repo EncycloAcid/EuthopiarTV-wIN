@@ -479,6 +479,70 @@ object DesktopUpdater {
         }
     """.trimIndent()
 
+    internal fun buildApplyProcessBuilder(
+        scriptFile: File,
+        pid: Long,
+        installDir: File,
+        stagedDir: File,
+        exeFile: File,
+        mode: UpdatePackageMode,
+        downloadZip: File,
+        logFile: File,
+        needsElevation: Boolean,
+        isWindows: Boolean = DesktopPaths.isWindows
+    ): ProcessBuilder {
+        val pb = if (!needsElevation) {
+            ProcessBuilder(
+                "powershell.exe",
+                "-NoProfile",
+                "-ExecutionPolicy", "Bypass",
+                "-WindowStyle", "Hidden",
+                "-File", scriptFile.absolutePath,
+                "-AppPid", pid.toString(),
+                "-InstallDir", installDir.absolutePath,
+                "-StagedDir", stagedDir.absolutePath,
+                "-ExePath", exeFile.absolutePath,
+                "-Mode", mode.cliValue,
+                "-DownloadZip", downloadZip.absolutePath,
+                "-LogFile", logFile.absolutePath
+            )
+        } else {
+            // Protected install directory (e.g. Program Files): request UAC elevation for the swap only.
+            // Wrap paths in embedded double quotes so PowerShell 5.1 Start-Process preserves spaces.
+            fun psQuotedArg(s: String): String {
+                val inner = if (s.contains(' ') || s.contains('\t')) "\"$s\"" else s
+                return "'" + inner.replace("'", "''") + "'"
+            }
+            val argList = listOf(
+                "-NoProfile",
+                "-ExecutionPolicy", "Bypass",
+                "-WindowStyle", "Hidden",
+                "-File", scriptFile.absolutePath,
+                "-AppPid", pid.toString(),
+                "-InstallDir", installDir.absolutePath,
+                "-StagedDir", stagedDir.absolutePath,
+                "-ExePath", exeFile.absolutePath,
+                "-Mode", mode.cliValue,
+                "-DownloadZip", downloadZip.absolutePath,
+                "-LogFile", logFile.absolutePath
+            ).joinToString(",") { psQuotedArg(it) }
+            ProcessBuilder(
+                "powershell.exe",
+                "-NoProfile",
+                "-ExecutionPolicy", "Bypass",
+                "-WindowStyle", "Hidden",
+                "-Command",
+                "Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList @($argList)"
+            )
+        }
+
+        // Redirect.DISCARD is WRITE-only and throws IllegalArgumentException on redirectInput!
+        val nullInput = File(if (isWindows) "NUL" else "/dev/null")
+        return pb.redirectInput(ProcessBuilder.Redirect.from(nullInput))
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+    }
+
     /**
      * Stages the PowerShell apply script, launches it detached from this JVM, releases the
      * single-instance lock, and cleanly exits the app so the patch applies and restarts.
@@ -500,53 +564,19 @@ object DesktopUpdater {
         scriptFile.writeText(buildWindowsApplyScript(), Charsets.UTF_8)
 
         val pid = ProcessHandle.current().pid()
-        val needsElevation = !canWriteToDirectory(installDir)
+        val needsElevation = !canWriteToDirectory(installDir) || !canWriteToDirectory(File(installDir, "app"))
 
-        val pb = if (!needsElevation) {
-            ProcessBuilder(
-                "powershell.exe",
-                "-NoProfile",
-                "-ExecutionPolicy", "Bypass",
-                "-WindowStyle", "Hidden",
-                "-File", scriptFile.absolutePath,
-                "-AppPid", pid.toString(),
-                "-InstallDir", installDir.absolutePath,
-                "-StagedDir", stagedDir.absolutePath,
-                "-ExePath", exeFile.absolutePath,
-                "-Mode", mode.cliValue,
-                "-DownloadZip", downloadZip.absolutePath,
-                "-LogFile", logFile.absolutePath
-            )
-        } else {
-            // Protected install directory (e.g. Program Files): request UAC elevation for the swap only.
-            fun psQuote(s: String) = "'" + s.replace("'", "''") + "'"
-            val argList = listOf(
-                "-NoProfile",
-                "-ExecutionPolicy", "Bypass",
-                "-WindowStyle", "Hidden",
-                "-File", scriptFile.absolutePath,
-                "-AppPid", pid.toString(),
-                "-InstallDir", installDir.absolutePath,
-                "-StagedDir", stagedDir.absolutePath,
-                "-ExePath", exeFile.absolutePath,
-                "-Mode", mode.cliValue,
-                "-DownloadZip", downloadZip.absolutePath,
-                "-LogFile", logFile.absolutePath
-            ).joinToString(",") { psQuote(it) }
-            ProcessBuilder(
-                "powershell.exe",
-                "-NoProfile",
-                "-ExecutionPolicy", "Bypass",
-                "-WindowStyle", "Hidden",
-                "-Command",
-                "Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList @($argList)"
-            )
-        }
-
-        pb.redirectInput(ProcessBuilder.Redirect.DISCARD)
-            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
-            .start()
+        buildApplyProcessBuilder(
+            scriptFile = scriptFile,
+            pid = pid,
+            installDir = installDir,
+            stagedDir = stagedDir,
+            exeFile = exeFile,
+            mode = mode,
+            downloadZip = downloadZip,
+            logFile = logFile,
+            needsElevation = needsElevation
+        ).start()
 
         // Release the single-instance port immediately so the relaunched app starts cleanly.
         SingleInstance.release()
