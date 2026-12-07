@@ -36,15 +36,15 @@ class DesktopUpdaterTest {
           "runtimeSignature": "$runtimeSig",
           "coreFiles": {
             "app/desktop-0.5.2.jar": "aaaa",
-            "app/Euthopiar.cfg": "bbbb"
+            "app/Lumi.cfg": "bbbb"
           },
           "corePatch": {
-            "fileName": "euthopiar-core-patch.zip",
+            "fileName": "lumi-core-patch.zip",
             "sha256": "cccc",
             "sizeBytes": 12582912
           },
           "portableZip": {
-            "fileName": "euthopiar-windows-portable.zip",
+            "fileName": "lumi-windows-portable.zip",
             "sha256": "dddd",
             "sizeBytes": 195000000
           }
@@ -62,10 +62,10 @@ class DesktopUpdaterTest {
         assertEquals("deps-sha-1", manifest.depsSignature)
         assertEquals("runtime-sha-1", manifest.runtimeSignature)
         assertEquals("aaaa", manifest.coreFiles["app/desktop-0.5.2.jar"])
-        assertEquals("bbbb", manifest.coreFiles["app/Euthopiar.cfg"])
-        assertEquals("euthopiar-core-patch.zip", manifest.corePatch?.fileName)
+        assertEquals("bbbb", manifest.coreFiles["app/Lumi.cfg"])
+        assertEquals("lumi-core-patch.zip", manifest.corePatch?.fileName)
         assertEquals(12582912L, manifest.corePatch?.sizeBytes)
-        assertEquals("euthopiar-windows-portable.zip", manifest.portableZip?.fileName)
+        assertEquals("lumi-windows-portable.zip", manifest.portableZip?.fileName)
     }
 
     @Test
@@ -76,15 +76,15 @@ class DesktopUpdaterTest {
         val plan = DesktopUpdater.chooseUpdatePlan(
             localManifest = local,
             remoteManifest = remote,
-            corePatchUrl = "https://example.test/euthopiar-core-patch.zip",
+            corePatchUrl = "https://example.test/lumi-core-patch.zip",
             corePatchSize = 12_000_000L,
-            portableZipUrl = "https://example.test/euthopiar-windows-portable.zip",
+            portableZipUrl = "https://example.test/lumi-windows-portable.zip",
             portableZipSize = 195_000_000L
         )
 
         assertNotNull(plan)
         assertEquals(DesktopUpdater.UpdatePackageMode.CORE_PATCH, plan!!.mode)
-        assertEquals("https://example.test/euthopiar-core-patch.zip", plan.downloadUrl)
+        assertEquals("https://example.test/lumi-core-patch.zip", plan.downloadUrl)
         assertEquals("cccc", plan.expectedSha256)
         assertEquals(12582912L, plan.sizeBytes)
     }
@@ -97,24 +97,24 @@ class DesktopUpdaterTest {
         val plan = DesktopUpdater.chooseUpdatePlan(
             localManifest = local,
             remoteManifest = remote,
-            corePatchUrl = "https://example.test/euthopiar-core-patch.zip",
+            corePatchUrl = "https://example.test/lumi-core-patch.zip",
             corePatchSize = 12_000_000L,
-            portableZipUrl = "https://example.test/euthopiar-windows-portable.zip",
+            portableZipUrl = "https://example.test/lumi-windows-portable.zip",
             portableZipSize = 195_000_000L
         )
 
         assertNotNull(plan)
         assertEquals(DesktopUpdater.UpdatePackageMode.FULL_PORTABLE, plan!!.mode)
-        assertEquals("https://example.test/euthopiar-windows-portable.zip", plan.downloadUrl)
+        assertEquals("https://example.test/lumi-windows-portable.zip", plan.downloadUrl)
         assertEquals("dddd", plan.expectedSha256)
 
         // Also falls back to full portable if local install has no build-manifest.json yet
         val noLocalPlan = DesktopUpdater.chooseUpdatePlan(
             localManifest = null,
             remoteManifest = remote,
-            corePatchUrl = "https://example.test/euthopiar-core-patch.zip",
+            corePatchUrl = "https://example.test/lumi-core-patch.zip",
             corePatchSize = 12_000_000L,
-            portableZipUrl = "https://example.test/euthopiar-windows-portable.zip",
+            portableZipUrl = "https://example.test/lumi-windows-portable.zip",
             portableZipSize = 195_000_000L
         )
         assertEquals(DesktopUpdater.UpdatePackageMode.FULL_PORTABLE, noLocalPlan!!.mode)
@@ -186,7 +186,7 @@ class DesktopUpdaterTest {
             zos.write(jarContent)
             zos.closeEntry()
 
-            zos.putNextEntry(ZipEntry("app/Euthopiar.cfg"))
+            zos.putNextEntry(ZipEntry("app/Lumi.cfg"))
             zos.write(cfgContent)
             zos.closeEntry()
         }
@@ -198,7 +198,7 @@ class DesktopUpdaterTest {
         val staged = File(tempFolder.root, "staged")
         DesktopUpdater.extractZipSafely(zipFile, staged, unwrapSingleRootDir = false)
         val extractedJar = File(staged, "app/desktop-0.5.2.jar")
-        val extractedCfg = File(staged, "app/Euthopiar.cfg")
+        val extractedCfg = File(staged, "app/Lumi.cfg")
         assertTrue(extractedJar.isFile)
         assertTrue(extractedCfg.isFile)
 
@@ -211,7 +211,7 @@ class DesktopUpdaterTest {
             runtimeSignature = "r",
             coreFiles = mapOf(
                 "app/desktop-0.5.2.jar" to DesktopUpdater.computeSha256(extractedJar),
-                "app/Euthopiar.cfg" to DesktopUpdater.computeSha256(extractedCfg)
+                "app/Lumi.cfg" to DesktopUpdater.computeSha256(extractedCfg)
             )
         )
         assertTrue(DesktopUpdater.verifyStagedCoreFiles(staged, manifest))
@@ -223,17 +223,17 @@ class DesktopUpdaterTest {
         // Portable zip unwrapping
         val portableZip = tempFolder.newFile("portable.zip")
         ZipOutputStream(FileOutputStream(portableZip)).use { zos ->
-            zos.putNextEntry(ZipEntry("Euthopiar/Euthopiar.exe"))
+            zos.putNextEntry(ZipEntry("Lumi/Lumi.exe"))
             zos.write("exe".toByteArray())
             zos.closeEntry()
-            zos.putNextEntry(ZipEntry("Euthopiar/app/Euthopiar.cfg"))
+            zos.putNextEntry(ZipEntry("Lumi/app/Lumi.cfg"))
             zos.write(cfgContent)
             zos.closeEntry()
         }
         val portableStaged = File(tempFolder.root, "staged-portable")
         DesktopUpdater.extractZipSafely(portableZip, portableStaged, unwrapSingleRootDir = true)
-        assertTrue(File(portableStaged, "Euthopiar.exe").isFile)
-        assertTrue(File(portableStaged, "app/Euthopiar.cfg").isFile)
+        assertTrue(File(portableStaged, "Lumi.exe").isFile)
+        assertTrue(File(portableStaged, "app/Lumi.cfg").isFile)
 
         // Zip Slip attack must throw SecurityException
         val evilZip = tempFolder.newFile("evil.zip")
@@ -252,12 +252,19 @@ class DesktopUpdaterTest {
     }
 
     @Test
-    fun detectInstallRootRecognizesPortableFolderAndIgnoresDevJvm() {
-        val root = tempFolder.newFolder("Euthopiar")
-        val exe = File(root, "Euthopiar.exe").apply { writeText("stub") }
-        File(root, "app").mkdirs()
+    fun detectInstallRootRecognizesLumiAndLegacyPortableFolderAndIgnoresDevJvm() {
+        val lumiRoot = tempFolder.newFolder("Lumi")
+        val lumiExe = File(lumiRoot, "Lumi.exe").apply { writeText("stub") }
+        File(lumiRoot, "app").mkdirs()
 
-        assertEquals(root, DesktopUpdater.detectInstallRoot(exe.absolutePath))
+        val legacyRoot = tempFolder.newFolder("Euthopiar")
+        val legacyExe = File(legacyRoot, "Euthopiar.exe").apply { writeText("stub") }
+        File(legacyRoot, "app").mkdirs()
+
+        assertEquals(lumiRoot, DesktopUpdater.detectInstallRoot(lumiExe.absolutePath))
+        assertEquals(legacyRoot, DesktopUpdater.detectInstallRoot(legacyExe.absolutePath))
+        assertEquals(lumiExe, DesktopUpdater.findExecutable(lumiRoot))
+        assertEquals(legacyExe, DesktopUpdater.findExecutable(legacyRoot))
         assertNull(DesktopUpdater.detectInstallRoot("/usr/lib/jvm/java-17/bin/java"))
         assertNull(DesktopUpdater.detectInstallRoot(null))
     }
@@ -268,15 +275,16 @@ class DesktopUpdaterTest {
         assertTrue(script.contains("Get-Process -Id \$AppPid"))
         assertTrue(script.contains("desktop*.jar"))
         assertTrue(script.contains("Copy-WithRetry"))
-        assertTrue(script.contains("Start-Process -FilePath \$ExePath -WorkingDirectory \$InstallDir"))
+        assertTrue(script.contains("Lumi.exe"))
+        assertTrue(script.contains("Start-Process -FilePath \$launchExe -WorkingDirectory \$InstallDir"))
     }
 
     @Test
     fun buildApplyProcessBuilderConfiguresValidRedirectsAndQuoting() {
-        val dir = tempFolder.newFolder("Euthopiar App")
+        val dir = tempFolder.newFolder("Lumi App")
         val script = tempFolder.newFile("apply-update.ps1")
         val staged = tempFolder.newFolder("staged")
-        val exe = File(dir, "Euthopiar.exe")
+        val exe = File(dir, "Lumi.exe")
         val zip = tempFolder.newFile("patch.zip")
         val log = File(tempFolder.root, "last-update.log")
 

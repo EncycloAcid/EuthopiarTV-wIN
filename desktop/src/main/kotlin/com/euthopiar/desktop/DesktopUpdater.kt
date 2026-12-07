@@ -27,8 +27,10 @@ object DesktopUpdater {
 
     const val MANIFEST_ASSET_NAME = "manifest.json"
     const val LOCAL_MANIFEST_REL_PATH = "app/build-manifest.json"
-    const val CORE_PATCH_ASSET_NAME = "euthopiar-core-patch.zip"
-    const val PORTABLE_ZIP_ASSET_NAME = "euthopiar-windows-portable.zip"
+    const val CORE_PATCH_ASSET_NAME = "lumi-core-patch.zip"
+    const val PORTABLE_ZIP_ASSET_NAME = "lumi-windows-portable.zip"
+    const val PRIMARY_EXE_NAME = "Lumi.exe"
+    const val LEGACY_EXE_NAME = "Euthopiar.exe"
     const val ROLLING_RELEASE_TAG = "desktop-latest"
 
     data class PatchArchiveInfo(
@@ -112,18 +114,27 @@ object DesktopUpdater {
     }
 
     /**
-     * Detects the portable `Euthopiar/` installation directory when running from a packaged
-     * `Euthopiar.exe`. Returns `null` when running from Gradle (`:desktop:run`) or tests.
+     * Detects the portable `Lumi/` (or legacy `Euthopiar/`) installation directory when running
+     * from a packaged executable. Returns `null` when running from Gradle (`:desktop:run`) or tests.
      */
     fun detectInstallRoot(
         processCommand: String? = runCatching { ProcessHandle.current().info().command().orElse(null) }.getOrNull()
     ): File? {
         if (processCommand.isNullOrBlank()) return null
         val exeFile = File(processCommand)
-        if (!exeFile.name.equals("Euthopiar.exe", ignoreCase = true)) return null
+        val isSupportedExe = exeFile.name.equals(PRIMARY_EXE_NAME, ignoreCase = true) ||
+            exeFile.name.equals(LEGACY_EXE_NAME, ignoreCase = true)
+        if (!isSupportedExe) return null
         val installDir = exeFile.parentFile ?: return null
         val appDir = File(installDir, "app")
         return if (exeFile.isFile && appDir.isDirectory) installDir else null
+    }
+
+    internal fun findExecutable(installDir: File): File? {
+        val primary = File(installDir, PRIMARY_EXE_NAME)
+        if (primary.isFile) return primary
+        val legacy = File(installDir, LEGACY_EXE_NAME)
+        return if (legacy.isFile) legacy else null
     }
 
     fun readLocalManifest(installDir: File? = detectInstallRoot()): BuildManifest? {
@@ -217,6 +228,8 @@ object DesktopUpdater {
         portableZipUrl: String?,
         portableZipSize: Long
     ): UpdatePlan? {
+        val localCfgs = localManifest?.coreFiles?.keys?.filter { it.endsWith(".cfg", ignoreCase = true) }?.toSet()
+        val remoteCfgs = remoteManifest?.coreFiles?.keys?.filter { it.endsWith(".cfg", ignoreCase = true) }?.toSet()
         val canUseCorePatch = localManifest != null &&
             remoteManifest != null &&
             !corePatchUrl.isNullOrBlank() &&
@@ -225,7 +238,8 @@ object DesktopUpdater {
             localManifest.runtimeSignature.isNotBlank() &&
             localManifest.runtimeSignature == remoteManifest.runtimeSignature &&
             localManifest.vlcVersion.isNotBlank() &&
-            localManifest.vlcVersion == remoteManifest.vlcVersion
+            localManifest.vlcVersion == remoteManifest.vlcVersion &&
+            localCfgs == remoteCfgs
 
         if (canUseCorePatch) {
             val patchInfo = remoteManifest!!.corePatch
@@ -426,10 +440,10 @@ object DesktopUpdater {
             }
         }
 
-        Write-Log "Starting Euthopiar update (mode=${'$'}Mode, pid=${'$'}AppPid, install=${'$'}InstallDir)"
+        Write-Log "Starting Lumi update (mode=${'$'}Mode, pid=${'$'}AppPid, install=${'$'}InstallDir)"
 
         try {
-            # 1. Wait for Euthopiar.exe to exit so JAR/DLL file handles are released
+            # 1. Wait for app process to exit so JAR/DLL file handles are released
             for (${'$'}i = 0; ${'$'}i -lt 120; ${'$'}i++) {
                 ${'$'}proc = Get-Process -Id ${'$'}AppPid -ErrorAction SilentlyContinue
                 if (-not ${'$'}proc) { break }
@@ -472,9 +486,11 @@ object DesktopUpdater {
         } catch {
             Write-Log "ERROR applying update: ${'$'}(${'$'}_.Exception.Message)"
         } finally {
-            if (Test-Path -LiteralPath ${'$'}ExePath) {
-                Write-Log "Relaunching ${'$'}ExePath"
-                Start-Process -FilePath ${'$'}ExePath -WorkingDirectory ${'$'}InstallDir
+            ${'$'}preferredExe = Join-Path ${'$'}InstallDir 'Lumi.exe'
+            ${'$'}launchExe = if (Test-Path -LiteralPath ${'$'}preferredExe) { ${'$'}preferredExe } else { ${'$'}ExePath }
+            if (Test-Path -LiteralPath ${'$'}launchExe) {
+                Write-Log "Relaunching ${'$'}launchExe"
+                Start-Process -FilePath ${'$'}launchExe -WorkingDirectory ${'$'}InstallDir
             }
         }
     """.trimIndent()
@@ -555,8 +571,8 @@ object DesktopUpdater {
         updatesDir: File
     ) {
         require(DesktopPaths.isWindows) { "In-place self-update is only supported on Windows." }
-        val exeFile = File(installDir, "Euthopiar.exe")
-        require(exeFile.isFile) { "Euthopiar.exe not found in ${installDir.absolutePath}" }
+        val exeFile = findExecutable(installDir)
+            ?: throw IllegalArgumentException("Lumi.exe not found in ${installDir.absolutePath}")
 
         updatesDir.mkdirs()
         val scriptFile = File(updatesDir, "apply-update.ps1")

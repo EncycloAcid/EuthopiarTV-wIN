@@ -146,7 +146,7 @@ fun main(args: Array<String>) {
         Window(
             onCloseRequest = ::requestClose,
             state = windowState,
-            title = "Euthopiar",
+            title = "Lumi",
             icon = painterResource("euthopiar.png"),
             undecorated = true,
             resizable = true,

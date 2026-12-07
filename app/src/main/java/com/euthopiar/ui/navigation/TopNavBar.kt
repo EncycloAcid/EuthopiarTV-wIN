@@ -83,7 +83,7 @@ fun TopNavBar(
                 Image(painterResource(R.drawable.euthopiar_logo_e), contentDescription = null, modifier = Modifier.size(30.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    "EUTHOPIAR", color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Black,
+                    if (NavChrome.desktopChrome) "LUMI" else "EUTHOPIAR", color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Black,
                     letterSpacing = 1.5.sp,
                 )
             }

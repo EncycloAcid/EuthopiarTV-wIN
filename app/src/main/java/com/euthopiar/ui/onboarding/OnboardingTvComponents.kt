@@ -255,6 +255,7 @@ private fun TvHeaderBackButton(
 
 @Composable
 private fun TvHeaderWordmark() {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     Row(
         modifier = Modifier.height(Dimens.buttonHeight),
         verticalAlignment = Alignment.CenterVertically,
@@ -262,11 +263,11 @@ private fun TvHeaderWordmark() {
     ) {
         Image(
             painter = painterResource(id = R.drawable.euthopiar_logo_e),
-            contentDescription = "Euthopiar",
+            contentDescription = if (isDesktop) "Lumi" else "Euthopiar",
             modifier = Modifier.size(22.dp),
         )
         Text(
-            text = "Euthopiar",
+            text = if (isDesktop) "Lumi" else "Euthopiar",
             style = TextStyle(
                 fontFamily = AppFontFamily,
                 fontWeight = FontWeight.Medium,
@@ -274,23 +275,25 @@ private fun TvHeaderWordmark() {
                 color = Color.White,
             ),
         )
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color.White.copy(alpha = 0.12f))
-                .border(HairlineWidth, Color.White.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
-                .padding(horizontal = 7.dp, vertical = 2.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "TV",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp,
-                    color = Color.White.copy(alpha = 0.88f),
-                ),
-            )
+        if (!isDesktop) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .border(HairlineWidth, Color.White.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "TV",
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
+                        color = Color.White.copy(alpha = 0.88f),
+                    ),
+                )
+            }
         }
     }
 }
@@ -2331,7 +2334,7 @@ private fun TvCustomizeControlsStage(
             horizontalArrangement = Arrangement.End,
         ) {
             OnboardingTvWhitePillButton(
-                text = "Enter Euthopiar",
+                text = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) "Enter Lumi" else "Enter Euthopiar",
                 onClick = onFinish,
                 isLoading = isSubmitting,
                 modifier = Modifier

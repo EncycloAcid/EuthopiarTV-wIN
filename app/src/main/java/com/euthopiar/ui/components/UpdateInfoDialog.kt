@@ -401,10 +401,11 @@ fun UpdateInfoDialog(
 
                         Spacer(modifier = Modifier.height(6.dp))
 
+                        val appDisplayName = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) "Lumi" else "Euthopiar"
                         val subtitleText = if (isNewerUpdate) {
-                            "Euthopiar ${release.versionName} is available to download."
+                            "$appDisplayName ${release.versionName} is available to download."
                         } else {
-                            "Euthopiar ${release.tagName}"
+                            "$appDisplayName ${release.tagName}"
                         }
                         Text(
                             text = subtitleText,

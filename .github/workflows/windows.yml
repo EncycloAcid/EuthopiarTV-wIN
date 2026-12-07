@@ -86,9 +86,9 @@ jobs:
           Add-Type -AssemblyName System.IO.Compression
           Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-          $appDir = (Resolve-Path "desktop\build\compose\binaries\main\app\Euthopiar").Path
-          if (-not (Test-Path (Join-Path $appDir "Euthopiar.exe"))) {
-            throw "Euthopiar.exe not found in $appDir"
+          $appDir = (Resolve-Path "desktop\build\compose\binaries\main\app\Lumi").Path
+          if (-not (Test-Path (Join-Path $appDir "Lumi.exe"))) {
+            throw "Lumi.exe not found in $appDir"
           }
 
           $gradleText = Get-Content -Raw "app\build.gradle.kts"
@@ -112,9 +112,9 @@ jobs:
           if ($coreJars.Count -eq 0) {
             throw "No desktop*.jar found in $appSubDir"
           }
-          $cfgFile = Join-Path $appSubDir "Euthopiar.cfg"
+          $cfgFile = Join-Path $appSubDir "Lumi.cfg"
           if (-not (Test-Path -LiteralPath $cfgFile)) {
-            throw "Euthopiar.cfg not found in $appSubDir"
+            throw "Lumi.cfg not found in $appSubDir"
           }
 
           # Non-core JAR signature (changes only when Gradle dependencies change)
@@ -145,7 +145,7 @@ jobs:
             $coreFiles["app/$($jar.Name)"] = $hash
           }
           $cfgHash = (Get-FileHash -LiteralPath $cfgFile -Algorithm SHA256).Hash.ToLowerInvariant()
-          $coreFiles["app/Euthopiar.cfg"] = $cfgHash
+          $coreFiles["app/Lumi.cfg"] = $cfgHash
 
           $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
@@ -166,18 +166,18 @@ jobs:
           if (Test-Path -LiteralPath $distDir) { Remove-Item -LiteralPath $distDir -Recurse -Force }
           New-Item -ItemType Directory -Force $distDir | Out-Null
 
-          # 1. Create fast delta patch (~10-15 MB): only app/desktop*.jar + app/Euthopiar.cfg + app/build-manifest.json
-          $coreStage = Join-Path $env:RUNNER_TEMP "euthopiar-core-stage"
+          # 1. Create fast delta patch (~10-15 MB): only app/desktop*.jar + app/Lumi.cfg + app/build-manifest.json
+          $coreStage = Join-Path $env:RUNNER_TEMP "lumi-core-stage"
           if (Test-Path -LiteralPath $coreStage) { Remove-Item -LiteralPath $coreStage -Recurse -Force }
           $coreStageApp = Join-Path $coreStage "app"
           New-Item -ItemType Directory -Force $coreStageApp | Out-Null
           foreach ($jar in $coreJars) {
             Copy-Item -LiteralPath $jar.FullName -Destination (Join-Path $coreStageApp $jar.Name)
           }
-          Copy-Item -LiteralPath $cfgFile -Destination (Join-Path $coreStageApp "Euthopiar.cfg")
+          Copy-Item -LiteralPath $cfgFile -Destination (Join-Path $coreStageApp "Lumi.cfg")
           Copy-Item -LiteralPath $localManifestPath -Destination (Join-Path $coreStageApp "build-manifest.json")
 
-          $coreZipPath = Join-Path $distDir "euthopiar-core-patch.zip"
+          $coreZipPath = Join-Path $distDir "lumi-core-patch.zip"
           [System.IO.Compression.ZipFile]::CreateFromDirectory(
             $coreStage,
             $coreZipPath,
@@ -185,8 +185,8 @@ jobs:
             $false
           )
 
-          # 2. Create full portable ZIP (unzip once -> Euthopiar\Euthopiar.exe)
-          $portableZipPath = Join-Path $distDir "euthopiar-windows-portable.zip"
+          # 2. Create full portable ZIP (unzip once -> Lumi\Lumi.exe)
+          $portableZipPath = Join-Path $distDir "lumi-windows-portable.zip"
           [System.IO.Compression.ZipFile]::CreateFromDirectory(
             $appDir,
             $portableZipPath,
@@ -226,9 +226,11 @@ jobs:
           $commitLines = @(git log -n 5 --no-merges --pretty=format:"- %s (%h)")
           $commitsText = $commitLines -join "`n"
           $notes = @(
-            "## Euthopiar Windows Portable ($version · $buildId)"
+            "## Lumi Windows Portable ($version · $buildId)"
             ""
-            "**First-time setup:** Unzip ``euthopiar-windows-portable.zip`` anywhere and double-click ``Euthopiar.exe`` — no installer wizard required."
+            "_Windows port of Euthopiar._"
+            ""
+            "**First-time setup:** Unzip ``lumi-windows-portable.zip`` anywhere and double-click ``Lumi.exe`` — no installer wizard required."
             ""
             "**Automatic updates:** Future builds patch only changed files (~$([math]::Round($coreZipItem.Length / 1MB, 1)) MB) right inside the app and restart automatically."
             ""
@@ -245,10 +247,10 @@ jobs:
       - name: Upload portable build and patch
         uses: actions/upload-artifact@v4
         with:
-          name: euthopiar-windows
+          name: lumi-windows
           path: |
-            dist/euthopiar-windows-portable.zip
-            dist/euthopiar-core-patch.zip
+            dist/lumi-windows-portable.zip
+            dist/lumi-core-patch.zip
             dist/manifest.json
 
       - name: Publish rolling desktop-latest release
@@ -260,7 +262,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Continue'
           $tag = "desktop-latest"
-          $title = "Euthopiar Desktop $env:APP_VERSION ($env:APP_BUILD_ID)"
+          $title = "Lumi Desktop $env:APP_VERSION ($env:APP_BUILD_ID)"
 
           gh release view $tag 2>&1 | Out-Null
           $exists = ($LASTEXITCODE -eq 0)
@@ -270,15 +272,18 @@ jobs:
             gh release edit $tag --title $title --notes-file dist/release-notes.md --prerelease
             if ($LASTEXITCODE -ne 0) { throw "gh release edit failed with exit code $LASTEXITCODE" }
             gh release upload $tag `
-              dist/euthopiar-windows-portable.zip `
-              dist/euthopiar-core-patch.zip `
+              dist/lumi-windows-portable.zip `
+              dist/lumi-core-patch.zip `
               dist/manifest.json `
               --clobber
             if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with exit code $LASTEXITCODE" }
+            # Clean up legacy pre-rebrand assets if still attached to the rolling release
+            gh release delete-asset $tag euthopiar-windows-portable.zip --yes 2>&1 | Out-Null
+            gh release delete-asset $tag euthopiar-core-patch.zip --yes 2>&1 | Out-Null
           } else {
             gh release create $tag `
-              dist/euthopiar-windows-portable.zip `
-              dist/euthopiar-core-patch.zip `
+              dist/lumi-windows-portable.zip `
+              dist/lumi-core-patch.zip `
               dist/manifest.json `
               --prerelease `
               --target "$env:TARGET_SHA" `
@@ -292,6 +297,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/euthopiar-windows-portable.zip
-            dist/euthopiar-core-patch.zip
+            dist/lumi-windows-portable.zip
+            dist/lumi-core-patch.zip
             dist/manifest.json

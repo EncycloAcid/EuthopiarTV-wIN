@@ -123,7 +123,7 @@ fun TvUpdatesSettingsPane() {
 
     releasesQrUrl?.let { url ->
         TvStandaloneQrDialog(
-            title = "Euthopiar TV Releases",
+            title = if (com.euthopiar.ui.navigation.NavChrome.desktopChrome) "Lumi Releases" else "Euthopiar TV Releases",
             subtitle = "Scan this QR code on your phone to open $url",
             qrUrl = url,
             onDismiss = { releasesQrUrl = null }
@@ -145,7 +145,7 @@ private fun TvUpdateStatusHeroCard(
     val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
     val shape = if (isDesktop) RoundedCornerShape(8.dp) else RoundedCornerShape(14.dp)
     val isChecking = updateState is UpdateCheckState.Checking
-    val appLabel = if (isDesktop) "Euthopiar" else "Euthopiar TV"
+    val appLabel = if (isDesktop) "Lumi" else "Euthopiar TV"
     val statusLine = when (updateState) {
         UpdateCheckState.Idle -> "Check GitHub for the latest $appLabel release"
         UpdateCheckState.Checking -> "Checking $appLabel releases..."

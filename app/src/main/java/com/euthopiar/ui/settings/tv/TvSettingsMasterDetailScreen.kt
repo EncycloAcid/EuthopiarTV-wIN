@@ -785,7 +785,9 @@ private fun TvSettingsDetailStage(
     ) {
         TvSettingsDetailHeader(
             title = if (isSearchMode) "Search Settings" else selectedCategory.title,
-            subtitle = if (isSearchMode) "Find any active Euthopiar option" else selectedCategory.subtitle,
+            subtitle = if (isSearchMode) {
+                if (isDesktop) "Find any active Lumi option" else "Find any active Euthopiar option"
+            } else selectedCategory.subtitle,
             isPaneActive = isDesktop || isPaneActive,
             modifier = Modifier.padding(horizontal = 12.dp)
         )

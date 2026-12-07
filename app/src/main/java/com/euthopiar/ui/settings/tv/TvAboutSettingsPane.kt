@@ -64,11 +64,13 @@ fun TvAboutSettingsPane(
 
     BackHandler(enabled = activeSubView != TvAboutSubView.NONE) { activeSubView = TvAboutSubView.NONE }
 
-    val versionLabel = remember(context) {
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val versionLabel = remember(context, isDesktop) {
+        val edition = if (isDesktop) "Desktop" else "TV Edition"
         runCatching {
             val v = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.4.2-Beta"
-            "v$v · TV Edition"
-        }.getOrDefault("v0.4.2-Beta · TV Edition")
+            "v$v · $edition"
+        }.getOrDefault("v0.4.2-Beta · $edition")
     }
 
     when (activeSubView) {
@@ -100,10 +102,16 @@ fun TvAboutSettingsPane(
                 onClick = onOpenUpdates
             )
             TvSettingsActionRow(
-                title = "GitHub repository (TheARCreactorGUY/EuthopiarTV)",
+                title = "GitHub repository (${AppUpdateConfig.GITHUB_OWNER}/${AppUpdateConfig.GITHUB_REPO})",
                 subtitle = "Browse source code and issues",
-                valueText = "QR Code",
-                onClick = { showGithubQr = true }
+                valueText = if (isDesktop) "Open" else "QR Code",
+                onClick = {
+                    if (isDesktop) {
+                        com.euthopiar.data.update.AppUpdateManager.getInstance(context).openInBrowser(AppUpdateConfig.GITHUB_REPO_URL)
+                    } else {
+                        showGithubQr = true
+                    }
+                }
             )
             TvSettingsActionRow(
                 title = "Open-source licenses",
@@ -118,9 +126,15 @@ fun TvAboutSettingsPane(
             )
 
             TvSettingsSectionHeader("Engine & Build Stack")
-            TvAboutStaticRow("Media engine", "Media3 ExoPlayer v1.5", "Media3", showDivider = true)
-            TvAboutStaticRow("UI framework", "Jetpack Compose for TV", "Compose", showDivider = true)
-            TvAboutStaticRow("Target edition", "Android TV Leanback", "Android TV", showDivider = false)
+            if (isDesktop) {
+                TvAboutStaticRow("Media engine", "libVLC 3.0.21 (Media3 facade)", "libVLC", showDivider = true)
+                TvAboutStaticRow("UI framework", "Compose Multiplatform Desktop", "Compose", showDivider = true)
+                TvAboutStaticRow("Target edition", "Windows Desktop (Port of Euthopiar)", "Windows", showDivider = false)
+            } else {
+                TvAboutStaticRow("Media engine", "Media3 ExoPlayer v1.5", "Media3", showDivider = true)
+                TvAboutStaticRow("UI framework", "Jetpack Compose for TV", "Compose", showDivider = true)
+                TvAboutStaticRow("Target edition", "Android TV Leanback", "Android TV", showDivider = false)
+            }
         }
     }
 
@@ -171,13 +185,18 @@ private fun TvAboutInlineDocView(
 
 @Composable
 private fun TvAboutBrandHeroCard(versionLabel: String) {
-    val shape = RoundedCornerShape(14.dp)
+    val isDesktop = com.euthopiar.ui.navigation.NavChrome.desktopChrome
+    val shape = if (isDesktop) RoundedCornerShape(8.dp) else RoundedCornerShape(14.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(HairlineWidth, Color.White.copy(alpha = 0.10f), shape)
+            .background(if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.RailBackground else Color.White.copy(alpha = 0.05f))
+            .border(
+                if (isDesktop) 1.dp else HairlineWidth,
+                if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.BorderSubtle else Color.White.copy(alpha = 0.10f),
+                shape
+            )
             .padding(18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -185,15 +204,25 @@ private fun TvAboutBrandHeroCard(versionLabel: String) {
         Box(
             modifier = Modifier
                 .size(48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color.White.copy(alpha = 0.08f)),
+                .clip(if (isDesktop) RoundedCornerShape(6.dp) else RoundedCornerShape(12.dp))
+                .background(if (isDesktop) com.euthopiar.ui.theme.LauncherStyle.SurfaceElevated else Color.White.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center
         ) {
-            Image(painter = painterResource(id = R.drawable.euthopiar_logo_e), contentDescription = "Euthopiar", modifier = Modifier.size(30.dp))
+            Image(
+                painter = painterResource(id = R.drawable.euthopiar_logo_e),
+                contentDescription = if (isDesktop) "Lumi" else "Euthopiar",
+                modifier = Modifier.size(30.dp)
+            )
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(text = "Euthopiar", style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 20.sp, color = Color.White))
-            Text(text = "10-foot cinema streaming", style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.58f)))
+            Text(
+                text = if (isDesktop) "Lumi" else "Euthopiar",
+                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Medium, fontSize = 20.sp, color = Color.White)
+            )
+            Text(
+                text = if (isDesktop) "Windows port of Euthopiar" else "10-foot cinema streaming",
+                style = TextStyle(fontFamily = AppFontFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.58f))
+            )
         }
         Text(
             text = versionLabel,

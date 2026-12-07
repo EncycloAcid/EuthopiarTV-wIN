@@ -357,11 +357,11 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
-            packageName = "Euthopiar"
+            packageName = "Lumi"
             packageVersion = appVersionName
-            description = "Euthopiar - movies, series and anime"
-            vendor = "Euthopiar"
-            copyright = "Euthopiar"
+            description = "Lumi - Windows port of Euthopiar"
+            vendor = "Lumi"
+            copyright = "Lumi (Port of Euthopiar)"
             modules(
                 "java.sql", "java.naming", "java.net.http", "jdk.unsupported", "jdk.crypto.ec", "java.management",
                 "jdk.jsobject", "jdk.xml.dom", "java.scripting", "jdk.httpserver", "jdk.management",
@@ -370,7 +370,7 @@ compose.desktop {
             appResourcesRootDir.set(project.layout.projectDirectory.dir("appResources"))
 
             windows {
-                menuGroup = "Euthopiar"
+                menuGroup = "Lumi"
                 shortcut = true
                 dirChooser = true
                 perUserInstall = true

@@ -82,7 +82,7 @@ object DesktopShell {
         runCatching {
             val icon = trayIcon ?: run {
                 val img = java.awt.Toolkit.getDefaultToolkit().getImage(DesktopShell::class.java.getResource("/euthopiar.png"))
-                TrayIcon(img, "Euthopiar").apply {
+                TrayIcon(img, "Lumi").apply {
                     isImageAutoSize = true
                     addActionListener { bringToFront() }
                     SystemTray.getSystemTray().add(this)
@@ -107,17 +107,19 @@ object DesktopShell {
     // ---- euthopiar:// URL protocol (Trakt / Simkl sign-in callbacks) ---------------------------
     /**
      * Registers `euthopiar://` for the current user so browser sign-in redirects reopen the app.
-     * Only done for the installed app (a packaged Euthopiar.exe), never when run from Gradle.
+     * Only done for the installed app (a packaged Lumi.exe or legacy Euthopiar.exe), never when run from Gradle.
      */
     fun registerUrlProtocol() {
         if (!DesktopPaths.isWindows) return
         val exe = ProcessHandle.current().info().command().orElse(null) ?: return
-        if (!exe.endsWith("Euthopiar.exe", ignoreCase = true)) return
+        val isPackagedExe = exe.endsWith("Lumi.exe", ignoreCase = true) ||
+            exe.endsWith("Euthopiar.exe", ignoreCase = true)
+        if (!isPackagedExe) return
         Thread {
             runCatching {
                 val base = "HKCU\\Software\\Classes\\euthopiar"
                 fun reg(vararg a: String) = ProcessBuilder(listOf("reg", "add") + a.toList() + "/f").redirectErrorStream(true).start().waitFor()
-                reg(base, "/ve", "/d", "URL:Euthopiar")
+                reg(base, "/ve", "/d", "URL:Lumi")
                 reg(base, "/v", "URL Protocol", "/d", "")
                 reg("$base\\DefaultIcon", "/ve", "/d", "\"$exe\",0")
                 reg("$base\\shell\\open\\command", "/ve", "/d", "\"$exe\" \"%1\"")

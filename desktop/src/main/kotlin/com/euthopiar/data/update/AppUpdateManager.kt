@@ -152,7 +152,7 @@ class AppUpdateManager private constructor(private val context: Context) {
                 val request = Request.Builder()
                     .url(AppUpdateConfig.GITHUB_ALL_RELEASES_API_URL)
                     .header("Accept", "application/vnd.github+json")
-                    .header("User-Agent", "Euthopiar-Desktop")
+                    .header("User-Agent", "Lumi-Desktop")
                     .build()
 
                 val releases = client.newCall(request).execute().use { response ->
@@ -308,7 +308,8 @@ class AppUpdateManager private constructor(private val context: Context) {
                     name.equals(DesktopUpdater.MANIFEST_ASSET_NAME, ignoreCase = true) -> {
                         manifestUrl = url
                     }
-                    name.equals(DesktopUpdater.CORE_PATCH_ASSET_NAME, ignoreCase = true) -> {
+                    name.equals(DesktopUpdater.CORE_PATCH_ASSET_NAME, ignoreCase = true) ||
+                        (corePatchUrl == null && name.endsWith("-core-patch.zip", ignoreCase = true)) -> {
                         corePatchUrl = url
                         corePatchSize = size
                     }
@@ -335,7 +336,7 @@ class AppUpdateManager private constructor(private val context: Context) {
         return runCatching {
             val req = Request.Builder()
                 .url(url)
-                .header("User-Agent", "Euthopiar-Desktop")
+                .header("User-Agent", "Lumi-Desktop")
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
@@ -394,7 +395,7 @@ class AppUpdateManager private constructor(private val context: Context) {
                     .build()
                 val request = Request.Builder()
                     .url(plan.downloadUrl)
-                    .header("User-Agent", "Euthopiar-Desktop")
+                    .header("User-Agent", "Lumi-Desktop")
                     .build()
 
                 client.newCall(request).execute().use { response ->
@@ -490,7 +491,7 @@ class AppUpdateManager private constructor(private val context: Context) {
         val installDir = DesktopUpdater.detectInstallRoot()
         if (!DesktopPaths.isWindows || installDir == null) {
             _downloadState.value = ApkDownloadState.Error(
-                "Auto-patching requires the packaged Windows portable build (Euthopiar.exe)."
+                "Auto-patching requires the packaged Windows portable build (Lumi.exe)."
             )
             openInBrowser(fallbackUrl)
             return
