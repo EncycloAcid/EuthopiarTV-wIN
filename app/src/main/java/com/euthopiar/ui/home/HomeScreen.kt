@@ -977,6 +977,26 @@ fun HomeScreen(
                                             )
                                         }
                                     }
+                                    if (state.catalogRows.isNotEmpty() || state.heroItems.isNotEmpty() || watchlistItems.isNotEmpty()) {
+                                        item(key = "launcher_surprise_roulette", contentType = "launcher_roulette") {
+                                            LauncherSurpriseRoulette(
+                                                watchlistItems = watchlistItems,
+                                                heroItems = state.heroItems,
+                                                topTenItems = universalTopTen,
+                                                catalogRows = state.catalogRows,
+                                                onPlayWinner = { picked ->
+                                                    if (onPlayHero != null) {
+                                                        onPlayHero(picked, playbackHistoryMap[picked.id])
+                                                    } else {
+                                                        onMediaClick(picked)
+                                                    }
+                                                },
+                                                onOpenDetails = { onMediaClick(it) },
+                                                horizontalPadding = windowDimensions.startContentMargin,
+                                                modifier = Modifier.padding(bottom = 40.dp)
+                                            )
+                                        }
+                                    }
                                 }
 
                                 // 3. Continue Watching Row
