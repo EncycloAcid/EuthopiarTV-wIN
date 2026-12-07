@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -340,15 +341,17 @@ private fun LauncherButton(label: String, icon: ImageVector, primary: Boolean, o
 // Stat tiles (shared by the hero and the weekly stats)
 // ---------------------------------------------------------------------------------------------
 
+private val StatPanelHeight = 156.dp
+
 @Composable
 private fun StatPanel(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     Row(
         modifier
+            .height(StatPanelHeight)
             .clip(RoundedCornerShape(16.dp))
             .background(TileBackground.copy(alpha = 0.92f))
             .border(1.dp, TileBorder, RoundedCornerShape(16.dp))
-            .padding(8.dp)
-            .height(IntrinsicSize.Min),
+            .padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) { content() }
 }
@@ -366,10 +369,9 @@ private fun StatTile(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .heightIn(min = 92.dp)
-                .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
                 .background(TileInner)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (body != null) body() else Row(verticalAlignment = Alignment.CenterVertically) {
@@ -384,11 +386,20 @@ private fun StatTile(
             Modifier
                 .fillMaxWidth()
                 .height(40.dp)
-                .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp, bottomStart = 10.dp, bottomEnd = 10.dp))
-                .background(TileInner),
+                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 10.dp, bottomEnd = 10.dp))
+                .background(TileInner)
+                .padding(horizontal = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(label, color = LabelGrey, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp)
+            Text(
+                text = label,
+                color = LabelGrey,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.4.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -643,7 +654,7 @@ fun LauncherWeeklyStats(
     Column(modifier.fillMaxWidth().padding(horizontal = horizontalPadding)) {
         Text("Your Weekly Stats", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(18.dp))
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth().height(StatPanelHeight), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             StatPanel(Modifier.weight(1.2f)) {
                 StatTile("", null, "WATCH TIME", Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -663,7 +674,7 @@ fun LauncherWeeklyStats(
                 StatPanel(Modifier.weight(1.1f)) {
                     Box(
                         Modifier
-                            .width(110.dp)
+                            .width(94.dp)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color.Black)
@@ -677,14 +688,32 @@ fun LauncherWeeklyStats(
                             contentDescription = fav.title,
                             titleForFallback = fav.title,
                             targetSize = Size(220, 330),
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
                     StatTile("", null, "MOST WATCHED", Modifier.weight(1f)) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(fav.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
-                                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                            Text("${formatHours(fav.currentPositionMs)} this week", color = LabelGrey, fontSize = 12.sp)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = fav.title,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = "${formatHours(fav.currentPositionMs)} this week",
+                                color = LabelGrey,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -705,13 +734,13 @@ private fun DayBars(perDay: List<Long>, labels: List<String>) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
         perDay.forEachIndexed { i, ms ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.height(40.dp).width(12.dp), contentAlignment = Alignment.BottomCenter) {
-                    val frac = (ms.toFloat() / max).coerceIn(0.12f, 1f)
+                Box(Modifier.height(40.dp).width(8.dp), contentAlignment = Alignment.BottomCenter) {
+                    val frac = (ms.toFloat() / max).coerceIn(0.18f, 1f)
                     Box(
                         Modifier
                             .fillMaxWidth()
                             .fillMaxHeight(frac)
-                            .clip(RoundedCornerShape(2.dp))
+                            .clip(CircleShape)
                             .background(if (ms > 0) Color.White else Color.White.copy(alpha = 0.25f))
                     )
                 }
